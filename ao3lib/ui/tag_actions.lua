@@ -23,7 +23,7 @@ function M.show(plugin,kind,name)
         end}}
     end
     do
-        buttons[#buttons+1]={{text=_('AO3 favorite…'),callback=function()
+        buttons[#buttons+1]={{text=_('Manage favorite tag…'),callback=function()
             UI:close(dialog)
             require('ao3lib.ao3.network').run(function()
                 local client=require('ao3lib.ao3.client')
@@ -32,7 +32,7 @@ function M.show(plugin,kind,name)
                 local favorite=state.favorite_id~=nil
                 local choice
                 choice=ButtonDialog:new{title=name,buttons={
-                    {{text=favorite and _('Remove AO3 favorite') or _('Add AO3 favorite'),callback=function()
+                    {{text=favorite and _('Remove from AO3 favorites') or _('Add to AO3 favorites'),callback=function()
                         UI:close(choice)
                         require('ao3lib.ao3.network').run(function()
                             local result=client:setFavoriteTag(name,not favorite)

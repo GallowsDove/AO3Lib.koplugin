@@ -40,7 +40,7 @@ end,setFavoriteTag=function(_,name,want)
 end}
 dialog=actions.show(nil,'Freeform','AO3 tag')
 dialog.buttons[1][1].callback()
-assert(shown.buttons[1][1].text=='Add AO3 favorite')
+assert(shown.buttons[1][1].text=='Add to AO3 favorites')
 shown.buttons[1][1].callback()
 assert(requested.name=='AO3 tag' and requested.want==true and shown.text=='Added to AO3 favorites.')
 print('PASS: blacklist rating, category and archive warning selection')

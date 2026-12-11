@@ -5,6 +5,9 @@ local Bookmarks=require('ao3lib.users.bookmarks')
 local T=require('ffi/util').template
 local _=require('gettext')
 local M={}
+function M.bookmarkLabel(bookmarked)
+    return bookmarked and _('Remove user bookmark') or _('Bookmark user')
+end
 function M.toggle(user,changed)
     local was=Bookmarks.contains(user.username)
     Bookmarks.set(user.username,user.pseud,not was)
@@ -15,14 +18,14 @@ end
 function M.show(user,owner,changed)
     local dialog
     dialog=Buttons:new{title=user.pseud~=user.username and (user.pseud..' ('..user.username..')') or user.username,buttons={
-        {{text=Bookmarks.contains(user.username) and _('Unbookmark User') or _('Bookmark User'),callback=function()
+        {{text=M.bookmarkLabel(Bookmarks.contains(user.username)),callback=function()
             UI:close(dialog);M.toggle(user,changed)
         end}},
         {{text=_('Manage subscription'),callback=function()
             UI:close(dialog)
             require('ao3lib.ui.subscriptions').manage(owner,'User',user.username,user.pseud)
         end}},
-        {{text=_('Manage AO3 mute'),callback=require('ao3lib.ao3.network').wrap(function()
+        {{text=_('Manage mute'),callback=require('ao3lib.ao3.network').wrap(function()
             local result=require('ao3lib.ao3.client'):getMutedUsers()
             if not result.success then UI:show(Info:new{text=result.error});return end
             local muted=false

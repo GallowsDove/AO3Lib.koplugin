@@ -17,7 +17,7 @@ function M.list()
 end
 function M.label(key, value)
     local labels = {
-        ao3_completion={complete=_("Complete"), in_progress=_("Work in progress"), unknown=_("Unknown")},
+        ao3_completion={complete=_("Complete"), in_progress=_("Work in Progress"), unknown=_("Unknown")},
         ao3_unread={unread=_("Has unread chapters"), read=_("All downloaded chapters read"), unknown=_("Unknown")},
     }
     return labels[key] and labels[key][value] or value

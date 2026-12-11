@@ -74,7 +74,7 @@ if old_filter.checked_func and not old_filter.no_refresh_checkmark then stale_re
 assert(stale_repaints==0 and old_header:getHeight()<before_height)
 assert(old_header[4].buttons[1][1].no_refresh_checkmark)
 print('PASS: header resize suppresses native post-callback checkmark repaints on stale filter/selection buttons')
-local compact=require('ao3lib.ui.update_review_header').new('Downloaded Works',function() end,function() end)
+local compact=require('ao3lib.ui.update_review_header').new('Downloaded works',function() end,function() end)
 compact:update{summary='3 works',notice='',buttons={{{text='View options…'}}}}
 assert(#compact==3,'Downloaded view must omit persistent scope and filter rows')
 print('PASS: compact downloaded header contains only summary and View options')

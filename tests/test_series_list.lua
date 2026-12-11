@@ -36,7 +36,7 @@ local state=View.new(Context)
 state:load(1)
 assert(state.rendered:find('First &lt;series&gt;',1,true) and not state.rendered:find('Second series',1,true))
 assert(state.rendered:find(string.rep('á',230),1,true) and state.rendered:find('Complete notes',1,true))
-assert(state.rendered:find('42 Bookmarks',1,true) and state.rendered:find('In progress',1,true))
+assert(state.rendered:find('42 Bookmarks',1,true) and state.rendered:find('In Progress',1,true))
 assert(Context.page_label(state)=='Page 1 of 2')
 -- The links are emitted in title, author, fandoms, tags and bookmarks order.
 Context.link_action(state.links[1]);assert(opened[1]==12 and opened[5].skip_overview)

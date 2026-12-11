@@ -41,7 +41,7 @@ function M.install()
     add("ao3_rating", _("AO3 content rating (General Audiences, Explicit, etc.)"), joined("ao3_ratings"))
     add("ao3_warnings", _("AO3 archive warnings, comma-separated"), joined("ao3_warnings"))
     add("ao3_tags", _("AO3 additional tags, comma-separated"), joined("ao3_tags"))
-    add("ao3_status", _("AO3 work status: Complete or Work in progress"), function(data)
+    add("ao3_status", _("AO3 work status: Complete or Work in Progress"), function(data)
         local status = (data.ao3_completion or {})[1]
         if not status or status == "unknown" then return "" end
         return Fields.label("ao3_completion", status)

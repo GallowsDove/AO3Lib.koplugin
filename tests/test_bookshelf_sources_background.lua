@@ -97,6 +97,11 @@ if memo_body then
             return Repo.getBySource(source,nil,nil,0,4)
         end)
     end
+    -- Bookshelf 6.8 delegates rebuilding and display refresh to this method.
+    -- Model its rebuild here while leaving e-ink repaint decisions to Bookshelf.
+    function preview:_redrawForSource()
+        self:_rebuild()
+    end
     local body=assert(widget_source:match('    self%._on_source_changed = function%(id%)(.-)\n    end\n    require%("lib/bookshelf_sources"%)'))
     assert(loadstring('return function(self,UIManager) self._on_source_changed=function(id)'..body..'\nend end'))()(preview,H.UI)
     on_changed=function(id) preview._on_source_changed(id) end

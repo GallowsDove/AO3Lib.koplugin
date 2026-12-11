@@ -32,7 +32,7 @@ local a={id='1',path='/books/1.epub',title='First',author='Writer',chapters='1/1
 local b={id='2',path='/books/2.epub',title='Second',author='Writer, Other',chapters='3/3',wordcount='34567',fandoms={'Fandom', 'Other Fandom'}}
 local c={id='3',path='/books/3.epub',title='Third',author='Other',chapters='1/?'}
 local window=Menu:onViewDownloadedFanfics()
-assert(window.title=='Downloaded Works' and #window.item_table==0 and window.library_model.notice:find('Loading',1,true))
+assert(window.title=='Downloaded works' and #window.item_table==0 and window.library_model.notice:find('Loading',1,true))
 local pending=jobs[#jobs]
 snapshot={['1']=a,['2']=b,['3']=c};pending.done(snapshot)
 assert(window.library_model.total==3 and #window.item_table==3)

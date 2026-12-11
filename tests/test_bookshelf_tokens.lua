@@ -36,7 +36,7 @@ local expected = {
     ao3_id='123', ao3_words='12,345', ao3_chapters='3/?', ao3_authors='Writer, Coauthor',
     ao3_category='F/M, F/F', ao3_rating='Mature', ao3_warnings='Creator Chose Not To Use Archive Warnings',
     ao3_fandoms='Fandom A, Fandom B', ao3_relationships='A/B, C/D', ao3_characters='Alice, Bob',
-    ao3_tags='Slow Burn, Fluff, with a comma', ao3_status='Work in progress',
+    ao3_tags='Slow Burn, Fluff, with a comma', ao3_status='Work in Progress',
 }
 local count=0
 for name, value in pairs(expected) do

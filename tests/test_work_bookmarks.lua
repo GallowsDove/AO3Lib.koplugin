@@ -43,12 +43,12 @@ local View=require('ao3lib.ui.work_view')
 local series_opened=false
 local series_html,series_actions=View.seriesHTML({id=42,title='Series',bookmarks='1,234',complete='No'},function() series_opened=true end)
 assert(series_html:find('1,234 Bookmarks',1,true) and #series_actions==1)
-assert(series_html:find('1,234 Bookmarks',1,true)<series_html:find('In progress',1,true))
+assert(series_html:find('1,234 Bookmarks',1,true)<series_html:find('In Progress',1,true))
 assert(View.seriesHTML({complete='Yes'}):find('Complete',1,true))
 series_actions[1]();assert(series_opened)
 local series_rows=View.seriesRows({id=42,title='Series',bookmarks='1,234',complete='No'},function() end)
 assert(series_rows[#series_rows-1][1]=='Bookmarks:' and series_rows[#series_rows-1].callback)
-assert(series_rows[#series_rows][1]=='Status:' and series_rows[#series_rows][2]=='In progress')
+assert(series_rows[#series_rows][1]=='Status:' and series_rows[#series_rows][2]=='In Progress')
 local work={id='123',title='Story',comments='3',bookmarks='4'}
 local calls={}
 local html,actions=View.html(work,{{'Story'}},{stat_action=function(kind,w) calls[#calls+1]={kind,w} end})

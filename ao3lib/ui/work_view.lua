@@ -111,8 +111,14 @@ function M.html(work,rows,options)
         out[#out+1]='<p class="series">'..link(series[2],series.callback,series.hold_callback)..'</p>'
     end
     local completion=data.ao3_completion[1]
-    local status=work.iswip or (completion=='complete' and _('Complete')
-        or completion=='in_progress' and _('Work in progress') or _('Unknown work status'))
+    local reported_status=(work.iswip or ''):lower()
+    if reported_status=='complete' or reported_status=='completed' then
+        completion='complete'
+    elseif reported_status=='work in progress' or reported_status=='in progress' then
+        completion='in_progress'
+    end
+    local status=completion=='complete' and _('Complete')
+        or completion=='in_progress' and _('Work in Progress') or _('Unknown work status')
     out[#out+1]='<p class="work-facts"><b>'..escape(require('ao3lib.core.format').integer(work.words or work.wordcount or '?'))..'</b> '..escape(_('words'))
         ..' &#183; <b>'..escape(work.chapters or '?/?')..'</b> '..escape(_('chapters'))
         ..' &#183; '..escape(work.language or _('Unknown language'))..'</p>'
@@ -196,7 +202,7 @@ local function seriesStatus(value)
     if value==nil or value=='' then return nil end
     local normalized=tostring(value):lower():match('^%s*(.-)%s*$')
     if normalized=='yes' then return _('Complete') end
-    if normalized=='no' then return _('In progress') end
+    if normalized=='no' then return _('In Progress') end
     return tostring(value)
 end
 function M.seriesRows(info,open_bookmarks)

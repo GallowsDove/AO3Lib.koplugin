@@ -68,22 +68,24 @@ function AO3UserBrowser:generateMenuTable()
     local kv_pairs = {}
 
     local bookmarks=require('ao3lib.users.bookmarks')
+    local user_actions=require('ao3lib.ui.user_actions')
+    local bookmarked=bookmarks.contains(self.userData.username)
     local user_display_name = (self.userData.username == self.userData.pseud and self.userData.username or self.userData.pseud .. " (" .. self.userData.username .. ")")
     local bookmark_user_item = {
-        bookmarks.contains(self.userData.username) and "★ Remove user from bookmarks" or "☆ Bookmark user",
+        (bookmarked and "★ " or "☆ ")..user_actions.bookmarkLabel(bookmarked),
         "",
         callback = function()
-            require('ao3lib.ui.user_actions').toggle(self.userData,function() self:reloadProfile() end)
+            user_actions.toggle(self.userData,function() self:reloadProfile() end)
         end,
         separator = true,
     }
 
     table.insert(kv_pairs, bookmark_user_item)
-    table.insert(kv_pairs, {_("Manage author subscription"), "", callback=Network.wrap(function()
+    table.insert(kv_pairs, {_("Manage subscription"), "", callback=Network.wrap(function()
         require("ao3lib.ui.subscriptions").manage(self.Fanfic,"User",self.userData.username,user_display_name)
     end)})
 
-    table.insert(kv_pairs, {_("Manage AO3 mute"), "", callback=Network.wrap(function()
+    table.insert(kv_pairs, {_("Manage mute"), "", callback=Network.wrap(function()
         local result=require('ao3lib.ao3.client'):getMutedUsers()
         if not result.success then UIManager:show(InfoMessage:new{text=result.error});return end
         local muted=false

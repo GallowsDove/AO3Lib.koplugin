@@ -94,7 +94,7 @@ function FanficMenu:show(fanfic)
                 end,
             },
             {
-                text = "\u{2193} View downloaded works",
+                text = "\u{2193} " .. _("Downloaded works"),
                 callback = function()
                     self:onViewDownloadedFanfics()
                 end,
@@ -127,7 +127,7 @@ function FanficMenu:show(fanfic)
         back=function() return window:onReturn() end,
         resume=function()
             if not self.refreshBookmarkedUsers then return end
-            local title=_("Bookmarked Users")
+            local title=_("Bookmarked users")
             if window.title==title then
                 window.item_table=self.refreshBookmarkedUsers();window:updateItems()
             end
@@ -285,9 +285,9 @@ function FanficMenu:onSearchFanficMenu()
     end},
     {text=_("Search work by ID"),callback=function() self:onShowFanficSearch() end},
     {text=_("Search for users"),callback=function() self:onSelectUserSearch() end},
-    {text=_("Browse Account History"),callback=function() self:onSelectAccountHistory(false) end},
-    {text=_("Browse Account Marked for Later"),callback=function() self:onSelectAccountHistory(true) end},
-    {text=_("Browse Account Subscriptions"),callback=Network.wrap(function()
+    {text=_("Reading history"),callback=function() self:onSelectAccountHistory(false) end},
+    {text=_("Marked for later"),callback=function() self:onSelectAccountHistory(true) end},
+    {text=_("Subscriptions"),callback=Network.wrap(function()
         require("ao3lib.ui.subscriptions").show(self.fanfic)
     end)}})
 end
@@ -325,7 +325,7 @@ function FanficMenu:onSelectUserSearch()
         return rows
     end
     self.refreshBookmarkedUsers=refreshMenu
-    self.menuWidget:GoDownInMenu(_("Bookmarked Users"),refreshMenu())
+    self.menuWidget:GoDownInMenu(_("Bookmarked users"),refreshMenu())
 end
 
 function FanficMenu:onSearchUser()
@@ -363,7 +363,7 @@ function FanficMenu:onSearchUser()
                                     local paths=self.menuWidget.paths
                                     if self.refreshBookmarkedUsers and paths then
                                         for __,path in ipairs(paths) do
-                                            if path.title==_("Bookmarked Users") then path.items=self.refreshBookmarkedUsers() end
+                                            if path.title==_("Bookmarked users") then path.items=self.refreshBookmarkedUsers() end
                                         end
                                     end
                                     self.menuWidget:updateItems()
@@ -392,7 +392,8 @@ function FanficMenu:onSelectAccountHistory(marked_for_later)
 
         self.fanfic:onShowFanficBrowser(
             ficResults,
-            fetchNextPage
+            fetchNextPage,
+            marked_for_later and _("Marked for later") or _("Reading history")
         )
     end)
 end

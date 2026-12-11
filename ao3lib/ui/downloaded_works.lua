@@ -21,6 +21,7 @@ local function progress(work)
     return work.read==true,work.read and count or 0,count
 end
 function M.show(plugin)
+    local title=_('Downloaded works')
     local window,header,refresh,job,rendered,showRendered
     local closed,loading=false,true
     local rendered_suspended=false
@@ -35,7 +36,7 @@ function M.show(plugin)
     end
     local chooseOptions
     local reading_choices={{'all',_('All reading states')},{'unread',_('Unread (including started)')},{'new',_('Not started')},{'reading',_('Currently reading')},{'read',_('Read')}}
-    local completion_choices={{'all',_('Any completion status')},{'complete',_('Complete')},{'ongoing',_('In progress')},{'unknown',_('Unknown completion status')}}
+    local completion_choices={{'all',_('Any completion status')},{'complete',_('Complete')},{'ongoing',_('Work in Progress')},{'unknown',_('Unknown completion status')}}
     local length_choices={{'all',_('Any word count')},{'short',_('Under 10,000 words')},{'medium',_('10,000–49,999 words')},{'long',_('50,000–99,999 words')},{'epic',_('100,000+ words')}}
     local sort_choices={{'title',_('Title')},{'author',_('Author')},{'recent',_('Recently read')}}
     local function choiceLabel(choices,key)
@@ -220,7 +221,7 @@ function M.show(plugin)
         end
         local index=1
         for i,work in ipairs(visible) do if work.id==focused_id then index=i;break end end
-        local context={plugin=plugin,works=visible,index=index,title=_('Downloaded Works'),summary_html=true,
+        local context={plugin=plugin,works=visible,index=index,title=title,summary_html=true,
             list=function() chooseOptions() end,
             on_back=function()
                 if rendered then rendered.closed=true end
@@ -245,9 +246,9 @@ function M.show(plugin)
         }
         rendered=require('ao3lib.ui.work_view').show({},context)
     end
-    header=require('ao3lib.ui.update_review_header').new(_('Downloaded Works'),function() if window then window:onClose() end end,
+    header=require('ao3lib.ui.update_review_header').new(title,function() if window then window:onClose() end end,
         function() if window then window:onLeftButtonTap() end end)
-    window=Menu:new(require('ao3lib.ui.widgets').menu{title=_('Downloaded Works'),custom_title_bar=header,item_table={},
+    window=Menu:new(require('ao3lib.ui.widgets').menu{title=title,custom_title_bar=header,item_table={},
         items_max_lines=3,items_font_size=18,close_callback=stop,
         setupItemHeights=function(self)
             -- Flexible rows ignore items_per_page. Add space to their measured
