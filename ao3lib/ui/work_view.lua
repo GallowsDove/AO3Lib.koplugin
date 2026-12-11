@@ -352,17 +352,120 @@ function M.new(context)
         self._background_favorites_pending=nil
         self:render()
     end
-    if context.mutes then
-        local cache=require('ao3lib.ao3.mute_cache')
-        cache.watch(self,function(owner)
+    local mute_cache=context.mutes and require('ao3lib.ao3.mute_cache')
+    local hide_muted=mute_cache and require('ao3lib.core.config'):readSetting('hide_muted_works',false)
+    local function isMuted(work)
+        return work and #mute_cache.match(work)>0
+    end
+    if mute_cache then
+        mute_cache.watch(self,function(owner)
             owner:refreshWhenActive()
         end)
-        cache.ensure()
+        mute_cache.ensure()
     end
     function self:pageCount() return ((self.pager and (self.pager.total or self.pager.loaded)) or self.total or #self.works)+offset end
     self.index=math.max(1,math.min(self.index,math.max(1,self:pageCount())))
+    local function presentStatus(message,retry,empty)
+        self.mute_status=true
+        self.no_visible_works=empty
+        local action=retry and ('<p><a href="ao3-action:1">'..escape(_('Retry'))..'</a></p>') or ''
+        context.present(self,'<p>'..escape(message)..'</p>'..action,retry and {retry} or {},{})
+    end
+    -- Keep AO3's absolute indices. Walk cached slots before asking the
+    -- existing network continuation to fetch any missing batches.
+    local function seekVisible(start,direction,try_other_way,replace_hidden)
+        if self.closed or self.loading or (self.no_visible_works and not replace_hidden) or mute_cache.pending() then return end
+        self.request=(self.request or 0)+1
+        local request=self.request
+        local index,step=start,direction
+        local function walk()
+            local max=self.pager and self.pager.total or self.total or self.mute_scan_end
+            while index>=1 and (not max or index<=max+offset) do
+                if offset==1 and index==1 then return index end
+                local work=self.works[index-offset]
+                if not work then
+                    if context.fetch and (self.pager or step==1) then
+                        return nil,true
+                    end
+                    break
+                end
+                if not isMuted(work) then return index end
+                index=index+step
+            end
+            if try_other_way then
+                try_other_way=false
+                index,step=start-direction,-direction
+                return walk()
+            end
+        end
+        local function finish(found,failed)
+            if found then
+                if self.index~=found or replace_hidden or self.mute_status then
+                    self.index=found
+                    self:render()
+                end
+            elseif replace_hidden then
+                if failed then
+                    presentStatus(_('Could not finish looking for visible works.'),function() self:render() end)
+                else
+                    presentStatus(_('No visible works.'),nil,true)
+                end
+            elseif self._background_refresh_pending then
+                self:resumeBackgroundRefresh()
+            end
+        end
+        local found,needs_batch=walk()
+        if not needs_batch then finish(found);return end
+        if replace_hidden then
+            presentStatus(_('Looking for visible works…'),function() self:render() end)
+        end
+        local function loadBatches()
+            if self.closed or self.loading or self.request~=request then return end
+            self.loading=true
+            local ok,visible,failed=pcall(function()
+                while needs_batch do
+                    if self.pager then
+                        local work,status=self.pager:load(index-offset)
+                        if not work then
+                            if status~='end' or self.pager.total or step==-1 then return nil,true end
+                            self.mute_scan_end=index-offset-1
+                        end
+                    else
+                        local more=context.fetch()
+                        if type(more)~='table' then return nil,true end
+                        if #more==0 then self.mute_scan_end=#self.works end
+                        for _,work in ipairs(more) do self.works[#self.works+1]=work end
+                    end
+                    if self.closed or self.request~=request then return end
+                    found,needs_batch=walk()
+                end
+                return found
+            end)
+            self.loading=false
+            if self.closed or self.request~=request then return end
+            if not ok then
+                finish(nil,true)
+                error(visible,0)
+            end
+            finish(visible,failed)
+        end
+        local function startRequest()
+            if not self.closed and self.request==request then context.network(loadBatches) end
+        end
+        if replace_hidden and context.schedule then
+            -- A mute-cache notification can arrive in a silent, detached
+            -- coroutine. Start result requests outside that coroutine.
+            context.schedule(startRequest)
+        else
+            startRequest()
+        end
+    end
     function self:render()
         if self.closed then return end
+        if hide_muted and self.loading then
+            self._background_refresh_pending=true
+            return
+        end
         local frame=self.window and self.window._ao3_navigation
         local frames=context.plugin and context.plugin._ao3_navigation
         if frame and frames and frames[#frames]~=frame then
@@ -376,6 +479,7 @@ function M.new(context)
             return
         end
         if offset==1 and self.index==1 then
+            self.mute_status,self.no_visible_works=nil,nil
             if context.collection_info then
                 local collection=context.collection_info
                 local List=require('ao3lib.ui.collection_list')
@@ -409,6 +513,17 @@ function M.new(context)
             return
         end
         local work=self.works[self.index-offset]
+        if hide_muted then
+            if mute_cache.pending() then
+                presentStatus(_('Loading muted accounts…'))
+                return
+            end
+            if isMuted(work) then
+                seekVisible(self.index,1,true,true)
+                return
+            end
+        end
+        self.mute_status,self.no_visible_works=nil,nil
         local match=require('ao3lib.ui.hidden_work').reasons(work,{
             blacklist=context.blacklist,mutes=context.mutes,
             revealed=work and self.revealed[work.id or self.index],
@@ -431,11 +546,15 @@ function M.new(context)
         elseif work then html,actions,holds=M.html(work,rows,context) else html,actions='<p>'..escape(_('No works found.'))..'</p>',{} end
         context.present(self,html,actions,rows,holds)
     end
-    function self:goTo(index,allow_unknown_next)
+    function self:goTo(index,allow_unknown_next,direction)
         local maximum=(self.pager and self.pager.total or self.total or #self.works)+offset
         if self.closed or self.loading or type(index)~='number' or index%1~=0
             or index<1 or (maximum and index>maximum and not (allow_unknown_next and self.pager and not self.pager.total))
             or index==self.index then return end
+        if hide_muted then
+            seekVisible(index,direction or (index>self.index and 1 or -1),not direction,false)
+            return
+        end
         self.request=(self.request or 0)+1
         local request=self.request
         if offset==1 and index==1 then self.index=index;self:render();return end
@@ -453,10 +572,11 @@ function M.new(context)
         end)
     end
     function self:previous()
-        self:goTo(self.index-1)
+        self:goTo(self.index-1,false,-1)
     end
     function self:next()
         if self.closed or self.loading then return end
+        if hide_muted then seekVisible(self.index+1,1,false,false);return end
         if self.pager then self:goTo(self.index+1,true);return end
         if self.index<#self.works+offset then self.index=self.index+1;self:render();return end
         if not context.fetch or (self.total and self.index>=self.total+offset) then return end
@@ -554,14 +674,15 @@ function M.show(browser,context)
         -- The full result count includes works not downloaded into the UI
         -- cache yet; a jump fetches only its AO3 result batch.
         local controls
+        local total=not state.no_visible_works and state:pageCount() or 0
         controls,self.page_buttons=require('ao3lib.ui.rendered_pager').new(self,{
-            width=width,total=state:pageCount(),
-            label=state:pageCount()>0 and T(_('Page %1 of %2'),state.index,state:pageCount()) or _('No items'),
-            has_previous=state.index>1,
-            has_next=state.index<state:pageCount() or (context.fetch~=nil and (not state.total or state.index<state.total)),
-            has_last=state.index<state:pageCount(),
-            first=function() state:goTo(1) end,previous=function() state:previous() end,
-            next=function() state:next() end,last=function() state:goTo(state:pageCount()) end,
+            width=width,total=total,
+            label=total>0 and T(_('Page %1 of %2'),state.index,total) or _('No items'),
+            has_previous=total>0 and state.index>1,
+            has_next=not state.no_visible_works and (state.index<total or (context.fetch~=nil and (not state.total or state.index<state.total))),
+            has_last=state.index<total,
+            first=function() state:goTo(1,false,1) end,previous=function() state:previous() end,
+            next=function() state:next() end,last=function() state:goTo(state:pageCount(),false,-1) end,
             go_to=function(index) state:goTo(index) end,
         })
         local scroll=Scroll:new{width=width-2*padding,
@@ -598,6 +719,7 @@ function M.show(browser,context)
     local favorites=require('ao3lib.ao3.favorite_cache')
     context.is_favorite=context.is_favorite or favorites.contains
     context.network=require('ao3lib.ao3.network').run
+    context.schedule=function(callback) UI:nextTick(callback) end
     context.present=function(_,html,actions,rows,holds)
         local previous=state.window
         local ratio=state._favorite_refresh and previous and previous.work_scroll

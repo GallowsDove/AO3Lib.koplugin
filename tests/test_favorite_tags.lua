@@ -14,6 +14,7 @@ local function formRoot(id) return node(nil,nil,{['#main']={node()},form={form(i
 local links={node({href='/tags/A%20Fandom/works'},'A Fandom'),node({href='/tags/Slow%20Burn/works'},'Slow Burn')}
 local home=node(nil,nil,{['#main']={node()},['body.logged-in']={node()},
     ['div.favorite.module']={node(nil,nil,{a=links})},['a[href^="/users/"]']={node{href='/users/Writer'}}})
+local signed_out_home=node(nil,nil,{['#main']={node()},['body.logged-out']={node()}})
 local empty=node(nil,nil,{['#main']={node()},['body.logged-in']={node()},['div.browse.module']={node()}})
 assert(#Parser.list(home,function(s) return s end)==2)
 assert(#Parser.list(empty,function(s) return s end)==0 and not Parser.list(node(),function(s) return s end))
@@ -22,10 +23,11 @@ assert(Parser.form(formRoot('45'),'Writer').favorite_id=='45')
 assert(not Parser.form(formRoot('45'),'SomeoneElse') and not Parser.form(formRoot(nil),'../Writer'))
 local requests={}
 local active_favorite=false
+local signed_out=false
 local fail_code
 local original_parse=require('htmlparser').parse
 require('htmlparser').parse=function(body)
-    if body=='FAVORITE HOME' then return home end
+    if body=='FAVORITE HOME' then return signed_out and signed_out_home or home end
     if body=='FAVORITE FORM' then return formRoot(active_favorite and '45' or nil) end
     return original_parse(body)
 end
@@ -46,6 +48,7 @@ require('ssl.https').request=function(req)
 end
 local result=Client:getFavoriteTags()
 assert(result.success and #result.tags==2 and result.tags[1].name=='A Fandom')
+assert(#requests==1,'Favorite tags and session status should use the same homepage response')
 result=Client:setFavoriteTag('A/B & C',true)
 assert(result.success and result.favorited)
 local request=requests[#requests]
@@ -61,7 +64,7 @@ assert(request.url:match('/favorite_tags/45$') and request.body:find('_method=de
 active_favorite=false;fail_code=422
 result=Client:setFavoriteTag('A Fandom',true)
 assert(not result.success and result.error:find('20 favorites',1,true))
-Client.GetSessionStatus=function() return {success=true,logged_in=false} end
+signed_out=true
 result=Client:getFavoriteTags(true)
 assert(not result.success and not result.auth_required,'Silent highlighting must not prompt for login')
 result=Client:getFavoriteTags()

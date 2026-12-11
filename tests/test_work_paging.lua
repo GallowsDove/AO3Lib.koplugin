@@ -121,3 +121,59 @@ end)
 local unknown=View.new{works=unknownFirst,fetch=unknownFetch,index=20,rows=ctx.rows,
     present=function() end,network=function(fn) fn() end}
 unknown:next();assert(unknown.index==21 and unknown:pageCount()==35 and unknownCalls==1)
+
+-- Completely hiding a work still leaves its slot in the numbered AO3 cache.
+local readSetting=Config.readSetting
+Config.readSetting=function(self,key,default)
+    if key=='hide_muted_works' then return true end
+    return readSetting(self,key,default)
+end
+local mute_cache=require('ao3lib.ao3.mute_cache')
+local mute_pending=false
+mute_cache.pending=function() return mute_pending end
+mute_cache.match=function(work)
+    return (work.id==1 or (work.id>=3 and work.id<=40) or work.id>=45) and {'MutedWriter'} or {}
+end
+local mutedFirst=batch(1,46)
+local mutedFetch=function() error('Expected numbered paging') end
+local mutedRequests={}
+local failBatch=true
+Paging.attach(mutedFirst,mutedFetch,function(page)
+    mutedRequests[#mutedRequests+1]=page
+    if failBatch then return nil end
+    return batch(page,46)
+end)
+local html
+local muted=View.new{works=mutedFirst,fetch=mutedFetch,mutes=true,rows=ctx.rows,
+    present=function(_,content) html=content end,network=function(fn) pending=fn end}
+mute_pending=true
+muted:render()
+assert(html:find('Loading muted accounts',1,true) and not html:find('Work 1',1,true))
+mute_pending=false
+muted:render()
+assert(muted.index==2 and muted:pageCount()==46)
+muted:next();pending();pending=nil
+assert(muted.index==2 and mutedRequests[1]==2)
+failBatch=false
+muted:next();pending();pending=nil
+assert(muted.index==41 and mutedRequests[2]==2 and mutedRequests[3]==3)
+muted:previous();assert(muted.index==2 and not pending)
+muted:goTo(20);assert(muted.index==41 and not pending)
+muted:goTo(46,false,-1);assert(muted.index==44 and not pending)
+muted:next();assert(muted.index==44 and not pending)
+muted:goTo(1,false,1);assert(muted.index==2 and not pending)
+
+local allMuted=View.new{works={{id=1}},mutes=true,rows=ctx.rows,
+    present=function(_,content) html=content end}
+allMuted:render()
+assert(allMuted.no_visible_works and html:find('No visible works.',1,true))
+local mutedSeries=View.new{works={{id=1},{id=2,title='Visible work'}},series_info={title='Series'},
+    mutes=true,rows=ctx.rows,present=function() end}
+mutedSeries:render();assert(mutedSeries.index==1)
+mutedSeries:next();assert(mutedSeries.index==3)
+mutedSeries:previous();assert(mutedSeries.index==1)
+local downloaded=View.new{works={{id=1,title='Downloaded work'}},rows=ctx.rows,
+    present=function(_,content) html=content end}
+downloaded:render()
+assert(html:find('Downloaded work',1,true))
+print('PASS: completely hidden works are skipped across batches, jumps and failures without changing AO3 counts')

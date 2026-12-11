@@ -30,6 +30,8 @@ function M.show(owner,checkFilenameTemplate)
             {text=_('Enable tag blacklist'),key='tag_blacklist_enabled',type='Bool',default=true},
             {text=_('Manage tag blacklist…'),type='Action',callback=function() require('ao3lib.ui.blacklist').show(owner) end},
             {text=_('Manage muted AO3 users…'),type='Action',callback=function() require('ao3lib.ui.muted_users').show(owner) end},
+            {text=_('Muted accounts’ works'),key='hide_muted_works',type='Bool',default=false,
+                on=_('Hide completely'),off=_('Show placeholder')},
         }},
         {title=_('Downloads'),options={
             {text=_('Download folder'),key='fanfic_folder_path',type='Folder'},

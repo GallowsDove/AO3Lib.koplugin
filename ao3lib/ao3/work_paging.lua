@@ -24,9 +24,12 @@ function M.attach(first,fetch,nextBatch)
         -- Failed and empty batches remain retryable. Successful batches are
         -- shared by both views, including first/last and neighbouring jumps.
         local batch=self.batches[page] or self.fetch(page)
-        if type(batch)~='table' or #batch==0 then return end
+        if type(batch)~='table' then return nil,'error' end
+        if #batch==0 then return nil,'end' end
         self:store(page,batch)
-        return self:cached(index)
+        work=self:cached(index)
+        if not work then return nil,'end' end
+        return work
     end
     pager:store(1,first)
     pagers[fetch]=pager

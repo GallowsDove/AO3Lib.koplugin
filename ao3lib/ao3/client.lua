@@ -305,8 +305,7 @@ function AO3LibClient:endLoggedInSession()
     end
 end
 
-function AO3LibClient:GetSessionStatus()
-    logger.dbg("AO3Lib.koplugin: Checking AO3 session status...")
+local function fetchSessionPage()
     local homepage_url = getAO3URL()
     local response_body = {}
 
@@ -319,10 +318,7 @@ function AO3LibClient:GetSessionStatus()
     local request_result = HTTPQueryHandler:performHTTPRequest(request)
 
     if not request_result.success then
-        return {
-            success = false,
-            error = request_result.error or T("Failed to access AO3 homepage. Status: %1", request_result.status or "unknown error"),
-        }
+        return request_result
     end
 
     local body_content = table.concat(response_body)
@@ -361,7 +357,7 @@ function AO3LibClient:GetSessionStatus()
             logged_in = true,
             username = username,
             success = true,
-        }
+        }, root
     elseif #root:select("body.logged-out") > 0 then
         return {
             session_exists = true,
@@ -372,6 +368,12 @@ function AO3LibClient:GetSessionStatus()
 
     end
     return {success=false, unexpected_response=true, error="AO3 returned an unexpected session page. Please try again later."}
+end
+
+function AO3LibClient:GetSessionStatus()
+    logger.dbg("AO3Lib.koplugin: Checking AO3 session status...")
+    local status = fetchSessionPage()
+    return status
 end
 
 function AO3LibClient:getWorkMetadata(work_id)
@@ -604,14 +606,9 @@ local function tagPath(tag_name)
 end
 
 function AO3LibClient:getFavoriteTags(silent)
-    local status=self:GetSessionStatus()
+    local status,root=fetchSessionPage()
     if not status.success then return status end
     if not status.logged_in then return {success=false,auth_required=not silent,error='Please sign in to view favorite tags.'} end
-    local body={}
-    local result=HTTPQueryHandler:performHTTPRequest{url=getAO3URL(),method='GET',sink=ltn12.sink.table(body)}
-    if not result.success then return result end
-    local root=htmlparser.parse(table.concat(body))
-    if root:select('body.logged-out')[1] then return {success=false,auth_required=not silent,error='Please sign in to view favorite tags.'} end
     local tags=require('ao3lib.ao3.favorite_tags').list(root,
         function(value) return encodeHelper:parseFromHTML(value) end)
     if not tags then return {success=false,error='AO3 returned an unexpected favorite-tags page.'} end

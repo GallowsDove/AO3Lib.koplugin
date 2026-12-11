@@ -17,6 +17,7 @@ local function notify()
 end
 function M.watch(owner,callback) listeners[owner]=callback end
 function M.unwatch(owner) listeners[owner]=nil end
+function M.pending() return loading and not values end
 function M.invalidate()
     generation=generation+1;values=nil;username=nil;domain=nil;loaded_at=nil;loading=false;last_attempt=nil
     notify()
@@ -58,7 +59,7 @@ function M.ensure()
             local ok,result=pcall(function() return require('ao3lib.ao3.client'):getMutedUsers(true) end)
             if ticket~=generation then return end
             loading=false
-            if ok and result and result.success then M.remember(result) end
+            if ok and result and result.success then M.remember(result) else notify() end
         end,{silent=true,detached=true})
     end)
 end
