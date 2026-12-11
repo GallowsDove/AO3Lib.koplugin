@@ -20,7 +20,7 @@ def version(root=ROOT):
 
 
 def runtime_files(root=ROOT):
-    files = [root / '_meta.lua', root / 'main.lua']
+    files = [root / '_meta.lua', root / 'main.lua', root / 'LICENSE']
     files += sorted((root / 'ao3lib').rglob('*.lua'))
     files += sorted(path for path in (root / 'assets').rglob('*')
                     if path.is_file() and 'source' not in path.relative_to(root / 'assets').parts

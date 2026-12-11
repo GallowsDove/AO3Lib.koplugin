@@ -1,0 +1,12 @@
+The repository's MIT license covers the plugin code and documentation.
+Bundled artwork has its own terms:
+
+- ao3-icons/ and ao3-icons-eink/: AO3 work symbols, GPL-2.0-or-later.
+  See ao3-icons/COPYING and the SOURCES.txt in each directory.
+- ao3-icons-zerafina/ and ao3-icons-zerafina-eink/: ZerafinaCSS's work
+  symbols, MIT. See ao3-icons-zerafina/LICENSE and the SOURCES.txt in each
+  directory.
+- ao3.svg: Archive of Our Own brand icon from CoreUI Brands, distributed
+  by SVG Repo. CoreUI releases its brand icons under CC0-1.0.
+  https://coreui.io/icons/brand/archive-of-our-own/
+  https://github.com/coreui/coreui-icons/blob/main/LICENSE

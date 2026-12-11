@@ -25,6 +25,7 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(prefix, 'AO3Lib.koplugin/')
                 self.assertTrue(all(name.startswith(prefix) for name in names))
                 self.assertTrue({prefix + '_meta.lua', prefix + 'main.lua',
+                                 prefix + 'LICENSE', prefix + 'assets/SOURCES.txt',
                                  prefix + 'ao3lib/ui/menu.lua', prefix + 'assets/ao3.svg',
                                  prefix + 'assets/ao3-icons/COPYING',
                                  prefix + 'assets/ao3-icons-zerafina/LICENSE'} <= names)
