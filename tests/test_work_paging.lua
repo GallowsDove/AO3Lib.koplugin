@@ -122,6 +122,17 @@ local unknown=View.new{works=unknownFirst,fetch=unknownFetch,index=20,rows=ctx.r
     present=function() end,network=function(fn) fn() end}
 unknown:next();assert(unknown.index==21 and unknown:pageCount()==35 and unknownCalls==1)
 
+-- A single full tag batch can be the last one even without a heading count.
+local terminal=batch(1,20)
+terminal.total,terminal.last_page=nil,true
+local function noMore() error('Fetched past the last tag result') end
+Paging.attach(terminal,noMore,noMore)
+local tagView=Browser:show({},terminal,noMore,function() end,function() end,function() end,
+    plugin,'Tag',{index=20})
+assert(tagView.window.page_buttons[3].text=='Page 20 of 20')
+assert(tagView.window.page_buttons[4].enabled==false)
+tagView:next();assert(tagView.index==20)
+
 -- Completely hiding a work still leaves its slot in the numbered AO3 cache.
 local readSetting=Config.readSetting
 Config.readSetting=function(self,key,default)

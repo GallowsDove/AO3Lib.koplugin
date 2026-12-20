@@ -685,7 +685,8 @@ function M.show(browser,context)
             width=width,total=total,
             label=total>0 and T(_('Page %1 of %2'),state.index,total) or _('No items'),
             has_previous=total>0 and state.index>1,
-            has_next=not state.no_visible_works and (state.index<total or (context.fetch~=nil and (not state.total or state.index<state.total))),
+            has_next=not state.no_visible_works and (state.index<total
+                or (context.fetch~=nil and not (state.pager and state.pager.total or state.total))),
             has_last=state.index<total,
             first=function() state:goTo(1,false,1) end,previous=function() state:previous() end,
             next=function() state:next() end,last=function() state:goTo(state:pageCount(),false,-1) end,

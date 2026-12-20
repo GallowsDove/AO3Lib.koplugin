@@ -50,6 +50,17 @@ stub('htmlparser',{parse=function(body)
         end
         if (body=='SEARCH' or body=='SESSION' or body:find('logged%-in') or body:find('logged%-out')) and selector=='#main' then return {element('main')} end
         if body=='SEARCH' and selector=='#main > h3' then return {element('0 Found')} end
+        local tag_page=body:match('^TAG PAGE (%d)$')
+        if tag_page then
+            if selector=='#main' or selector=='ol.pagination' then return {element('')} end
+            if selector=='ol.pagination .current' then return {element(tag_page)} end
+            if selector=='ol.pagination li.next a' and tag_page=='1' then return {element('Next')} end
+            if selector=='li.work' then
+                local works={}
+                for i=1,20 do works[i]={select=function() return {} end} end
+                return works
+            end
+        end
         if body:find('logged%-out') and selector=='body.logged-out' then return {element('body')} end
         if body:find('logged%-in') and selector=='body.logged-in' then return {element('body')} end
         if body:find('logged%-in') and selector=='a[href^="/users/"]' then return {element('Writer',{href='/users/Writer'})} end
@@ -111,6 +122,21 @@ enqueue(response(200,'unexpected search page'))
 fails(Client:searchForUsers('Writer'),'unexpected response')
 enqueue(response(200,'SEARCH'))
 assert(Client:searchByTag('tag','title').success)
+local ResultPages=require('ao3lib.ao3.result_pages')
+local Paging=require('ao3lib.ao3.work_paging')
+enqueue(response(200,'TAG PAGE 1'), response(200,'TAG PAGE 2'))
+local tag_ok,tag_first,tag_next=ResultPages.open(function(page)
+    return Client:searchByTag('tag','title',page)
+end,{field='result_works',numbered=true},error)
+assert(tag_ok and #tag_first==20 and not tag_first.last_page and tag_first.total==nil)
+local tag_pager=Paging.get(tag_next)
+assert(tag_pager:load(40) and tag_pager.total==40)
+local request_count=#calls
+assert(not tag_pager:load(41) and not tag_pager:load(61) and #calls==request_count)
+enqueue(response(200,'TAG PAGE 2'))
+assert(#tag_next()==20 and #tag_next()==0 and #calls==request_count+1)
+enqueue(response(200,'TAG PAGE 2'))
+fails(Client:searchByTag('tag','title',3),'different tag results page')
 enqueue(response(200,'bad JSON'))
 fails(Client:searchForCollections('Collection'),'parse collection')
 enqueue(response(200,'COLLECTIONS'))

@@ -749,6 +749,16 @@ function AO3LibClient:searchByTag(tag_name, sort_by, page_no)
     local root = htmlparser.parse(html_body)
     local works = AO3WebParser:parseWorkSearchResults(root)
 
+    -- Some tag listings have no parseable result count. Use AO3's own
+    -- pagination controls to detect the end, even when the last batch is full.
+    local current = root:select("ol.pagination .current")[1]
+    local shown_page = current and tonumber(current:getcontent())
+    if (shown_page and shown_page ~= page)
+            or (page > 1 and not shown_page and #root:select("ol.pagination") == 0 and #works > 0) then
+        return {success = false, error = "AO3 returned a different tag results page."}
+    end
+    works.last_page = #root:select("ol.pagination li.next a") == 0
+
     return {
         success = true,
         result_works = works,
