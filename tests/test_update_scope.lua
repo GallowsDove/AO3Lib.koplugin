@@ -43,8 +43,13 @@ assert(menu.review_model.selected==2)
 menu.review_model.buttons[1][2].callback()
 assert(calls[2].operation=='update' and calls[2].ids=='a,b')
 -- Changing scope clears previous selections and keeps unrelated books out.
-menu.review_model.scope.callback()
-assert(shown.title=='Check updates for')
+local function option(index)
+    menu.review_model.scope.callback()
+    assert(shown.title=='Downloaded work updates · View options')
+    shown.buttons[index][1].callback()
+end
+option(1)
+assert(shown.title=='Show downloaded works')
 shown.buttons[2][1].callback()
 assert(shown.title=='Choose author')
 for _,row in ipairs(shown.item_table) do if row.text=='Other (2)' then row.callback();break end end
@@ -73,7 +78,7 @@ local network=require('ao3lib.ao3.network')
 local run=network.run
 network.run=function(callback) pending=callback end
 menu.review_model.buttons[1][1].callback()
-menu.review_model.scope.callback();shown.buttons[1][1].callback()
+option(1);shown.buttons[1][1].callback()
 local before=#calls
 pending();assert(#calls==before)
 network.run=run
@@ -91,14 +96,14 @@ assert(Scope.matches({chapters='?/?'},{incomplete_only=true}),'Unknown completio
 for _,entry in ipairs(session.entries) do
     entry.work.chapters=(entry.work.id=='a' or entry.work.id=='c') and '1/1' or '1/?'
 end
-menu.review_model.scope.callback()
-local incomplete=shown.buttons[4][1]
-assert(incomplete.text=='Incomplete works only' and not incomplete.checked_func())
+option(3)
+local incomplete=shown.buttons[5][1]
+assert(incomplete.text=='Incomplete only' and not incomplete.checked_func())
 incomplete.callback()
 assert(menu.review_model.total==3 and menu.review_model.scope_label=='Entire library · Incomplete only')
 menu.review_model.buttons[1][1].callback()
 assert(calls[#calls].ids=='b,d,e','Checks must exclude completed works')
-menu.review_model.scope.callback();shown.buttons[2][1].callback()
+option(1);shown.buttons[2][1].callback()
 local author_row
 for _,row in ipairs(shown.item_table) do if row.text=='Writer (2)' then author_row=row end end
 assert(author_row,'Author picker counts must respect completion filtering')
@@ -106,10 +111,47 @@ author_row.callback()
 assert(menu.review_model.total==2 and menu.review_model.scope_label=='Author: Writer · Incomplete only')
 menu.review_model.buttons[1][1].callback()
 assert(calls[#calls].ids=='b,d')
-menu.review_model.scope.callback()
-assert(shown.buttons[4][1].checked_func())
-shown.buttons[4][1].callback()
+option(3)
+assert(shown.buttons[5][1].checked_func())
+shown.buttons[1][1].callback()
 assert(menu.review_model.total==3 and menu.review_model.scope_label=='Author: Writer','Filter can be disabled without changing author')
+local history=require('ao3lib.library.history')
+local original_get=history.get
+history.get=function(id)
+    if id=='a' then return {read=true} end
+    if id=='b' then return {last_accessed='2024-01-01'} end
+    if id=='d' then return {last_accessed='2026-01-01'} end
+end
+for _,entry in ipairs(session.entries) do
+    entry.work.wordcount=entry.work.id=='b' and '25,000' or '5,000'
+end
+option(2);shown.buttons[2][1].callback()
+assert(menu.review_model.total==2 and menu.review_model.scope_label=='Author: Writer · Unread (including started)')
+option(5);shown.buttons[3][1].callback()
+assert(menu.item_table[1].entry.work.id=='d')
+option(4);shown.buttons[3][1].callback()
+assert(menu.review_model.total==1 and menu.item_table[1].entry.work.id=='b')
+menu.review_model.buttons[1][1].callback()
+assert(calls[#calls].ids=='b','Check actions must respect every active filter')
+local service=require('ao3lib.updates.service')
+local original_pending,original_retry=service.pending,service.retry
+local matching=menu.item_table[1].entry
+local excluded
+for _,entry in ipairs(session.entries) do if entry.work.id=='a' then excluded=entry end end
+service.pending=function() return {excluded,matching} end
+local isolated=false
+service.retry=function(targets)
+    assert(#targets==1 and targets[1]==matching)
+    isolated=true
+    return true
+end
+menu.review_model.filters[3].callback()
+menu.review_model.buttons[1][1].callback()
+assert(isolated,'A filtered check must park a paused queue containing unrelated works')
+service.pending,service.retry=original_pending,original_retry
+option(6)
+assert(menu.review_model.total==5 and menu.review_model.scope.text=='View options…')
+history.get=original_get
 menu:onCloseWidget()
 print('PASS: optional incomplete-only filter; complete/unfinished/unknown metadata; combined author scope; filtered group counts; completed works included by default')
 print('PASS: exact author/coauthor/fandom scopes; scoped checks, updates, counts and clearing; late cache merges; selection reset; stale Wi-Fi continuation ignored')

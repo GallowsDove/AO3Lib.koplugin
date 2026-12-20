@@ -1,25 +1,13 @@
 -- Offline downloaded-library screen, sharing the review's fixed controls.
 local UI=require('ui/uimanager')
 local Menu=require('ui/widget/menu')
-local ButtonDialog=require('ui/widget/buttondialog')
+local Filters=require('ao3lib.ui.library_filters')
 local Config=require('ao3lib.core.config')
-local History=require('ao3lib.library.history')
 local Cache=require('ao3lib.library.local_cache')
 local Scope=require('ao3lib.ui.update_scope')
 local Format=require('ao3lib.core.format')
 local _=require('gettext')
 local M={}
-local function progress(work)
-    local chapters=work.chapter_data or {}
-    local count=tonumber((work.chapters or ''):match('^(%d+)/'))
-    if #chapters>0 then
-        local read=0
-        for i=1,count or #chapters do if chapters[i] and chapters[i].read then read=read+1 end end
-        local total=count or #chapters
-        return read==total,read,total
-    end
-    return work.read==true,work.read and count or 0,count
-end
 function M.show(plugin)
     local title=_('Downloaded works')
     local window,header,refresh,job,rendered,showRendered
@@ -27,22 +15,8 @@ function M.show(plugin)
     local rendered_suspended=false
     local works,deleted={},{}
     local saved=Config:readSetting('downloaded_view') or {}
-    local selected_scope=type(saved.scope)=='table' and saved.scope or {kind='library'}
-    local filter,sort=saved.reading or 'all',saved.sort or 'title'
-    local completion,length=saved.completion or 'all',saved.length or 'all'
+    local view=Filters.new(saved)
     local display=saved.display or 'list'
-    local function remember()
-        Config:saveSetting('downloaded_view',{scope=selected_scope,reading=filter,sort=sort,completion=completion,length=length,display=display})
-    end
-    local chooseOptions
-    local reading_choices={{'all',_('All reading states')},{'unread',_('Unread (including started)')},{'new',_('Not started')},{'reading',_('Currently reading')},{'read',_('Read')}}
-    local completion_choices={{'all',_('Any completion status')},{'complete',_('Complete')},{'ongoing',_('Work in Progress')},{'unknown',_('Unknown completion status')}}
-    local length_choices={{'all',_('Any word count')},{'short',_('Under 10,000 words')},{'medium',_('10,000–49,999 words')},{'long',_('50,000–99,999 words')},{'epic',_('100,000+ words')}}
-    local sort_choices={{'title',_('Title')},{'author',_('Author')},{'recent',_('Recently read')}}
-    local function choiceLabel(choices,key)
-        for _,choice in ipairs(choices) do if choice[1]==key then return choice[2] end end
-        return choices[1][2]
-    end
     local roots={}
     local function addRoot(path) if type(path)=='string' and path~='' then roots[#roots+1]=path end end
     addRoot(Config:readSetting('fanfic_folder_path'))
@@ -60,13 +34,7 @@ function M.show(plugin)
         for id in pairs(works) do works[id]=nil end
         for id,source in pairs(found or {}) do
             if not deleted[tostring(id)] then
-                local work=require('ao3lib.core.table').shallowCopy(source)
-                local saved=History.get(id)
-                if saved and (not saved.path or saved.path==work.path) then
-                    work.chapter_data=saved.chapter_data or work.chapter_data
-                    work.read=saved.read;work.last_accessed=saved.last_accessed
-                end
-                works[tostring(id)]=work
+                works[tostring(id)]=Filters.withProgress(source)
                 count=count+1
             end
         end
@@ -95,85 +63,30 @@ function M.show(plugin)
             showRendered(visible,work.id)
         end}
     end
-    local function changeScope(value)
-        if closed then return end
-        selected_scope=value;remember();window.page=1;refresh();chooseOptions()
-    end
-    local function chooseScope()
-        local chooser
-        local function group(kind)
-            UI:close(chooser)
-            local entries={};for __,work in pairs(works) do entries[#entries+1]={work=work} end
-            local rows,picker={}
-            for __,entry in ipairs(Scope.groups(entries,kind)) do
-                local name=entry.name
-                rows[#rows+1]={text=string.format('%s (%d)',name,entry.count),callback=function()
-                    UI:close(picker);changeScope({kind=kind,value=name})
-                end}
-            end
-            picker=Menu:new(require('ao3lib.ui.widgets').menu{title=kind=='author' and _('Choose author') or _('Choose fandom'),item_table=rows,
-                onMenuSelect=function(_,item) if item.callback then item.callback() end;return true end})
-            UI:show(require('ao3lib.ui.navigation').bind(plugin,picker))
-        end
-        chooser=ButtonDialog:new{title=_('Show downloaded works'),buttons={
-            {{text=_('Entire library'),callback=function() UI:close(chooser);changeScope({kind='library'}) end}},
-            {{text=_('One author…'),callback=function() group('author') end}},
-            {{text=_('One fandom…'),callback=function() group('fandom') end}},
-        }}
-        UI:show(chooser)
-    end
-    local function choose(choices,current,set,title)
-        local dialog
-        local rows={}
-        for _,choice in ipairs(choices) do
-            local key=choice[1]
-            rows[#rows+1]={{text=choice[2],checked_func=function() return current==key end,no_refresh_checkmark=true,
-                callback=function()
-                    UI:close(dialog)
-                    if closed then return end
-                    set(key);remember();window.page=1;refresh();chooseOptions()
-                end}}
-        end
-        dialog=ButtonDialog:new{title=title,buttons=rows};UI:show(dialog)
-    end
-    chooseOptions=function()
-        if closed then return end
-        local dialog
-        local function option(text,callback)
-            return {{text=text,callback=function() UI:close(dialog);callback() end}}
-        end
-        dialog=ButtonDialog:new{title=_('Downloaded works · View options'),buttons={
-            option(_('Scope: ')..Scope.label(selected_scope),chooseScope),
-            option(_('Reading: ')..choiceLabel(reading_choices,filter),function() choose(reading_choices,filter,function(v) filter=v end,_('Reading status')) end),
-            option(_('Completion: ')..choiceLabel(completion_choices,completion),function() choose(completion_choices,completion,function(v) completion=v end,_('Completion status')) end),
-            option(_('Length: ')..choiceLabel(length_choices,length),function() choose(length_choices,length,function(v) length=v end,_('Word count')) end),
-            option(_('Sort: ')..choiceLabel(sort_choices,sort),function() choose(sort_choices,sort,function(v) sort=v end,_('Sort downloaded works')) end),
-            option(_('Review updates for shown works'),function()
-                if window.library_model.visible>0 then window.library_model.review() end
-            end),
-            option(_('Reset view'),function()
-                selected_scope={kind='library'};filter='all';sort='title';completion='all';length='all'
-                remember();window.page=1;refresh();chooseOptions()
-            end),
-            option(_('Done'),function() end),
-        }}
-        UI:show(dialog)
+    local function chooseOptions()
+        Filters.show(view,{
+            title=title,plugin=plugin,enabled=function() return not closed end,
+            works=function()
+                local all={}
+                for _,work in pairs(works) do all[#all+1]=work end
+                return all
+            end,
+            apply=function(next_view)
+                view=next_view
+                view.display=display
+                Config:saveSetting('downloaded_view',view)
+                window.page=1;refresh()
+            end,
+            review=function()
+                if not closed and window.library_model.visible>0 then window.library_model.review() end
+            end,
+        })
     end
     local function sortedWorks()
-        if ordered and order_key==sort then return ordered end
-        ordered,order_key={},sort
-        local titles,authors={},{}
-        for _,work in pairs(works) do
-            ordered[#ordered+1]=work
-            titles[work]=(work.title or ''):lower()
-            if sort=='author' then authors[work]=(work.author or ''):lower() end
-        end
-        table.sort(ordered,function(a,b)
-            if sort=='recent' and (a.last_accessed or '')~=(b.last_accessed or '') then return (a.last_accessed or '')>(b.last_accessed or '') end
-            if sort=='author' and authors[a]~=authors[b] then return authors[a]<authors[b] end
-            if titles[a]~=titles[b] then return titles[a]<titles[b] end
-            return tostring(a.id)<tostring(b.id)
-        end)
+        if ordered and order_key==view.sort then return ordered end
+        ordered,order_key={},view.sort
+        for _,work in pairs(works) do ordered[#ordered+1]=work end
+        Filters.sort(ordered,view.sort)
         return ordered
     end
     local function rowFor(work,finished,done,total)
@@ -216,36 +129,19 @@ function M.show(plugin)
         end
         local scoped,visible,rows=0,{},{}
         for __,work in ipairs(sortedWorks()) do
-            if Scope.matches(work,selected_scope) then
+            if Scope.matches(work,view.scope) then
                 scoped=scoped+1
-                local finished,done,total=progress(work)
-                local reading_match=filter=='all' or (filter=='read' and finished) or (filter=='unread' and not finished)
-                    or (filter=='new' and not finished and (done or 0)==0) or (filter=='reading' and not finished and (done or 0)>0)
-                local completion_match=completion=='all'
-                if not completion_match then
-                    local known=Scope.isComplete(work) and 'complete' or
-                        ((work.chapters or ''):match('/%s*[%d%?]') or (work.iswip or ''):lower()=='in progress') and 'ongoing' or 'unknown'
-                    completion_match=completion==known
-                end
-                local words=length~='all' and tonumber((tostring(work.words or work.wordcount or ''):gsub(',','')))
-                local length_match=length=='all' or words and ((length=='short' and words<10000)
-                    or (length=='medium' and words>=10000 and words<50000)
-                    or (length=='long' and words>=50000 and words<100000) or (length=='epic' and words>=100000))
-                if reading_match and completion_match and length_match then
+                local matches,finished,done,total=Filters.matches(work,view,true)
+                if matches then
                     visible[#visible+1]=work
                     rows[#rows+1]=rowFor(work,finished,done,total)
                 end
             end
         end
-        local label=Scope.label(selected_scope)
-        local active={label}
-        if filter~='all' then active[#active+1]=choiceLabel(reading_choices,filter) end
-        if completion~='all' then active[#active+1]=choiceLabel(completion_choices,completion) end
-        if length~='all' then active[#active+1]=choiceLabel(length_choices,length) end
-        local view_label=table.concat(active,' · ')
+        local view_label=Filters.label(view)
         local model={summary=string.format(_('%d of %d works · %s'),#visible,scoped,view_label),
-            notice=loading and _('Loading downloaded works…') or '',total=scoped,visible=#visible,filter=filter,
-            sort=sort,completion=completion,length=length,scope_label=label}
+            notice=loading and _('Loading downloaded works…') or '',total=scoped,visible=#visible,filter=view.reading,
+            sort=view.sort,completion=view.completion,length=view.length,scope_label=Scope.label(view.scope)}
         model.review=function()
             if not closed then require('ao3lib.ui.update_review').showWorks(plugin,visible,view_label) end
         end

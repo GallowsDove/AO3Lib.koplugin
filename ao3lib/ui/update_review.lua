@@ -5,6 +5,7 @@ local TextViewer = require("ui/widget/textviewer")
 local Network = require("ao3lib.ao3.network")
 local Updates = require("ao3lib.updates.checks")
 local Scope = require("ao3lib.ui.update_scope")
+local Filters = require("ao3lib.ui.library_filters")
 local Format = require("ao3lib.core.format")
 local _ = require("gettext")
 local M = {}
@@ -58,11 +59,9 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
     for __,entry in ipairs(prior and prior.entries or {}) do
         prior_entries[tostring(entry.work.id).."\n"..tostring(entry.work.path)]=entry
     end
-    local selected_scope=requested_scope or {kind="library"}
-    local function matches(work)
-        if focused_work then return tostring(work.id)==tostring(focused_work.id) and work.path==focused_work.path end
-        return Scope.matches(work,selected_scope)
-    end
+    local view=Filters.new{scope=requested_scope}
+    local review_title=native_only and _("Replace converted EPUBs") or _("Downloaded work updates")
+    if view.scope.kind=="selection" then review_title=_("Updates: ")..view.scope.label end
     local scope_revision=0
     local scope,known={},{}
     local supplied={}
@@ -72,13 +71,30 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
     for __,entry in ipairs(session.entries) do
         if supplied[tostring(entry.work.id).."\n"..entry.work.path] then
             known[entry]=true
-            if matches(entry.work) then scope[entry]=true end
         end
     end
-    local function scopeEntries()
-        local entries={};for __,entry in ipairs(session.entries) do if scope[entry] then entries[#entries+1]=entry end end
-        return entries
+    local ordered
+    local function libraryWork(work)
+        if view.reading~="all" or view.sort=="recent" then return Filters.withProgress(work) end
+        return work
     end
+    local function rebuildScope()
+        scope,ordered={},{}
+        local records={}
+        for _,entry in ipairs(session.entries) do
+            if known[entry] then
+                local work=libraryWork(entry.work)
+                if (focused_work and tostring(work.id)==tostring(focused_work.id) and work.path==focused_work.path)
+                        or (not focused_work and Scope.matches(work,view.scope) and Filters.matches(work,view)) then
+                    scope[entry]=true
+                    ordered[#ordered+1]=entry
+                    records[entry]=work
+                end
+            end
+        end
+        Filters.sort(ordered,view.sort,records)
+    end
+    rebuildScope()
     local menu, refresh, release_awake, header, unsubscribe
     local filter="updates"
     local screen_closed=false
@@ -93,6 +109,11 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
             if #scoped==0 then return end
             local started, err
             if service and operation=='check' then
+                -- A normal continuation drains the entire paused queue. Park it
+                -- when the current view excludes any of its pending works.
+                for _,entry in ipairs(service.pending()) do
+                    if not scope[entry] then retry=true;break end
+                end
                 if retry then started,err=service.retry(scoped) else started,err=service.check(scoped) end
             else
                 local completed=0
@@ -136,47 +157,27 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
         dialog=require("ui/widget/buttondialog"):new{title=_("Update actions"),buttons=buttons}
         UI:show(dialog)
     end
-    local function chooseScope()
-        if session.busy then return end
-        local chooser
-        local function select(value)
-            if screen_closed or session.busy then return end
-            if value.incomplete_only==nil then value.incomplete_only=selected_scope.incomplete_only end
-            selected_scope=value
-            scope_revision=scope_revision+1
-            for __,entry in ipairs(session.entries) do
-                scope[entry]=known[entry] and matches(entry.work) and true or nil
-                entry.selected=false
-            end
-            menu.page=1;refresh()
-        end
-        local function chooseGroup(kind)
-            UI:close(chooser)
-            local picker
-            local rows,entries={},{}
-            for _,entry in ipairs(session.entries) do if known[entry] then entries[#entries+1]=entry end end
-            for __,group in ipairs(Scope.groups(entries,kind,selected_scope.incomplete_only)) do
-                local value=group.name
-                rows[#rows+1]={text=string.format("%s (%d)",value,group.count),callback=function()
-                    UI:close(picker);select({kind=kind,value=value})
-                end}
-            end
-            picker=Menu:new(require("ao3lib.ui.widgets").menu{title=kind=="author" and _("Choose author") or _("Choose fandom"),item_table=rows,
-                onMenuSelect=function(_,item) if item.callback then item.callback() end;return true end}
-            )
-            UI:show(require("ao3lib.ui.navigation").bind(fanfic,picker))
-        end
-        chooser=require("ui/widget/buttondialog"):new{title=_("Check updates for"),buttons={
-            {{text=_("Entire library"),callback=function() UI:close(chooser);select({kind="library"}) end}},
-            {{text=_("One author…"),callback=function() chooseGroup("author") end}},
-            {{text=_("One fandom…"),callback=function() chooseGroup("fandom") end}},
-            {{text=_("Incomplete works only"),checked_func=function() return selected_scope.incomplete_only==true end,
-                callback=function()
-                    UI:close(chooser)
-                    select({kind=selected_scope.kind,value=selected_scope.value,incomplete_only=not selected_scope.incomplete_only})
-                end}},
-        }}
-        UI:show(chooser)
+    local function chooseOptions()
+        Filters.show(view,{
+            title=review_title,plugin=fanfic,
+            enabled=function() return not screen_closed and not session.busy end,
+            works=function()
+                local all={}
+                for _,entry in ipairs(session.entries) do
+                    if known[entry] then all[#all+1]=libraryWork(entry.work) end
+                end
+                return all
+            end,
+            apply=function(next_view,key)
+                view=next_view
+                if key~="sort" then
+                    scope_revision=scope_revision+1
+                    for _,entry in ipairs(session.entries) do entry.selected=false end
+                end
+                rebuildScope()
+                menu.page=1;refresh()
+            end,
+        })
     end
     local function summary(checked,total,available,failed)
         return string.format(_("%d of %d checked · %d updates found · %d failed"),checked,total,available,failed)
@@ -215,7 +216,7 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
         local checked, available, failed, selected, unsaved, review_count=0,0,0,0,0,0
         local pending, retries, selections, all_checks={},{},{},{}
         local total=0
-        local entries=scopeEntries()
+        local entries=ordered
         for __,entry in ipairs(entries) do
             total=total+1
             if entry.status~="state_error" then all_checks[#all_checks+1]=entry end
@@ -228,20 +229,25 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
         end
         local model={summary=summary(checked,total,available,failed),checking=session.busy and session.operation=="check",
             notice="",buttons={},filters={},more={},selected=selected,checked=checked,total=total,available=available,failed=failed,filter=filter}
-        model.scope_label=focused_work and (focused_work.title or _("This work")) or Scope.label(selected_scope)
-        if not focused_work and selected_scope.kind~="selection" then model.scope={text=_("Scope: ")..model.scope_label,enabled=not session.busy,callback=chooseScope} end
+        model.scope_label=focused_work and (focused_work.title or _("This work")) or Filters.label(view)
+        if not focused_work and view.scope.kind~="selection" then
+            local label=_("View options…")
+            if model.scope_label~=_("Entire library") then label=label.." · "..model.scope_label end
+            model.scope={text=label,enabled=not session.busy,callback=chooseOptions}
+        end
         local check_targets=#pending>0 and pending or all_checks
+        local continuing=false
         if service and not session.busy and #service.pending()>0 then
             local queued={}
             for _,entry in ipairs(service.pending()) do if scope[entry] then queued[#queued+1]=entry end end
-            if #queued>0 then check_targets=queued end
+            if #queued>0 then check_targets=queued;continuing=true end
         end
         if session.busy then
             model.notice=progressNotice()
         elseif loading then model.notice=_("Loading downloaded works…")
         elseif session.pause_reason then model.notice=_("Paused: ")..session.pause_reason end
         local primary={text=session.busy and (session.operation=="check" and _("Stop checking") or _("Stop downloads"))
-                or ((service and #service.pending()>0 or #pending>0 and checked>0) and _("Continue checking") or (native_only and _("Check native availability") or _("Check for updates"))),
+                or ((continuing or #pending>0 and checked>0) and _("Continue checking") or (native_only and _("Check native availability") or _("Check for updates"))),
             enabled=session.busy or #check_targets>0,
             callback=function()
                 if session.busy then
@@ -255,7 +261,7 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
         if #all_checks>0 then addMore(_("Recheck all"),true,function() run("check",all_checks) end) end
         if #retries>0 then addMore(string.format(_("Retry failed checks (%d)"),#retries),true,function() run("check",retries,true) end) end
         if selected>0 then addMore(_("Clear selection"),true,function()
-            for __,entry in ipairs(scopeEntries()) do entry.selected=false end;refresh()
+            for __,entry in ipairs(ordered) do entry.selected=false end;refresh()
         end) end
         if unsaved>0 then addMore(_("Retry saving reading state"),true,function()
             local saved,err=Updates.retrySave(session)
@@ -263,7 +269,7 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
             if not saved then UI:show(InfoMessage:new{text=tostring(err)}) end;refresh()
         end) end
         if checked>0 then addMore(_("Clear results"),true,function()
-            for __,entry in ipairs(scopeEntries()) do
+            for __,entry in ipairs(ordered) do
                 if entry.status~="state_error" then
                     local work=entry.work
                     for key in pairs(entry) do entry[key]=nil end
@@ -286,7 +292,7 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
             model.select_all={text=_("Select all updates"),checked_func=function() return all_selected end,enabled=not session.busy,
                 callback=function()
                     if session.busy then return end
-                    for __,entry in ipairs(scopeEntries()) do if entry.status=="update" then entry.selected=not all_selected end end
+                    for __,entry in ipairs(ordered) do if entry.status=="update" then entry.selected=not all_selected end end
                     refresh()
                 end}
         end
@@ -331,8 +337,6 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
         if on_close then on_close() end
         if fanfic.ui and fanfic.ui.file_chooser then pcall(function() fanfic.ui.file_chooser:refreshPath() end) end
     end
-    local review_title=native_only and _("Replace converted EPUBs") or _("Downloaded work updates")
-    if selected_scope.kind=="selection" then review_title=_("Updates: ")..selected_scope.label end
     header=require("ao3lib.ui.update_review_header").new(review_title,
         function() if menu then menu:onClose() end end,function() if menu then menu:onLeftButtonTap() end end)
     menu=Menu:new(require("ao3lib.ui.widgets").menu{title=review_title, item_table={}, close_callback=close,custom_title_bar=header,items_per_page=5,items_max_lines=3,
@@ -358,7 +362,7 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
     refresh()
     UI:show(menu)
     release_awake=require("ao3lib.ui.awake").acquire()
-    if check_now then run("check", scopeEntries()) end
+    if check_now then run("check", ordered) end
     local controls={}
     function controls.loading(value) loading=value;refresh() end
     function controls.merge(works,authoritative)
@@ -378,16 +382,13 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
                         or {work=work,status="unchecked",selected=false}
                     session.entries[#session.entries+1]=entry;byid[key]=entry
                 elseif entry.status=="unchecked" then entry.work=work end
-                known[entry]=true;scope[entry]=matches(work) and true or nil;seen[entry]=true
+                known[entry]=true;seen[entry]=true
             end
         end
         if authoritative then
             for entry in pairs(known) do if not seen[entry] then known[entry]=nil;scope[entry]=nil end end
         end
-        table.sort(session.entries,function(a,b)
-            if (a.work.title or "")~=(b.work.title or "") then return (a.work.title or "")<(b.work.title or "") end
-            return tostring(a.work.id)<tostring(b.work.id)
-        end)
+        rebuildScope()
         refresh()
     end
     return session,menu,controls

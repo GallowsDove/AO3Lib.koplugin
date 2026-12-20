@@ -100,7 +100,7 @@ option(1)
 assert(actions.title=='Show downloaded works')
 actions.buttons[2][1].callback()
 assert(actions.title=='Choose author')
-for _,row in ipairs(actions.item_table) do if row.text=='Writer (2)' then row.callback();break end end
+for _,row in ipairs(actions.item_table) do if row.text=='Writer (1)' then row.callback();break end end
 assert(window.library_model.scope_label=='Author: Writer' and window.library_model.total==2 and #window.item_table==1)
 window.library_model.review()
 assert(#reviewed.works==1 and reviewed.works[1].id=='2')
