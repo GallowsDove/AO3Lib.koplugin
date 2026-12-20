@@ -6,6 +6,26 @@ local copy = require("ao3lib.core.table").shallowCopy
 local function clones(list)
     local out={};for i,v in ipairs(list or {}) do out[i]=copy(v) end;return out
 end
+-- Bookshelf filters shallow copies of the records. Match by path, not table
+-- identity, and send only positions within this generation's catalog.
+local function compact(groups,positions)
+    for _,group in ipairs(groups) do
+        for i,book in ipairs(group.books) do
+            group.books[i]=assert(positions[book.filepath],"AO3 shelf record missing from catalog")
+        end
+        group.filepaths=nil
+    end
+    return groups
+end
+local function expand(catalog,indices,paths)
+    local books={}
+    for i,index in ipairs(indices or {}) do
+        local book=catalog[index]
+        books[i]=copy(book)
+        if paths then paths[i]=book.filepath end
+    end
+    return books
+end
 -- Filters are maps; their insertion order must not create distinct cache entries.
 local function key(value)
     if type(value)~='table' then
@@ -36,8 +56,12 @@ function M.new(options)
         if stamp~=self.stamp then
             trace('generation changed',tostring(self.stamp),'->',stamp)
             self.stamp=stamp;self.epoch=self.epoch+1
-            for id,entry in pairs(self.queries) do
-                if entry.list then self.previous[id]=entry end
+            -- Retain at most one old generation, even across repeated invalidations.
+            if self.catalog_stamp then
+                self.previous={}
+                for id,entry in pairs(self.queries) do
+                    if entry.list then self.previous[id]=entry end
+                end
             end
             self.queries={};self.queue={};self.catalog_stamp=nil
             local job=self.job;self.job=nil
@@ -67,33 +91,41 @@ function M.new(options)
         return self.queries[id]
     end
     pump=function()
-        if self.job or #self.queue==0 then return end
-        local item=table.remove(self.queue,1)
+        if self.job then return end
+        -- Startup may already have answered other queued saved shelves.
+        local item
+        repeat
+            item=table.remove(self.queue,1)
+            if not item then return end
+        until self.queries[item.id] and self.queries[item.id].pending
         local epoch,stamp=self.epoch,self.stamp
         trace('worker started',item.query.kind or 'catalog','query',queryId(item.id))
         self.job=Background.run(function()
             self.worker=true
             local needs_warm=self.catalog_stamp~=stamp
-            local paths=item.bootstrap and options.bootstrap and options.bootstrap() or nil
+            local paths=needs_warm and item.bootstrap and options.bootstrap and options.bootstrap() or nil
             local catalog=not needs_warm and self.catalog or options.build(paths)
             self.worker_catalog=catalog
-            local list=item.query.kind and options.group(item.query) or nil
+            local positions={}
+            for i,book in ipairs(catalog) do positions[book.filepath]=i end
+            local list=item.query.kind and compact(options.group(item.query),positions) or nil
+            if not needs_warm then return {list=list} end
             local members={}
             for _,spec in ipairs(options.specs) do
                 local index={};members[spec.key]=index
-                for _,group in ipairs(options.groupAll(catalog,spec)) do
+                for _,group in ipairs(compact(options.groupAll(catalog,spec),positions)) do
                     local name=group.title
                     if group._fanfic_ao3.unknown then name=false end
                     index[name]=group.books
                 end
             end
             local defaults={}
-            if needs_warm then
-                local queries=type(options.default_queries)=='function' and options.default_queries()
-                    or options.default_queries or {}
-                for _,query in ipairs(queries) do
-                    local query_id=key(query)
-                    defaults[query_id]=query_id==item.id and list or options.group(query)
+            local queries=type(options.default_queries)=='function' and options.default_queries()
+                or options.default_queries or {}
+            for _,query in ipairs(queries) do
+                local query_id=key(query)
+                if query_id~=item.id and not defaults[query_id] then
+                    defaults[query_id]=compact(options.group(query),positions)
                 end
             end
             return {catalog=catalog,members=members,list=list,defaults=defaults}
@@ -105,18 +137,22 @@ function M.new(options)
             if result then
                 local warmed=0
                 for _ in pairs(result.defaults or {}) do warmed=warmed+1 end
-                trace('worker ready',item.query.kind or 'catalog','records',#result.catalog,
+                if result.catalog then
+                    self.catalog,self.members_index=result.catalog,result.members
+                    self.catalog_stamp=stamp
+                end
+                trace('worker ready',item.query.kind or 'catalog','records',#self.catalog,
                     'saved queries',warmed,'query',queryId(item.id))
                 for id in pairs(result.defaults or {}) do
                     trace('warmed query',queryId(id))
                     self.trace_misses[id]=nil
                 end
-                self.catalog,self.members_index=result.catalog,result.members
-                self.catalog_stamp=stamp
+                entry.catalog=self.catalog
                 entry.list=result.list;entry.pending=nil
                 self.previous[item.id]=nil
                 for id,default_list in pairs(result.defaults or {}) do
                     local default_entry=self.queries[id] or {}
+                    default_entry.catalog=self.catalog
                     default_entry.list=default_list;default_entry.pending=nil;default_entry.failed=nil
                     self.queries[id]=default_entry;self.previous[id]=nil
                 end
@@ -129,6 +165,13 @@ function M.new(options)
                     end
                 end
                 options.changed()
+                -- Once the visible shelves have requested their replacements,
+                -- don't let unused filter variants pin the entire old catalog.
+                if result.catalog then
+                    for id in pairs(self.previous) do
+                        if not self.queries[id] then self.previous[id]=nil end
+                    end
+                end
             else
                 entry.pending=nil;entry.failed=true
                 if not Background.isCancelled(err) then
@@ -150,13 +193,15 @@ function M.new(options)
         return request({kind=source.kind,source=source,priority=priority},true)
     end
     function self:groups(source,filter,priority,offset,limit)
-        local entry=request({kind=source.kind,source=source,filter=filter,priority=priority})
         local query={kind=source.kind,source=source,filter=filter,priority=priority}
-        local previous=self.previous[key(query)]
-        local list=entry and entry.list or previous and previous.list or {}
+        local entry=request(query)
+        if not (entry and entry.list) then entry=self.previous[key(query)] end
+        local list=entry and entry.list or {}
         local page,total={},#list
         for i=(offset or 0)+1,math.min((offset or 0)+(limit or total),total) do
-            local group=copy(list[i]);group.books=clones(group.books)
+            local group=copy(list[i])
+            group.filepaths={}
+            group.books=expand(entry.catalog,group.books,group.filepaths)
             page[#page+1]=group
         end
         return page,total
@@ -166,7 +211,7 @@ function M.new(options)
         if self.catalog_stamp~=self.stamp then request({}) end
         local index=self.members_index and self.members_index[field]
         if unknown then value=false end
-        return clones(index and index[value])
+        return expand(self.catalog,index and index[value])
     end
     return self
 end

@@ -71,6 +71,24 @@ local Repo={dataGeneration=function() return generation end,
         local out={};for _,book in ipairs(all) do if book._ao3_fields.ao3_authors[1]==filter.author then out[#out+1]=book end end
         return out
     end}
+-- Inspect the actual decoded worker payload without retaining it in the test.
+local background=require('ao3lib.ao3.background')
+local run=background.run
+local payloads={}
+background.run=function(task,done,opts)
+    return run(task,function(result,err)
+        if result then
+            payloads[#payloads+1]={
+                catalog=result.catalog and #result.catalog,
+                members=result.members and type(result.members.ao3_fandoms.Fandom[1]),
+                book=type(result.list[1].books[1]),
+                paths=result.list[1].filepaths,
+                defaults=result.defaults~=nil,
+            }
+        end
+        done(result,err)
+    end,opts)
+end
 local Extension=require('ao3lib.bookshelf.sources')
 assert(Extension.install(Repo))
 assert(H.forks==1,'AO3 grouped-shelf metadata should preload in a background worker at plugin startup')
@@ -109,6 +127,8 @@ end
 -- Simulate the reader leaving KOReader open through startup warmup before
 -- visiting the grouped shelf for the first time.
 H.drain()
+assert(payloads[1].catalog==200 and payloads[1].members=='number'
+    and payloads[1].book=='number' and not payloads[1].paths)
 local fandoms,fandom_total=Repo.getBySource(fandom_source,{},fandom_sort,0,10)
 assert(fandom_total==2 and #fandoms==2 and fandoms[1].book_count==100,
     'The device-style AO3 fandom shelf must be populated on its first fetch')
@@ -148,6 +168,9 @@ H.drain()
 page,total=Repo.getBySource(source,nil,nil,0,2)
 assert(total==5 and #page==2 and page[1].book_count==40)
 assert(H.forks==2,'Repeated queries should share a catalog and queue distinct filters')
+background.run=run
+assert(payloads[2].book=='number' and not payloads[2].catalog and not payloads[2].members
+    and not payloads[2].defaults and not payloads[2].paths,'A filter should only send compact groups')
 assert(publication_invalidations>=3,'Scan and worker publications must invalidate native previews')
 if preview then
     assert(#preview.items==5 and #preview.covers==4,'The empty subshelf count/cover snapshots survived publication')
@@ -156,13 +179,17 @@ page,total=Repo.getBySource(source,nil,nil,2,2)
 assert(total==5 and #page==2 and H.forks==2,'Paging recalculated the library')
 page,total=Repo.getBySource(source,{author='Author 1'},nil,0,10)
 assert(total==1 and page[1].title=='Author 1' and page[1].book_count==40)
+for i,book in ipairs(page[1].books) do
+    assert(book.filepath==page[1].filepaths[i] and works[book.filepath].authors[1]=='Author 1')
+end
 assert(#Extension.members('ao3_authors','Author 1')==40)
 assert(#Extension.members('ao3_fandoms','unused',true)==100)
 assert(H.forks==2,'Opening a group recalculated all members')
 -- Caller annotations on group rows must not pollute cached groups.
-page[1].title='mutated';page[1].books[1].title='mutated'
+page[1].title='mutated';page[1].books[1].title='mutated';page[1].filepaths[1]='mutated'
 page=Repo.getBySource(source,{author='Author 1'},nil,0,10)
 assert(page[1].title=='Author 1' and page[1].books[1].title~='mutated')
+assert(page[1].filepaths[1]==page[1].books[1].filepath)
 -- A native invalidation with no data-generation change must refresh AO3
 -- results too. Worker publications must not restart other queued queries.
 Repo.getBySource(source,{favorite=true},nil,0,10);H.drain()
