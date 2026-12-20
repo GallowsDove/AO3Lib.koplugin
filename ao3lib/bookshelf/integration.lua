@@ -11,9 +11,9 @@ local function isDimension(key)
     return false
 end
 local label = Fields.label
-local function metadata(fp, unread)
+local function metadata(fp, unread, fields)
     if type(fp) ~= "string" or not fp:lower():match("%.epub$") then return nil end
-    local ok, data = pcall(Metadata.get, fp, unread)
+    local ok, data = pcall(Metadata.get, fp, unread, fields)
     if ok and type(data) == "table" then return data end
 end
 local copy = require("ao3lib.core.table").shallowCopy
@@ -87,7 +87,7 @@ function M.install()
         if not original.matches(book, compiled) then return false end
         local picks = compiled and compiled._fanfic_ao3
         if not picks then return true end
-        local data = metadata(book.filepath, picks.ao3_unread ~= nil)
+        local data = metadata(book.filepath, picks.ao3_unread ~= nil, book._ao3_fields)
         if not data then return false end
         for key, selected in pairs(picks) do
             local hit = false
@@ -140,7 +140,7 @@ function M.install()
         for __, book in ipairs(candidates) do
             if book.filepath and not seen[book.filepath] then
                 seen[book.filepath] = true
-                local data = metadata(book.filepath, dim == "ao3_unread")
+                local data = metadata(book.filepath, dim == "ao3_unread", book._ao3_fields)
                 local counted = {}
                 for __, value in ipairs(data and data[dim] or {}) do
                     if not counted[value] then out[value] = (out[value] or 0)+1; counted[value] = true end

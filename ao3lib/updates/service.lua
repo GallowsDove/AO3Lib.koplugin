@@ -10,8 +10,8 @@ local active_entry
 local parked
 local generation=0
 local notification_sent=true
-local function notify()
-    for callback in pairs(subscribers) do pcall(callback,session) end
+local function notify(event,entry,previous_status)
+    for callback in pairs(subscribers) do pcall(callback,session,event,entry,previous_status) end
 end
 local function id(entry) return tostring(entry.work.id) .. "\n" .. tostring(entry.work.path) end
 local function pendingIds()
@@ -153,7 +153,7 @@ local function startNext()
     local entry=table.remove(queue,1)
     active_entry=entry;session.active_entry=entry
     session.operation=session.operation or "check"
-    notify()
+    notify("start",entry)
     schedule(0,function()
         if token~=generation or suspended or session.closed then return end
         local operation=session.operation
@@ -171,6 +171,7 @@ local function startNext()
                 checkpoint();notify();return
             end
             active_entry=nil;session.active_entry=nil
+            local previous_status=entry.status
             session.done=(session.done or 0)+1
             if not ok then result={status="error",error=tostring(result),failure={error=tostring(result)}} end
             if operation=="check" and ok then
@@ -201,7 +202,7 @@ local function startNext()
                 if operation=="update" or unsaved>=CHECKPOINT_WORKS or os.time()-last_save>=CHECKPOINT_SECONDS then
                     checkpoint()
                 end
-                notify()
+                notify("result",entry,previous_status)
                 schedule(require("ao3lib.updates.pacing").delay(operation),function()
                     if token~=generation then return end
                     running=false;session.busy=false;startNext()

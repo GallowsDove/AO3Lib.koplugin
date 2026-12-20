@@ -38,6 +38,10 @@ local model={summary='42 of 60 checked · 8 updates found · 2 failed',notice='C
 header:update(model)
 assert(#header==5 and header[2].text:find('Checking 43',1,true))
 assert(header:getHeight()==200)
+local controls=header[3]
+model.notice='Checking 44 of 60'
+assert(header:updateProgress(model))
+assert(header[2].text:find('Checking 44',1,true) and header[3]==controls and freed==1)
 local layout=header:generateVerticalLayout()
 assert(#layout==8,'Title, action buttons, filters and selection must all be keyboard reachable')
 header:setRightIcon('close');header:setLeftIcon('ao3');header:setTitle('Changed');header:setSubTitle('Status')
@@ -45,7 +49,7 @@ assert(header[1].setRightIcon_value=='close' and header[1].setTitle_value=='Chan
 header[3].buttons[1][2].callback();assert(applied)
 header[1].close_callback();header[1].left_icon_tap_callback();assert(closed and left)
 model.select_all=nil;header:update(model)
-assert(freed==4 and #header==4 and header:getHeight()==160)
+assert(freed==5 and #header==4 and header:getHeight()==160)
 model.scope={text='Scope: Author: Writer',callback=function() end}
 header:update(model)
 assert(#header==5 and header[3].buttons[1][1].text=='Scope: Author: Writer')

@@ -1,6 +1,38 @@
 -- Shared presentation for AO3's full-page lists. Keep dialogs independent:
 -- confirmations and text entry should retain KOReader's normal popup style.
 local M={}
+-- KOReader needs every row height for variable-height pagination. Measure
+-- only new rows, then repaginate for the space left by the current header.
+function M.cachedHeights(padding)
+    local width,font,layout
+    return function(self)
+        local w=self.inner_dimen and self.inner_dimen.w
+        if not layout or width~=w or font~=self.font_size then
+            width,font,layout=w,self.font_size,{}
+        end
+        local missing={}
+        for _,item in ipairs(self.item_table) do
+            if item._ao3_layout~=layout then missing[#missing+1]=item end
+        end
+        if #missing>0 then
+            local measure=setmetatable({item_table=missing},{__index=self})
+            require('ui/widget/menu').setupItemHeights(measure)
+            local extra=padding and require('device').screen:scaleBySize(padding) or 0
+            for _,item in ipairs(missing) do
+                item.height=item.height+extra
+                item._ao3_layout=layout
+            end
+        end
+        self.page_items={{}}
+        local page,height=self.page_items[1],0
+        for i,item in ipairs(self.item_table) do
+            if #page>0 and height+item.height>self.available_height then
+                page={};self.page_items[#self.page_items+1]=page;height=0
+            end
+            page[#page+1]=i;height=height+item.height
+        end
+    end
+end
 function M.menu(options)
     local defaults={is_borderless=true,is_popout=false,covers_fullscreen=true,
         with_bottom_line=true,linesize=0,title_bar_left_icon='ao3'}

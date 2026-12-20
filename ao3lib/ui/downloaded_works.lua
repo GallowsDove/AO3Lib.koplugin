@@ -53,7 +53,10 @@ function M.show(plugin)
         closed=true
         if job and job.cancel then job:cancel() end
     end
+    local ordered,order_key
+    local rows_by_id={}
     local function merge(found)
+        local count=0
         for id in pairs(works) do works[id]=nil end
         for id,source in pairs(found or {}) do
             if not deleted[tostring(id)] then
@@ -64,12 +67,26 @@ function M.show(plugin)
                     work.read=saved.read;work.last_accessed=saved.last_accessed
                 end
                 works[tostring(id)]=work
+                count=count+1
             end
         end
+        for id in pairs(rows_by_id) do if not works[id] then rows_by_id[id]=nil end end
+        -- Cache validation usually returns the same ordering with fresh data.
+        if ordered and #ordered==count then
+            for i,old in ipairs(ordered) do
+                local new=works[tostring(old.id)]
+                if not new or old.title~=new.title or (order_key=='author' and old.author~=new.author)
+                        or (order_key=='recent' and old.last_accessed~=new.last_accessed) then
+                    ordered=nil;break
+                end
+                ordered[i]=new
+            end
+        else ordered=nil end
     end
     local function workOptions(work)
         return {deleted=function()
             deleted[tostring(work.id)]=true;works[tostring(work.id)]=nil
+            ordered=nil;rows_by_id[tostring(work.id)]=nil
             Cache.remove(roots,work.id)
         end,refresh=refresh,
         details=function()
@@ -142,6 +159,51 @@ function M.show(plugin)
         }}
         UI:show(dialog)
     end
+    local function sortedWorks()
+        if ordered and order_key==sort then return ordered end
+        ordered,order_key={},sort
+        local titles,authors={},{}
+        for _,work in pairs(works) do
+            ordered[#ordered+1]=work
+            titles[work]=(work.title or ''):lower()
+            if sort=='author' then authors[work]=(work.author or ''):lower() end
+        end
+        table.sort(ordered,function(a,b)
+            if sort=='recent' and (a.last_accessed or '')~=(b.last_accessed or '') then return (a.last_accessed or '')>(b.last_accessed or '') end
+            if sort=='author' and authors[a]~=authors[b] then return authors[a]<authors[b] end
+            if titles[a]~=titles[b] then return titles[a]<titles[b] end
+            return tostring(a.id)<tostring(b.id)
+        end)
+        return ordered
+    end
+    local function rowFor(work,finished,done,total)
+        local id=tostring(work.id)
+        local row=rows_by_id[id]
+        if row and row.finished==finished and row.done==done and row.total==total
+                and row.work.title==work.title and row.work.author==work.author and row.work.path==work.path
+                and (row.work.words or row.work.wordcount)==(work.words or work.wordcount) then
+            row.work=work
+            return row
+        end
+        local status
+        if finished then status=_('Read')
+        elseif done and done>0 and total then status=string.format(_('%d/%d chapters read'),done,total)
+        else status=_('Unread') end
+        local words=work.words or work.wordcount
+        if words then status=status..' · '..Format.integer(words)..' '.._('words') end
+        local text=(work.title or work.path)..'  —  '.._('by ')..(work.author or _('Anonymous'))..' · '..status
+        if not row then
+            row={id=work.id}
+            row.hold_callback=function() require('ao3lib.ui.work_account_actions').show(row.work,plugin) end
+            row.callback=function()
+                require('ao3lib.ui.work_actions').show(plugin,row.work,workOptions(row.work))
+            end
+            rows_by_id[id]=row
+        end
+        if row.text~=text then row.text=text;row._ao3_layout=nil end
+        row.work,row.finished,row.done,row.total=work,finished,done,total
+        return row
+    end
     refresh=function()
         if closed then return end
         local configured=Config:readSetting('downloaded_rendered_view',display=='rendered') and 'rendered' or 'list'
@@ -152,58 +214,43 @@ function M.show(plugin)
                 UI:close(previous.window)
             end
         end
-        local scoped,visible,read={},{},0
-        for __,work in pairs(works) do
+        local scoped,visible,rows=0,{},{}
+        for __,work in ipairs(sortedWorks()) do
             if Scope.matches(work,selected_scope) then
-                scoped[#scoped+1]=work
-                local finished,done=progress(work)
-                if finished then read=read+1 end
+                scoped=scoped+1
+                local finished,done,total=progress(work)
                 local reading_match=filter=='all' or (filter=='read' and finished) or (filter=='unread' and not finished)
                     or (filter=='new' and not finished and (done or 0)==0) or (filter=='reading' and not finished and (done or 0)>0)
-                local known=Scope.isComplete(work) and 'complete' or
-                    ((work.chapters or ''):match('/%s*[%d%?]') or (work.iswip or ''):lower()=='in progress') and 'ongoing' or 'unknown'
-                local completion_match=completion=='all' or completion==known
-                local words=tonumber((tostring(work.words or work.wordcount or ''):gsub(',','')))
+                local completion_match=completion=='all'
+                if not completion_match then
+                    local known=Scope.isComplete(work) and 'complete' or
+                        ((work.chapters or ''):match('/%s*[%d%?]') or (work.iswip or ''):lower()=='in progress') and 'ongoing' or 'unknown'
+                    completion_match=completion==known
+                end
+                local words=length~='all' and tonumber((tostring(work.words or work.wordcount or ''):gsub(',','')))
                 local length_match=length=='all' or words and ((length=='short' and words<10000)
                     or (length=='medium' and words>=10000 and words<50000)
                     or (length=='long' and words>=50000 and words<100000) or (length=='epic' and words>=100000))
-                if reading_match and completion_match and length_match then visible[#visible+1]=work end
+                if reading_match and completion_match and length_match then
+                    visible[#visible+1]=work
+                    rows[#rows+1]=rowFor(work,finished,done,total)
+                end
             end
         end
-        table.sort(visible,function(a,b)
-            if sort=='recent' and (a.last_accessed or '')~=(b.last_accessed or '') then return (a.last_accessed or '')>(b.last_accessed or '') end
-            if sort=='author' and (a.author or ''):lower()~=(b.author or ''):lower() then return (a.author or ''):lower()<(b.author or ''):lower() end
-            if (a.title or ''):lower()~=(b.title or ''):lower() then return (a.title or ''):lower()<(b.title or ''):lower() end
-            return tostring(a.id)<tostring(b.id)
-        end)
         local label=Scope.label(selected_scope)
         local active={label}
         if filter~='all' then active[#active+1]=choiceLabel(reading_choices,filter) end
         if completion~='all' then active[#active+1]=choiceLabel(completion_choices,completion) end
         if length~='all' then active[#active+1]=choiceLabel(length_choices,length) end
         local view_label=table.concat(active,' · ')
-        local model={summary=string.format(_('%d of %d works · %s'),#visible,#scoped,view_label),
-            notice=loading and _('Loading downloaded works…') or '',total=#scoped,visible=#visible,filter=filter,
+        local model={summary=string.format(_('%d of %d works · %s'),#visible,scoped,view_label),
+            notice=loading and _('Loading downloaded works…') or '',total=scoped,visible=#visible,filter=filter,
             sort=sort,completion=completion,length=length,scope_label=label}
         model.review=function()
             if not closed then require('ao3lib.ui.update_review').showWorks(plugin,visible,view_label) end
         end
         model.buttons={{{text=_('View options…'),callback=chooseOptions}}}
-        local rows={}
-        for __,work in ipairs(visible) do
-            local finished,done,total=progress(work)
-            local status
-            if finished then status=_('Read')
-            elseif done and done>0 and total then status=string.format(_('%d/%d chapters read'),done,total)
-            else status=_('Unread') end
-            if work.wordcount or work.words then status=status..' · '..Format.integer(work.words or work.wordcount)..' '.._('words') end
-            rows[#rows+1]={text=(work.title or work.path)..'  —  '.._('by ')..(work.author or _('Anonymous'))..' · '..status,id=work.id,work=work,
-                hold_callback=function() require('ao3lib.ui.work_account_actions').show(work,plugin) end,
-                callback=function()
-                    require('ao3lib.ui.work_actions').show(plugin,work,workOptions(work))
-                end}
-        end
-        if #visible==0 and not loading then model.notice=#scoped==0 and _('No downloaded works in this scope.') or _('No works in this filter.') end
+        if #visible==0 and not loading then model.notice=scoped==0 and _('No downloaded works in this scope.') or _('No works in this filter.') end
         window.library_model=model;window.item_table=rows
         header:update(model);window:updateItems(nil,false);UI:setDirty(window,'ui')
         if rendered and #visible==0 then
@@ -250,21 +297,7 @@ function M.show(plugin)
         function() if window then window:onLeftButtonTap() end end)
     window=Menu:new(require('ao3lib.ui.widgets').menu{title=title,custom_title_bar=header,item_table={},
         items_max_lines=3,items_font_size=18,close_callback=stop,
-        setupItemHeights=function(self)
-            -- Flexible rows ignore items_per_page. Add space to their measured
-            -- heights, then rebuild page boundaries using those padded heights.
-            Menu.setupItemHeights(self)
-            local padding=require('device').screen:scaleBySize(6)
-            self.page_items={{}}
-            local page,height=self.page_items[1],0
-            for i,item in ipairs(self.item_table) do
-                item.height=item.height+padding
-                if #page>0 and height+item.height>self.available_height then
-                    page={};self.page_items[#self.page_items+1]=page;height=0
-                end
-                page[#page+1]=i;height=height+item.height
-            end
-        end,
+        setupItemHeights=require('ao3lib.ui.widgets').cachedHeights(6),
         onMenuSelect=function(_,item) if item.callback then item.callback() end;return true end})
     local original=window.onCloseWidget
     window.onCloseWidget=function(self,...) stop();if original then return original(self,...) end end

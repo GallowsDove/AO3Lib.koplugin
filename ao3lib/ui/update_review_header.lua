@@ -42,11 +42,26 @@ function M.new(title,close,left)
         end
         return ButtonTable:new{width=width,buttons=copied}
     end
+    local function status(model)
+        local notice=model.summary..(model.notice~='' and ('\n'..model.notice) or '')
+        return TextBox:new{text=notice,width=width-Device.screen:scaleBySize(24),
+            face=Font:getFace('smallinfofont',16),alignment='left'}
+    end
+    function header:updateProgress(model)
+        local old=self[2]
+        local next_status=status(model)
+        if old:getSize().h~=next_status:getSize().h then
+            next_status:free()
+            return -- Wrapping changed the space available for the menu.
+        end
+        local region=old.dimen
+        self[2]=next_status
+        old:free()
+        return true,region
+    end
     function header:update(model)
         for i=#self,2,-1 do self[i]:free();self[i]=nil end
-        local notice=model.summary..(model.notice~='' and ('\n'..model.notice) or '')
-        self[#self+1]=TextBox:new{text=notice,width=width-Device.screen:scaleBySize(24),
-            face=Font:getFace('smallinfofont',16),alignment='left'}
+        self[#self+1]=status(model)
         if model.scope then self[#self+1]=buttons({{model.scope}}) end
         if model.buttons then self[#self+1]=buttons(model.buttons) end
         if model.filters then self[#self+1]=buttons({model.filters}) end

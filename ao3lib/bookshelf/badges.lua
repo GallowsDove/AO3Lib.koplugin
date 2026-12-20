@@ -93,7 +93,7 @@ function M.provider(book, w, h, ctx)
     if type(book) ~= "table" or type(book.filepath) ~= "string"
         or not book.filepath:lower():match("%.epub$") then return nil end
     if type(w) ~= "number" or type(h) ~= "number" or w < 16 or h < 16 then return nil end
-    local data = require("ao3lib.bookshelf.metadata").get(book.filepath, false)
+    local data = require("ao3lib.bookshelf.metadata").get(book.filepath, false, book._ao3_fields)
     if not data then return nil end
     ctx = ctx or {}
     local Screen = require("device").screen

@@ -410,6 +410,7 @@ function M.accept(entry)
     remember(path,entry)
     return result(path,entry)
 end
+function M.revision() return cache_revision end
 function M.read(path)
     if type(path) ~= "string" or not path:lower():match("%.epub$") then return end
     local stat = lfs.attributes(path)

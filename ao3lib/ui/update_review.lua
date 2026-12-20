@@ -178,12 +178,45 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
         }}
         UI:show(chooser)
     end
+    local function summary(checked,total,available,failed)
+        return string.format(_("%d of %d checked · %d updates found · %d failed"),checked,total,available,failed)
+    end
+    local function progressNotice()
+        return string.format(_("%s %d of %d"),session.operation=="check" and _("Checking") or _("Downloading"),
+            math.min((session.done or 0)+1,session.total),session.total)
+    end
+    local function shown(entry)
+        if filter=="all" then return true end
+        if filter=="updates" then return entry.status=="update" end
+        return entry.status=="review" or retryable(entry) or entry.status=="state_error" or entry.move_error
+    end
+    local function onCheck(_,event,entry,prior_status)
+        if screen_closed then return end
+        local model=menu.review_model
+        -- A check outside the selected tab should not insert and remove a
+        -- temporary row. Keep the controls and page intact between results.
+        if entry and model and model.checking and session.busy and session.operation=="check"
+                and filter~="all" and not shown(entry) then
+            if event=="start" and model.notice==progressNotice() then return end
+            if event=="result" and entry.status=="current" and header.updateProgress
+                    and (prior_status=="unchecked" or prior_status=="current") then
+                if scope[entry] and prior_status=="unchecked" then model.checked=model.checked+1 end
+                model.summary=summary(model.checked,model.total,model.available,model.failed)
+                model.notice=progressNotice()
+                local updated,region=header:updateProgress(model)
+                if updated then UI:setDirty(menu,"ui",region);return end
+            end
+        end
+        refresh()
+    end
+    local cached_rows={}
     refresh=function()
         if screen_closed then return end
         local checked, available, failed, selected, unsaved, review_count=0,0,0,0,0,0
         local pending, retries, selections, all_checks={},{},{},{}
         local total=0
-        for __,entry in ipairs(scopeEntries()) do
+        local entries=scopeEntries()
+        for __,entry in ipairs(entries) do
             total=total+1
             if entry.status~="state_error" then all_checks[#all_checks+1]=entry end
             if entry.status~="unchecked" then checked=checked+1 else pending[#pending+1]=entry end
@@ -193,7 +226,7 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
             if entry.status=="review" or retryable(entry) or entry.status=="state_error" or entry.move_error then review_count=review_count+1 end
             if entry.selected and eligible(entry) then selected=selected+1;selections[#selections+1]=entry end
         end
-        local model={summary=string.format(_("%d of %d checked · %d updates found · %d failed"),checked,total,available,failed),
+        local model={summary=summary(checked,total,available,failed),checking=session.busy and session.operation=="check",
             notice="",buttons={},filters={},more={},selected=selected,checked=checked,total=total,available=available,failed=failed,filter=filter}
         model.scope_label=focused_work and (focused_work.title or _("This work")) or Scope.label(selected_scope)
         if not focused_work and selected_scope.kind~="selection" then model.scope={text=_("Scope: ")..model.scope_label,enabled=not session.busy,callback=chooseScope} end
@@ -204,7 +237,7 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
             if #queued>0 then check_targets=queued end
         end
         if session.busy then
-            model.notice=string.format(_("%s %d of %d"),session.operation=="check" and _("Checking") or _("Downloading"),math.min((session.done or 0)+1,session.total),session.total)
+            model.notice=progressNotice()
         elseif loading then model.notice=_("Loading downloaded works…")
         elseif session.pause_reason then model.notice=_("Paused: ")..session.pause_reason end
         local primary={text=session.busy and (session.operation=="check" and _("Stop checking") or _("Stop downloads"))
@@ -212,8 +245,7 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
             enabled=session.busy or #check_targets>0,
             callback=function()
                 if session.busy then
-                    if service and session.operation=='check' then service.stop() else session:stop() end
-                    refresh()
+                    if service and session.operation=='check' then service.stop() else session:stop();refresh() end
                 else run("check",check_targets) end
             end}
         local apply={text=string.format(native_only and _("Replace selected (%d)") or _("Update selected (%d)"),selected),
@@ -250,7 +282,7 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
         end
         if available>0 and filter~="review" then
             local all_selected=true
-            for __,entry in ipairs(scopeEntries()) do if entry.status=="update" and not entry.selected then all_selected=false end end
+            for __,entry in ipairs(entries) do if entry.status=="update" and not entry.selected then all_selected=false end end
             model.select_all={text=_("Select all updates"),checked_func=function() return all_selected end,enabled=not session.busy,
                 callback=function()
                     if session.busy then return end
@@ -259,19 +291,23 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
                 end}
         end
         local rows={}
-        for __,entry in ipairs(scopeEntries()) do
-            local needs_review=entry.status=="review" or retryable(entry) or entry.status=="state_error" or entry.move_error
-            if filter=="all" or (filter=="updates" and entry.status=="update") or (filter=="review" and needs_review)
-                    or session.active_entry==entry then
+        for __,entry in ipairs(entries) do
+            if shown(entry) or (session.operation~="check" and session.active_entry==entry) then
                 local status=statusLabel(entry)
                 if session.active_entry==entry then status=session.operation=="check" and _("Checking…") or _("Downloading…") end
                 local prefix=eligible(entry) and (entry.selected and "☑ " or "☐ ") or ""
-                rows[#rows+1]={text=prefix..(entry.work.title or tostring(entry.work.id))..'  —  '
-                    .._('by ')..(entry.work.author or _('Anonymous'))..' · '..status,
-                    mandatory=retryable(entry) and _("Retry") or nil,entry=entry,
-                    callback=function() details(entry) end,toggle_callback=function() toggle(entry) end,
-                    retry_callback=retryable(entry) and function() run("check",{entry},true) end or nil,
-                    hold_callback=function() details(entry) end}
+                local text=prefix..(entry.work.title or tostring(entry.work.id))..'  —  '
+                    .._('by ')..(entry.work.author or _('Anonymous'))..' · '..status
+                local retry=retryable(entry) and _("Retry") or nil
+                local row=cached_rows[entry]
+                if not row or row.text~=text or row.mandatory~=retry then
+                    row={text=text,mandatory=retry,entry=entry,
+                        callback=function() details(entry) end,toggle_callback=function() toggle(entry) end,
+                        retry_callback=retry and function() run("check",{entry},true) end or nil}
+                    row.hold_callback=row.callback
+                    cached_rows[entry]=row
+                end
+                rows[#rows+1]=row
             end
         end
         if #rows==0 and model.notice=="" then
@@ -301,6 +337,7 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
         function() if menu then menu:onClose() end end,function() if menu then menu:onLeftButtonTap() end end)
     menu=Menu:new(require("ao3lib.ui.widgets").menu{title=review_title, item_table={}, close_callback=close,custom_title_bar=header,items_per_page=5,items_max_lines=3,
         items_font_size=18,is_enable_shortcut=false,
+        setupItemHeights=require("ao3lib.ui.widgets").cachedHeights(),
         onMenuSelect=function(_,item,pos)
             local mirrored=require("ui/bidi").mirroredUILayout()
             local x=pos and (mirrored and (1-pos.x) or pos.x)
@@ -317,7 +354,7 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
         if original_close then return original_close(self,...) end
     end
     require("ao3lib.ui.navigation").bind(fanfic, menu)
-    if service then unsubscribe=service.subscribe(function() refresh() end) end
+    if service then unsubscribe=service.subscribe(onCheck) end
     refresh()
     UI:show(menu)
     release_awake=require("ao3lib.ui.awake").acquire()

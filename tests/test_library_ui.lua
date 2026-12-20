@@ -54,7 +54,9 @@ assert(not window.item_table[2].text:find('Reading',1,true),'Chapter progress re
 assert(window.item_table[3].text:find(' · Unread',1,true) and not window.item_table[3].text:find('chapters read',1,true))
 -- Simulate KOReader's natural flexible heights, including a wrapping row.
 local NativeMenu=package.loaded['ui/widget/menu']
+local measured=0
 NativeMenu.setupItemHeights=function(self)
+    measured=measured+#self.item_table
     for i,item in ipairs(self.item_table) do item.height=i==2 and 60 or 30 end
 end
 package.loaded['device'].screen={scaleBySize=function(_,n) return n end}
@@ -65,6 +67,14 @@ assert(#window.page_items==2 and #window.page_items[1]==2 and window.page_items[
     'Page boundaries must account for added row padding')
 window:setupItemHeights()
 assert(window.item_table[1].height==36,'Repeated layout must not accumulate padding')
+assert(measured==3,'Repeated layout should reuse measurements')
+window.inner_dimen={w=400}
+window:setupItemHeights()
+assert(measured==6,'A width change requires fresh measurements')
+local second=window.item_table[2]
+pending.done(snapshot)
+window:setupItemHeights()
+assert(measured==6 and second==window.item_table[2],'Validation should reuse unchanged rows')
 local actions
 UI.show=function(_,widget) actions=widget end
 window.item_table[1].callback()
@@ -78,6 +88,8 @@ local function option(row,choice)
 end
 assert(not window.library_model.filters and not window.library_model.scope,'Controls should stay inside View options')
 option(2,2)
+window:setupItemHeights()
+assert(measured==6 and window.item_table[1]==second,'Filtering must reuse the measured rows')
 assert(window.library_model.visible==2 and #window.item_table==2)
 assert(window.item_table[1].work.id=='2','New chapters missing from saved chapter flags must stay unread')
 local reviewed

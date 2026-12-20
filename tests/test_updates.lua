@@ -348,3 +348,23 @@ paused_session.retry_at=nil
 require('ao3lib.updates.service').check(require('ao3lib.updates.service').pending())
 drain()
 print('PASS: review immediately reflects the paused state after a 429')
+
+local same1,same2=fixture('same-1'),fixture('same-2')
+for _,work in ipairs({same1,same2}) do
+    local metadata=remote[work.id]
+    metadata.wordcount,metadata.chapters,metadata.updated=work.wordcount,work.chapters,work.updated
+end
+local background_session,background_menu=Review.showWorks({ui={}},{same1,same2},'Unchanged')
+local rebuilds,progress=0,0
+background_menu.updateItems=function() rebuilds=rebuilds+1 end
+background_menu.custom_title_bar.updateProgress=function() progress=progress+1;return true end
+background_menu.review_model.buttons[1][1].callback()
+assert(rebuilds==1 and #background_menu.item_table==0)
+nextJob()
+assert(rebuilds==1 and progress==1 and background_menu.review_model.checked==1)
+nextJob()
+assert(rebuilds==1,'Starting the next unchanged check should not repaint the menu')
+drain()
+assert(rebuilds==2 and background_menu.review_model.checked==2 and not background_session.busy)
+background_menu:onCloseWidget()
+print('PASS: unchanged checks refresh progress alone and restore controls on completion')

@@ -69,6 +69,24 @@ assert(expand('%ao3_words|%ao3_chapters|%ao3_status|%ao3_fandoms', {filepath='/p
 works['/imported.epub'].wordcount, works['/imported.epub'].chapters = '15,000', '4/4'
 assert(expand('%ao3_words · %ao3_chapters · %ao3_status')=='15,000 · 4/4 · Complete')
 assert(warnings==count, 'each failing native expander logs only once')
+local epub=package.loaded['ao3lib.library.epub']
+local reads,tick,revision=0,1,1
+local read=epub.read
+epub.read=function(path) reads=reads+1;return read(path) end
+epub.revision=function() return revision end
+package.loaded['ui/uimanager']={getTime=function() return tick end}
+local metadata=require('ao3lib.bookshelf.metadata')
+assert(expand('%ao3_words · %ao3_chapters · %ao3_status')=='15,000 · 4/4 · Complete')
+assert(metadata.get(book.filepath).id=='123' and reads==1)
+assert(expand('%ao3_words|%ao3_status',{filepath='/ordinary.epub'})=='|' and reads==2)
+local attached={filepath=book.filepath,_ao3_fields=metadata.fromWork(works[book.filepath])}
+tick=tick+1
+assert(expand('%ao3_chapters',attached)=='4/4' and reads==2)
+works[book.filepath].chapters='5/?'
+assert(expand('%ao3_chapters')=='5/?' and reads==3)
+revision=revision+1
+works[book.filepath].chapters='6/?'
+assert(expand('%ao3_chapters')=='6/?' and reads==4)
 package.loaded['lib/bookshelf_tokens']={API=0,register=function() error('unsupported API used') end}
 assert(Extension.install()==false)
 package.loaded['lib/bookshelf_tokens']=Tokens

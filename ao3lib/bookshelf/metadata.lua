@@ -48,14 +48,37 @@ function M.fromWork(work)
     return result
 end
 
-function M.get(filepath, need_unread)
-    local work = require("ao3lib.library.epub").read(filepath)
-    if not work then return nil end
-    local result = M.fromWork(work)
-    if not need_unread then return result end
-    local count = tonumber((work.chapters or ""):match("^(%d+)/"))
+-- Native Bookshelf records have no AO3 fields. Share one lookup across
+-- tokens, filters and covers in this UI pass, including non-AO3 EPUBs.
+local memo, tick, revision, size = {}, nil, nil, 0
+local function lookup(filepath)
+    local epub = require("ao3lib.library.epub")
+    local ui = package.loaded["ui/uimanager"]
+    local now = ui and ui.getTime and ui:getTime()
+    if now and epub.revision then
+        if tick ~= now or revision ~= epub.revision() then
+            memo, tick, size = {}, now, 0
+        elseif memo[filepath] ~= nil then
+            return memo[filepath] or nil
+        end
+    end
+    local work = epub.read(filepath)
+    local fields = work and M.fromWork(work)
+    if now and epub.revision then
+        if size >= 128 then memo, size = {}, 0 end
+        memo[filepath], revision, size = fields or false, epub.revision(), size + 1
+    end
+    return fields
+end
 
-    local saved = require("ao3lib.library.history").get(work.id) or {}
+function M.get(filepath, need_unread, fields)
+    fields = fields or lookup(filepath)
+    if not fields or not need_unread then return fields end
+    -- Reading progress changes independently of the EPUB.
+    local result = require("ao3lib.core.table").shallowCopy(fields)
+    local count = tonumber((fields.chapters or ""):match("^(%d+)/"))
+
+    local saved = require("ao3lib.library.history").get(fields.id) or {}
     local chapters = saved.chapter_data
     local unread
     if type(chapters) == "table" and #chapters > 0 then

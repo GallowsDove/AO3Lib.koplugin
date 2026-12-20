@@ -7,7 +7,7 @@ local M = {}
 local function metadata(book)
     local path = type(book) == "table" and book.filepath
     if type(path) ~= "string" or not path:lower():match("%.epub$") then return nil end
-    return Metadata.get(path, false)
+    return Metadata.get(path, false, book._ao3_fields)
 end
 
 function M.install()
