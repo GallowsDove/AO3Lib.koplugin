@@ -14,7 +14,9 @@ local state={version=1,entries={{work={id='1',path='/books/1.epub'},status='upda
 Store.save(state)
 assert(H.forks==1 and not Store.load(),'Staged snapshot published before worker finished')
 state={version=1,entries={{work={id='2',path='/books/2.epub'},status='current'}},pending={}}
-Store.save(state);H.drain()
+local published=false
+Store.save(state,function() published=true end);H.drain()
+assert(published,'The service must be notified when a background save finishes')
 assert(Store.load().entries[1].work.id=='2' and not Store.error)
 -- A shutdown checkpoint cancels stale writers; their completions cannot
 -- replace the newer synchronous checkpoint after a resume.

@@ -294,6 +294,10 @@ assert(shown[#shown].title=='Work update details' and shown[#shown].text:find('1
 assert(downloads==old_downloads)
 tap('Update selected (1)'); drain()
 assert(downloads==old_downloads+1 and saved.ui2.chapters=='3/3' and saved.ui1.chapters=='2/3')
+local applied
+for _,entry in ipairs(persisted.entries) do if entry.work.id=='ui2' then applied=entry end end
+assert(applied and applied.status=='updated',
+    'Applying a selected update must checkpoint the new result immediately')
 connected=false
 tap('Recheck all')
 assert(pending_connection)

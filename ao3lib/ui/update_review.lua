@@ -94,7 +94,16 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
             local started, err
             if service and operation=='check' then
                 if retry then started,err=service.retry(scoped) else started,err=service.check(scoped) end
-            else started,err=session:run(operation, scoped, refresh) end
+            else
+                local completed=0
+                started,err=session:run(operation, scoped, function(current)
+                    if service and current.done>completed then
+                        completed=current.done
+                        service.checkpoint()
+                    end
+                    refresh()
+                end)
+            end
             if not started and err then UI:show(InfoMessage:new{text=err}) end
         end)
     end
@@ -218,6 +227,7 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
         end) end
         if unsaved>0 then addMore(_("Retry saving reading state"),true,function()
             local saved,err=Updates.retrySave(session)
+            if saved and service then service.checkpoint() end
             if not saved then UI:show(InfoMessage:new{text=tostring(err)}) end;refresh()
         end) end
         if checked>0 then addMore(_("Clear results"),true,function()
@@ -228,7 +238,9 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
                     entry.work,entry.status,entry.selected=work,"unchecked",false
                 end
             end
-            session.done,session.total=0,0;refresh()
+            session.done,session.total=0,0
+            if service then service.checkpoint() end
+            refresh()
         end) end
         if #model.more==0 then table.remove(model.buttons[1],3) end
         for __,tab in ipairs({{"updates",_("Updates"),available},{"review",_("Needs review"),review_count},{"all",_("All"),total}}) do

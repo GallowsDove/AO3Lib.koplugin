@@ -32,12 +32,34 @@ local function parkedState()
     return {pending=pending,batch=keys(parked.batch),done=parked.done,total=parked.total,
         pause_reason=parked.pause_reason,retry_at=parked.retry_at,notification_sent=parked.notification_sent}
 end
-local function checkpoint()
-    if not session or #session.entries==0 then return end
-    local batch_ids={};for key in pairs(batch) do batch_ids[#batch_ids+1]=key end
-    Store.save({version=1,entries=session.entries,pending=pendingIds(),busy=running,
+local CHECKPOINT_WORKS,CHECKPOINT_SECONDS=10,30
+local unsaved,last_save=0,os.time()
+local writing,queued
+local function snapshot()
+    return {version=1,entries=session.entries,pending=pendingIds(),busy=running,
         operation=session.operation,pause_reason=session.pause_reason,retry_at=session.retry_at,
-        explicit_stop=explicit_stop,done=session.done or 0,total=session.total or 0,batch=batch_ids,parked=parkedState()})
+        explicit_stop=explicit_stop,done=session.done or 0,total=session.total or 0,batch=keys(batch),parked=parkedState()}
+end
+local function checkpoint()
+    if not session.entries or #session.entries==0 then return end
+    -- Build the next snapshot only when the previous worker finishes. The
+    -- queue and its mutable entries must describe the same point in time.
+    if writing then queued=true;return end
+    unsaved,last_save=0,os.time()
+    local token={}
+    writing=token
+    local ok=Store.save(snapshot(),function()
+        if writing~=token then return end
+        writing=nil
+        if queued then queued=nil;checkpoint() end
+    end)
+    if not ok then writing=nil end
+end
+-- The review screen also changes results directly (apply, clear, retry save).
+M.checkpoint=checkpoint
+local function compact(entry)
+    -- Only changed works need both metadata copies to apply an update.
+    if entry.status=="current" then entry.remote=nil;entry.local_work=nil end
 end
 local function showComplete()
     if notification_sent then return end
@@ -64,6 +86,7 @@ local function persistResumeState()
     if type(state)~="table" then return end
     local works={}
     for _,entry in ipairs(state.entries or {}) do
+        compact(entry)
         entry.selected=false
         if entry.work then works[#works+1]=entry.work end
     end
@@ -130,7 +153,7 @@ local function startNext()
     local entry=table.remove(queue,1)
     active_entry=entry;session.active_entry=entry
     session.operation=session.operation or "check"
-    checkpoint();notify()
+    notify()
     schedule(0,function()
         if token~=generation or suspended or session.closed then return end
         local operation=session.operation
@@ -153,6 +176,7 @@ local function startNext()
             if operation=="check" and ok then
                 for k in pairs(entry) do entry[k]=nil end
                 for k,v in pairs(result) do entry[k]=v end
+                compact(entry)
             elseif operation=="update" and ok and result.success then
                 entry.work=result.work;entry.status="updated";entry.selected=false;entry.error=nil;entry.failure=nil
                 entry.missing_images=result.missing_images;entry.move_error=result.move_error
@@ -167,19 +191,21 @@ local function startNext()
                 local headers=entry.failure.response_headers or {}
                 session.retry_at=os.time()+tonumber(headers["retry-after"] or headers["Retry-After"] or 60)
             end
-            if session.pause_reason then
+            if #queue==0 then
+                running=false;session.busy=false;startNext()
+            elseif session.pause_reason then
                 running=false;session.busy=false
                 checkpoint();notify()
-                if #queue==0 then startNext() end
-                return
-            end
-            checkpoint();notify()
-            if #queue>0 then
+            else
+                unsaved=unsaved+1
+                if operation=="update" or unsaved>=CHECKPOINT_WORKS or os.time()-last_save>=CHECKPOINT_SECONDS then
+                    checkpoint()
+                end
+                notify()
                 schedule(require("ao3lib.updates.pacing").delay(operation),function()
+                    if token~=generation then return end
                     running=false;session.busy=false;startNext()
                 end)
-            else
-                running=false;session.busy=false;startNext()
             end
         end,{silent=true,detached=true,valid=function()
             return token==generation and not suspended and not session.closed
@@ -205,7 +231,7 @@ function M.add(works)
             end
         end
     end
-    checkpoint();notify();return session
+    notify();return session
 end
 function M.check(targets)
     if not session or not session.entries then M.add(targets or {}) end
@@ -248,7 +274,7 @@ function M.update(targets)
     if running then return nil,"An update is already running." end
     session.operation="update";session.pause_reason=nil;explicit_stop=false
     local seen={};for _,entry in ipairs(targets or {}) do if not seen[id(entry)] then queue[#queue+1]=entry;seen[id(entry)]=true end end
-    session.done=0;session.total=#queue;notification_sent=false;startNext();return true
+    session.done=0;session.total=#queue;notification_sent=false;checkpoint();startNext();return true
 end
 function M.pending() return queue end
 function M.get() return session end
@@ -267,20 +293,24 @@ function M.stop()
     session.pause_reason="Stopped by user.";checkpoint();notify()
 end
 function M.suspend()
-    suspended=true;generation=generation+1;requeueActive();running=false;session.busy=false;checkpoint();notify()
+    suspended=true;generation=generation+1;requeueActive();running=false;session.busy=false
+    M.flush();notify()
 end
 function M.resume()
     suspended=false
-    if not explicit_stop then
+    if not explicit_stop and #queue>0 then
         if session.pause_reason and session.pause_reason:find("disconnected",1,true) then session.pause_reason=nil end
         startNext()
     end
 end
-function M.flush() checkpoint();return Store.flush({version=1,entries=session.entries,pending=pendingIds(),busy=running,
-    operation=session.operation,pause_reason=session.pause_reason,retry_at=session.retry_at,
-    explicit_stop=explicit_stop,done=session.done or 0,total=session.total or 0,parked=parkedState(),batch=(function()
-        local ids={};for key in pairs(batch) do ids[#ids+1]=key end;return ids
-    end)()}) end
+function M.flush()
+    if not session.entries or #session.entries==0 then return true end
+    if unsaved==0 and not writing and not Store.error then return true end
+    writing,queued=nil,nil
+    local ok,err=Store.flush(snapshot())
+    if ok then unsaved,last_save=0,os.time() end
+    return ok,err
+end
 local overlay_ok,overlay_err=pcall(function() require('ao3lib.ui.update_overlay').attach(M) end)
 if not overlay_ok then pcall(function() require('logger').warn('AO3 update overlay unavailable:',overlay_err) end) end
 return M

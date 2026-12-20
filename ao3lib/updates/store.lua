@@ -39,7 +39,7 @@ function M.flush(state)
     if not ok then M.error=tostring(err);return nil,M.error end
     M.error=nil;return true
 end
-function M.save(state)
+function M.save(state,on_done)
     generation=generation+1
     local current=generation
     local util=require("util")
@@ -53,12 +53,17 @@ function M.save(state)
         if not good then error(why) end
         return true
     end,function(value,why)
-        if current~=generation then os.remove(staging);return end
-        if not value then M.error=tostring(why);os.remove(staging);return end
-        local moved,move_err=os.rename(staging,filename)
-        if not moved then M.error=tostring(move_err);os.remove(staging) else M.error=nil end
+        if current~=generation then
+            os.remove(staging)
+        elseif not value then
+            M.error=tostring(why);os.remove(staging)
+        else
+            local moved,move_err=os.rename(staging,filename)
+            if not moved then M.error=tostring(move_err);os.remove(staging) else M.error=nil end
+        end
+        if on_done then on_done() end
     end)
-    if not ok then M.error=tostring(err);return nil,M.error end
+    if not ok then os.remove(staging);M.error=tostring(err);return nil,M.error end
     return true
 end
 return M

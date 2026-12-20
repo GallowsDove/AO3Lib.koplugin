@@ -7,6 +7,8 @@ local connected,pending_connection=true,nil
 local persisted,check_count,download_count=nil,0,0
 local fs,local_works={},{}
 local fail_id
+local saves,flushes=0,0
+local hold_writes,complete_write
 package.loaded.gettext=function(s) return s end
 package.loaded.logger={warn=function() end}
 package.loaded.util={tableDeepCopy=copy}
@@ -30,7 +32,12 @@ package.loaded["ao3lib.ao3.client"]={getWorkMetadata=function(_,id)
     return {success=true,work_metadata={id=id,chapters='3/3',wordcount='2000',epub_link='https://example.test/'..id}}
 end,downloadEpub=function() download_count=download_count+1;error('Background checks must never download') end}
 package.loaded["ao3lib.updates.store"]={load=function() return copy(persisted) end,
-    save=function(state) persisted=copy(state) end,flush=function(state) persisted=copy(state);return true end}
+    save=function(state,done)
+        saves=saves+1
+        persisted=copy(state)
+        if hold_writes then complete_write=done else done() end
+        return true
+    end,flush=function(state) flushes=flushes+1;persisted=copy(state);return true end}
 local function fixture(id)
     local work={id=id,path='/books/'..id..'.epub',title=id,chapters='2/3',wordcount='1000'}
     fs[work.path]={mode='file',size=100,modification=1,change=1}
@@ -58,6 +65,8 @@ assert(#persisted.pending==0 and persisted.entries[2].status=='unavailable')
 -- Rechecking existing results is checkpointed by queue position, not merely
 -- "unchecked" status. A restart does not turn selected results into updates.
 S.check(session.entries);tick()
+assert(#persisted.pending==3 and saves==3,'Short checks only save at start and completion')
+assert(S.flush())
 assert(check_count==4 and #persisted.pending==2)
 for _,entry in ipairs(persisted.entries) do entry.selected=true end
 jobs={};package.loaded["ao3lib.updates.service"]=nil
@@ -69,7 +78,9 @@ fail_id=nil;S.check(S.pending());drain()
 assert(check_count==6 and #notifications==2 and #S.pending()==0)
 -- Suspend persists the remaining queue and resumes without rechecking work 1.
 S.check(session.entries);tick();assert(check_count==7)
+local previous_flushes=flushes
 S.suspend();S.flush();drain();assert(check_count==7 and #S.pending()==2)
+assert(flushes==previous_flushes+1 and #persisted.pending==2)
 S.resume();drain();assert(check_count==9 and #notifications==3)
 assert(notifications[3].text:find('3 changed works',1,true),'Completion summary lost the checks finished before suspend')
 -- A lost connection pauses between requests, rather than marking every work
@@ -140,3 +151,35 @@ package.loaded['ao3lib.updates.service']=nil
 S=require('ao3lib.updates.service');local ok,why=S.retry({S.get().entries[1]})
 assert(not ok and why:find('seconds',1,true),'Retry must explain the remaining wait')
 print('PASS: single and multiple retries isolate the paused queue, preserve progress through restart, and honor Retry-After')
+
+local now=os.time()
+os.time=function() return now end
+persisted=nil;package.loaded['ao3lib.updates.service']=nil
+S=require('ao3lib.updates.service')
+local works={}
+for i=1,23 do
+    works[i]=fixture(tostring(i))
+    local_works[works[i].path].chapters='3/3'
+    local_works[works[i].path].wordcount='2000'
+end
+saves=0
+session=S.add(works)
+assert(S.check(session.entries))
+while session.done<10 do tick() end
+assert(saves==2 and persisted.done==10 and #persisted.pending==13)
+local first=persisted.entries[1]
+assert(first.status=='current' and first.fingerprint and not first.remote and not first.local_work)
+now=now+30
+while session.done<11 do tick() end
+assert(saves==3 and persisted.done==11)
+drain()
+assert(saves==5 and persisted.done==23 and #persisted.pending==0)
+S.resume();S.add(works);assert(saves==5,'Idle reconnect and reopening review should not write')
+hold_writes=true
+S.check(session.entries);drain()
+assert(saves==6 and persisted.done==0,'Only one writer should run at once')
+complete_write()
+assert(saves==7 and persisted.done==23 and #persisted.pending==0)
+S.check(session.entries);tick();S.flush();complete_write()
+assert(saves==7 and persisted.done==1 and #persisted.pending==22,'Flush supersedes deferred writes')
+print('PASS: batched and timed checkpoints, compact results, coalescing and shutdown')
