@@ -225,7 +225,19 @@ local menu=require('ao3lib.ui.widgets').menu{}
 menu:onMenuHold(saved_row)
 local actions=shown[#shown]
 assert(actions.buttons[1][1].text=='Edit filter' and actions.buttons[2][1].text=='Duplicate filter')
-actions.buttons[2][1].callback()
+local pick
+package.loaded['lib/bookshelf_icons_library']={show=function(_,callback,options)
+    assert(options.dynamic==false and options.svg)
+    pick=callback
+end}
+actions.buttons[3][1].callback()
+pick('★')
+assert(settings.saved_filters['New saved'].icon=='★')
+assert(not settings.saved_filters['New saved'].parameters.icon)
+saved_row=widget.item_table[5]
+assert(saved_row.text=='★ New saved')
+menu:onMenuHold(saved_row)
+shown[#shown].buttons[2][1].callback()
 local duplicate=shown[#shown]
 duplicate.input='New saved';duplicate.buttons[1][2].callback()
 assert(shown[#shown].text:find('already being used',1,true))
@@ -233,11 +245,11 @@ duplicate.input='Copy';duplicate.buttons[1][2].callback()
 assert(settings.saved_filters.Copy.parameters.fandom_names[2]=='Excluded')
 assert(settings.saved_filters.Copy.parameters.fandom_names~=settings.saved_filters['New saved'].parameters.fandom_names)
 local copy_row
-for _,row in ipairs(widget.item_table) do if row.text==filter_icon..'Copy' then copy_row=row end end
-menu:onMenuHold(copy_row);shown[#shown].buttons[3][1].callback()
+for _,row in ipairs(widget.item_table) do if row.text=='★ Copy' then copy_row=row end end
+menu:onMenuHold(copy_row);shown[#shown].buttons[4][1].callback()
 shown[#shown].buttons[1][1].callback()
 assert(settings.saved_filters.Copy)
-menu:onMenuHold(copy_row);shown[#shown].buttons[3][1].callback()
+menu:onMenuHold(copy_row);shown[#shown].buttons[4][1].callback()
 shown[#shown].buttons[1][2].callback()
 assert(not settings.saved_filters.Copy and settings.saved_filters['New saved'])
 local dialogs=#shown
@@ -252,6 +264,28 @@ settings.bindings=nil
 menu:onMenuHold(saved_row);shown[#shown].buttons[1][1].callback()
 Filter:OverwriteFilter(Filter.current_filter);widget:onReturn()
 assert(widget.item_table[1].text==new_search,'Overwriting must preserve the unified search menu')
+assert(settings.saved_filters['New saved'].icon=='★')
+menu:onMenuHold(saved_row);shown[#shown].buttons[1][1].callback()
+widget.item_table[5].callback()
+shown[#shown].buttons[2][1].callback()
+widget:onReturn()
+assert(not settings.saved_filters['New saved'].icon and widget.item_table[5].text==filter_icon..'New saved')
+
+-- Standalone fallback and image rendering.
+package.loaded['lib/bookshelf_icons_library']=nil
+local Icons=require('ao3lib.ui.filter_icons')
+local selected
+Icons.chooseIcon(config,'New saved',function(icon) selected=icon end)
+local preset=shown[#shown].buttons[1][2]
+preset.callback()
+assert(selected==preset.text and settings.saved_filters['New saved'].icon==selected)
+package.loaded.device={screen={scaleBySize=function(_,n) return n end}}
+local stub={new=function(_,opts) return opts end}
+for _,name in ipairs({'iconwidget','horizontalgroup','horizontalspan'}) do package.loaded['ui/widget/'..name]=stub end
+local row=Icons.decorate({},{icon='[icon=my star]'},'Test')
+assert(row.text=='Test' and row.state[2].icon=='my star' and row.indent>0)
+Icons.decorate(row,{},'Test')
+assert(row.text==filter_icon..'Test' and not row.state and not row.indent)
 settings.saved_filters={}
 local empty=Menu:searchWorksRows()
 assert(#empty==1 and empty[1].text==new_search)

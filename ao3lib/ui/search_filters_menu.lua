@@ -363,6 +363,17 @@ function CustomFilterMenu:UpdateFilterCrafter(filter,key)
             UIManager:show(dialog)
         end})
         table.insert(filterMenuOptions,6,{text="\u{2193} Save as new filter",callback=function() self:SaveFilters() end})
+        local Icons=require("ao3lib.ui.filter_icons")
+        local iconRow=Icons.decorate({},filter,_("Choose icon…"))
+        iconRow.callback=function()
+            Icons.chooseIcon(Config,key or filter.title,function(icon)
+                filter.icon=icon
+                Icons.decorate(iconRow,filter,_("Choose icon…"))
+                self.menuWidget:updateMenuBack(1,nil,self.refreshSearchRows(),nil)
+                self.menuWidget:updateItems()
+            end)
+        end
+        table.insert(filterMenuOptions,5,iconRow)
         self.menuWidget:GoDownInMenu("Edit filter: "..filter.title,filterMenuOptions)
     else
         self.menuWidget:GoDownInMenu("Create filter",filterMenuOptions)
@@ -371,7 +382,9 @@ end
 
 function CustomFilterMenu:OverwriteFilter(filter,key)
     local filters=require("ao3lib.ui.saved_searches").saved(Config)
-    filters[key or filter.title]={title=filter.title,parameters=deepcopy(self.filter)}
+    local saved=filters[key or filter.title] or {title=filter.title,icon=filter.icon}
+    saved.parameters=deepcopy(self.filter)
+    filters[key or filter.title]=saved
     Config:saveSetting("saved_filters",filters)
     UIManager:show(InfoMessage:new{text='Filter "'..filter.title..'" has been overwritten'})
     self.menuWidget:updateMenuBack(1,nil,self.refreshSearchRows(),nil)
@@ -394,6 +407,8 @@ function CustomFilterMenu:SaveFilters(source,on_saved)
                 UIManager:show(InfoMessage:new{text='Title "'..title..'" is already being used, enter different title'});return
             end
             local saved={title=title,parameters=deepcopy(source and source.parameters or self.filter)}
+            local original=source or self.current_filter
+            if original then saved.icon=original.icon end
             filters[title]=saved;Config:saveSetting("saved_filters",filters)
             UIManager:show(InfoMessage:new{text='Filter "'..title..'" has been saved'})
             UIManager:close(dialog)

@@ -234,6 +234,7 @@ end
 function FanficMenu:searchWorksRows()
     local widget=self.menuWidget
     local Saved=require("ao3lib.ui.saved_searches")
+    local Icons=require("ao3lib.ui.filter_icons")
     local function refresh()
         widget.item_table=self:searchWorksRows()
         widget:updateItems()
@@ -252,6 +253,9 @@ function FanficMenu:searchWorksRows()
             bind()
             CustomFilterMenu:UpdateFilterCrafter(saved_filter,key)
         end
+        local function chooseIcon()
+            Icons.chooseIcon(Config,key,refresh)
+        end
         local function confirmDelete()
             require("ao3lib.ui.widgets").confirmDelete(T(_("Delete saved filter '%1'?"),title),function()
                 local filters=Saved.saved(Config)
@@ -268,15 +272,16 @@ function FanficMenu:searchWorksRows()
             options=ButtonDialog:new{title=title,buttons={
                 action(_("Edit filter"),edit),
                 action(_("Duplicate filter"),function() CustomFilterMenu:SaveFilters(saved_filter,refresh) end),
+                action(_("Choose icon…"),chooseIcon),
                 action(_("Delete filter"),confirmDelete),
                 {{text=_("Cancel"),callback=function() UIManager:close(options) end}},
             }}
             UIManager:show(options)
         end
-        rows[#rows+1]=require("ao3lib.ui.bindings").row("filter",{text="\u{f0b0} "..title,hold_callback=manage,edit_callback=edit,callback=function()
+        rows[#rows+1]=require("ao3lib.ui.bindings").row("filter",Icons.decorate({hold_callback=manage,edit_callback=edit,callback=function()
             bind()
             CustomFilterMenu:executeSearch(saved_filter.parameters or {})
-        end})
+        end},saved_filter,title))
     end
     return rows
 end
