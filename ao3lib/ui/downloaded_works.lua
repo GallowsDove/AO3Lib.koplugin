@@ -12,7 +12,7 @@ function M.show(plugin)
     local title=_('Downloaded works')
     local window,header,refresh,job,rendered,showRendered
     local closed,loading=false,true
-    local rendered_suspended=false
+    local mountList,model
     local works,deleted={},{}
     local saved=Config:readSetting('downloaded_view') or {}
     local view=Filters.new(saved)
@@ -21,7 +21,10 @@ function M.show(plugin)
     local function addRoot(path) if type(path)=='string' and path~='' then roots[#roots+1]=path end end
     addRoot(Config:readSetting('fanfic_folder_path'))
     addRoot(require('apps/filemanager/filemanagerutil').getHomeFolder())
-    local function valid() return not closed and (not UI.isWidgetShown or UI:isWidgetShown(window)) end
+    local function valid()
+        local active=window or (rendered and not rendered.closed and rendered.window)
+        return not closed and active and (not UI.isWidgetShown or UI:isWidgetShown(active))
+    end
     local function stop()
         if closed then return end
         closed=true
@@ -75,10 +78,11 @@ function M.show(plugin)
                 view=next_view
                 view.display=display
                 Config:saveSetting('downloaded_view',view)
-                window.page=1;refresh()
+                if window then window.page=1 end
+                refresh()
             end,
             review=function()
-                if not closed and window.library_model.visible>0 then window.library_model.review() end
+                if not closed and model.visible>0 then model.review() end
             end,
         })
     end
@@ -117,16 +121,16 @@ function M.show(plugin)
         row.work,row.finished,row.done,row.total=work,finished,done,total
         return row
     end
+    local function resume()
+        local latest=Cache.get(roots)
+        if latest then merge(latest) end
+        refresh()
+    end
     refresh=function()
         if closed then return end
-        local configured=Config:readSetting('downloaded_rendered_view',display=='rendered') and 'rendered' or 'list'
-        if configured~=display then
-            display=configured;rendered_suspended=false
-            if display=='list' and rendered then
-                local previous=rendered;rendered=nil;previous.closed=true;previous.window._replacing=true
-                UI:close(previous.window)
-            end
-        end
+        local previous_display=display
+        display=Config:readSetting('downloaded_rendered_view',display=='rendered') and 'rendered' or 'list'
+        local details=rendered and window and previous_display==display
         local scoped,visible,rows=0,{},{}
         for __,work in ipairs(sortedWorks()) do
             if Scope.matches(work,view.scope) then
@@ -134,12 +138,12 @@ function M.show(plugin)
                 local matches,finished,done,total=Filters.matches(work,view,true)
                 if matches then
                     visible[#visible+1]=work
-                    rows[#rows+1]=rowFor(work,finished,done,total)
+                    if display=='list' and not details then rows[#rows+1]=rowFor(work,finished,done,total) end
                 end
             end
         end
         local view_label=Filters.label(view)
-        local model={summary=string.format(_('%d of %d works · %s'),#visible,scoped,view_label),
+        model={summary=string.format(_('%d of %d works · %s'),#visible,scoped,view_label),
             notice=loading and _('Loading downloaded works…') or '',total=scoped,visible=#visible,filter=view.reading,
             sort=view.sort,completion=view.completion,length=view.length,scope_label=Scope.label(view.scope)}
         model.review=function()
@@ -147,12 +151,18 @@ function M.show(plugin)
         end
         model.buttons={{{text=_('View options…'),callback=chooseOptions}}}
         if #visible==0 and not loading then model.notice=scoped==0 and _('No downloaded works in this scope.') or _('No works in this filter.') end
+        if (display=='rendered' or details) and #visible>0 then
+            showRendered(visible)
+            return
+        end
+        local previous=rendered and rendered.window
+        rendered=nil
+        local opening=not window
+        if opening then mountList(previous) end
         window.library_model=model;window.item_table=rows
-        header:update(model);window:updateItems(nil,false);UI:setDirty(window,'ui')
-        if rendered and #visible==0 then
-            local previous=rendered;rendered=nil;previous.closed=true;previous.window._replacing=true
-            UI:close(previous.window)
-        elseif ((display=='rendered' and not rendered_suspended) or (rendered and not rendered.closed)) and not loading and #visible>0 then showRendered(visible) end
+        header:update(model);window:updateItems(nil,false)
+        if opening then UI:show(window) else UI:setDirty(window,'ui') end
+        if previous then UI:close(previous) end
     end
     showRendered=function(visible,focused_id)
         if rendered and not rendered.closed then
@@ -164,11 +174,15 @@ function M.show(plugin)
         end
         local index=1
         for i,work in ipairs(visible) do if work.id==focused_id then index=i;break end end
-        local context={plugin=plugin,works=visible,index=index,title=title,summary_html=true,
+        -- A loading/empty screen occupies the same navigation slot. Only
+        -- explicit details opened from list mode should have a list parent.
+        local previous=display=='rendered' and window or nil
+        local context={replacing=previous,plugin=plugin,works=visible,index=index,title=title,summary_html=true,
             list=function() chooseOptions() end,
             on_back=function()
                 if rendered then rendered.closed=true end
-                rendered=nil;rendered_suspended=true
+                rendered=nil
+                if not window then stop() end
                 return false
             end,
             rows=function(work)
@@ -185,26 +199,28 @@ function M.show(plugin)
                 end
                 return rows
             end,
-            resume=function() refresh() end,
+            resume=resume,
         }
         rendered=require('ao3lib.ui.work_view').show({},context)
+        if previous then
+            window,header=nil,nil
+            UI:close(previous)
+        end
     end
-    header=require('ao3lib.ui.update_review_header').new(title,function() if window then window:onClose() end end,
-        function() if window then window:onLeftButtonTap() end end)
-    window=Menu:new(require('ao3lib.ui.widgets').menu{title=title,custom_title_bar=header,item_table={},
-        items_max_lines=3,items_font_size=18,close_callback=stop,
-        setupItemHeights=require('ao3lib.ui.widgets').cachedHeights(6),
-        onMenuSelect=function(_,item) if item.callback then item.callback() end;return true end})
-    local original=window.onCloseWidget
-    window.onCloseWidget=function(self,...) stop();if original then return original(self,...) end end
-    require('ao3lib.ui.navigation').bind(plugin,window,{resume=function()
-        local latest=Cache.get(roots)
-        if latest then merge(latest) end
-        refresh()
-    end})
+    mountList=function(previous)
+        header=require('ao3lib.ui.update_review_header').new(title,function() if window then window:onClose() end end,
+            function() if window then window:onLeftButtonTap() end end)
+        window=Menu:new(require('ao3lib.ui.widgets').menu{title=title,custom_title_bar=header,item_table={},
+            items_max_lines=3,items_font_size=18,close_callback=function() if window then stop() end end,
+            setupItemHeights=require('ao3lib.ui.widgets').cachedHeights(6),
+            onMenuSelect=function(_,item) if item.callback then item.callback() end;return true end})
+        local original=window.onCloseWidget
+        window.onCloseWidget=function(self,...) if window==self then stop() end;if original then return original(self,...) end end
+        require('ao3lib.ui.navigation').bind(plugin,window,{replace=previous,resume=resume})
+    end
     local snapshot=Cache.get(roots)
     if snapshot then merge(snapshot) end
-    refresh();UI:show(window)
+    refresh()
     job=Cache.load(roots,function(found,err)
         if not valid() then return end
         loading=false
@@ -213,6 +229,6 @@ function M.show(plugin)
         if err then UI:show(require('ui/widget/infomessage'):new{text=tostring(err)}) end
     end,valid)
     if not job then loading=false;refresh() end
-    return window
+    return window or rendered.window
 end
 return M

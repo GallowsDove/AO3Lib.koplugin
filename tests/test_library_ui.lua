@@ -213,4 +213,30 @@ local unknown_window=Menu:onViewDownloadedFanfics()
 assert(#unknown_window.item_table==1 and unknown_window.item_table[1].work.id=='222')
 assert(unknown_window.item_table[1].text:find('Anonymous',1,true))
 unknown_window:onCloseWidget()
+-- Direct rendered browsing must occupy just one navigation slot.
+local Navigation=require('ao3lib.ui.navigation')
+local parent={}
+Navigation.bind(plugin,parent,{})
+local depth=#plugin._ao3_navigation
+rendered_setting=true
+WorkView.show=function(_,context)
+    local page={}
+    Navigation.bind(plugin,page,{replace=context.replacing,back=context.on_back})
+    return {window=page,works=context.works,index=context.index,render=function() end}
+end
+local direct=Menu:onViewDownloadedFanfics()
+local validation=jobs[#jobs]
+assert(not direct.library_model and #plugin._ao3_navigation==depth+1 and validation.valid())
+direct:onClose()
+assert(validation.cancelled and plugin._ao3_navigation[depth].window==parent and #plugin._ao3_navigation==depth)
+validation.done({a=a})
+assert(#plugin._ao3_navigation==depth)
+snapshot=nil
+local loading=Menu:onViewDownloadedFanfics()
+assert(loading.library_model and #loading.item_table==0)
+jobs[#jobs].done({a=a})
+assert(not loading._ao3_navigation and #plugin._ao3_navigation==depth+1)
+plugin._ao3_navigation[depth+1].window:onClose()
+assert(#plugin._ao3_navigation==depth and jobs[#jobs].cancelled)
+WorkView.show=nativeShow
 print('PASS: fixed downloaded-library controls; cached offline loading; reading filters; coauthor scope; sort; visible-only update review; deletion and cancellation')
