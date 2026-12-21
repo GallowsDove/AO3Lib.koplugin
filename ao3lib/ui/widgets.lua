@@ -33,9 +33,13 @@ function M.cachedHeights(padding)
         end
     end
 end
+local function onMenuHold(_,item)
+    if item.hold_callback then item.hold_callback() end
+    return true
+end
 function M.menu(options)
     local defaults={is_borderless=true,is_popout=false,covers_fullscreen=true,
-        with_bottom_line=true,linesize=0,title_bar_left_icon='ao3'}
+        with_bottom_line=true,linesize=0,title_bar_left_icon='ao3',onMenuHold=onMenuHold}
     local out={}
     for key,value in pairs(defaults) do out[key]=value end
     for key,value in pairs(options or {}) do out[key]=value end

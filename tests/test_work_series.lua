@@ -17,12 +17,13 @@ end
 local stats=node('',nil,{dt={node('Words:'),node('Works:'),node('Complete:'),node('Bookmarks:')},
     dd={node('1,234'),node('2'),node('Yes'),node('42')}})
 local meta=node('',nil,{dt={node('Creator:'),node('Series Begun:'),node('Series Updated:'),node('Description:'),node('Stats:')},
-    dd={node('Writer'),node('2026-01-01'),node('2026-02-01'),node('<p>Series summary</p>'),node('stats')},
+    dd={node('Writer',nil,{a={node('Writer',{href='/users/Account/pseuds/Writer'})}}),node('2026-01-01'),node('2026-02-01'),node('<p>Series summary</p>'),node('stats')},
     ['dd.words']={node('1,234')},['dd.works']={node('2')},['dl.stats']={stats}})
 local series_info=Parser:parseSeriesDetails(node('',nil,{['h2.heading']={node('A &amp; B')},['dl.series.meta']={meta}}),12)
 assert(series_info.title=='A & B' and series_info.author=='Writer' and series_info.summary:find('Series summary',1,true))
 assert(series_info.work_count=='2' and series_info.words=='1,234' and series_info.complete=='Yes' and series_info.begun=='2026-01-01')
 assert(series_info.bookmarks=='42')
+assert(series_info.authors[1].username=='Account' and series_info.authors[1].pseud=='Writer')
 local empty_stats=node('',nil,{dt={node('Works:'),node('Complete:')},dd={node('2'),node('No')}})
 local empty_meta=node('',nil,{['dl.stats']={empty_stats}})
 local no_bookmarks=Parser:parseSeriesDetails(node('',nil,{['h2.heading']={node('Empty')},['dl.series.meta']={empty_meta}}),13)

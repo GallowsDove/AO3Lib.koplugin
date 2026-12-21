@@ -3,6 +3,18 @@ local ButtonDialog=require('ui/widget/buttondialog')
 local _=require('gettext')
 local M={}
 
+function M.browse(plugin,name)
+    if not plugin or not plugin.fetchFanficsByTag or not name or name=='' then return end
+    local Nav=require('ao3lib.ui.navigation')
+    local identity=Nav.key('tag',name)
+    if Nav.isCurrent(plugin,identity) then return end
+    require('ao3lib.ao3.network').run(function()
+        if Nav.isCurrent(plugin,identity) then return end
+        local success,works,nextPage=plugin:fetchFanficsByTag(name)
+        if success and not Nav.isCurrent(plugin,identity) then plugin:onShowFanficBrowser(works,nextPage,name,{identity=identity}) end
+    end)
+end
+
 function M.show(plugin,kind,name)
     if not name or name=='' then return end
     local blacklist=require('ao3lib.library.blacklist')
@@ -12,14 +24,7 @@ function M.show(plugin,kind,name)
     if plugin and plugin.fetchFanficsByTag then
         buttons[#buttons+1]={{text=_('Browse works'),callback=function()
             UI:close(dialog)
-            local Nav=require('ao3lib.ui.navigation')
-            local identity=Nav.key('tag',name)
-            if Nav.isCurrent(plugin,identity) then return end
-            require('ao3lib.ao3.network').run(function()
-                if Nav.isCurrent(plugin,identity) then return end
-                local success,works,nextPage=plugin:fetchFanficsByTag(name)
-                if success and not Nav.isCurrent(plugin,identity) then plugin:onShowFanficBrowser(works,nextPage,name,{identity=identity}) end
-            end)
+            M.browse(plugin,name)
         end}}
     end
     do

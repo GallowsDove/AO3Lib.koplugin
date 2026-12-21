@@ -40,7 +40,7 @@ local AccountActions=require('ao3lib.ui.work_account_actions')
 local originalAccountShow=AccountActions.show
 local heldWork
 AccountActions.show=function(work) heldWork=work end
-window.item_table[1].hold_callback()
+window:onMenuHold(window.item_table[1])
 assert(heldWork==window.item_table[1].work)
 AccountActions.show=originalAccountShow
 for _,row in ipairs(window.item_table) do assert(row.work,'Only work rows belong in the list') end

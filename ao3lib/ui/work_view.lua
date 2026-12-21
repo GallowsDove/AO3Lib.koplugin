@@ -2,6 +2,13 @@
 -- Bookshelf need not be installed, and remote markup is never executed.
 local _=require('gettext')
 local M={}
+local Bindings=require('ao3lib.ui.bindings')
+local function tagBindings(plugin,name,menu)
+    if not menu then return end
+    return Bindings.pair('tag',function()
+        require('ao3lib.ui.tag_actions').browse(plugin,name)
+    end,menu)
+end
 -- HtmlBoxWidget exposes link hit-testing but has no held-link callback.
 -- Bind only this widget instance, using its current page and coordinates.
 function M.bindTitleHold(scroll,callback,link_prefix)
@@ -71,7 +78,7 @@ function M.html(work,rows,options)
         local callback=options and options.tag_action and function() options.tag_action(kind,name) end
         local star=options and options.is_favorite and options.is_favorite(name)
             and '<span style="color:#000000">&#9733;</span> ' or ''
-        return star..link(name,callback)
+        return star..link(name,tagBindings(options and options.plugin,name,callback))
     end
     local function tagList(value,kind,split)
         if type(value)=='string' then
@@ -102,13 +109,13 @@ function M.html(work,rows,options)
         cells[i]=symbols[i] and '<img src="'..Badges.relativePath(symbols[i])..'"/>' or '&#160;'
     end
     local badge='<table class="badges"><tr><td>'..cells[1]..'</td><td>'..cells[2]..'</td></tr><tr><td>'..cells[3]..'</td><td>'..cells[4]..'</td></tr></table>'
-    local out={'<table class="heading"><tr><td class="square">'..badge..'</td><td class="heading-text"><h1>'..link(rows[1][1],rows[1].callback,rows[1].hold_callback)..'</h1>',
-        '<p class="author">'..escape(_('by'))..' '..link(author and author[2] or work.author or _('Anonymous'),author and author.callback,author and author.hold_callback)..'</p>'}
+    local out={'<table class="heading"><tr><td class="square">'..badge..'</td><td class="heading-text"><h1>'..link(rows[1][1],Bindings.pair('work',rows[1].callback,rows[1].hold_callback))..'</h1>',
+        '<p class="author">'..escape(_('by'))..' '..link(author and author[2] or work.author or _('Anonymous'),Bindings.pair('author',author and author.callback,author and author.hold_callback))..'</p>'}
     local fandoms=tagList(work.fandoms,'Fandom',true)
     if fandoms~='' then out[#out+1]='<p class="fandom">'..fandoms..'</p>' end
     out[#out+1]='</td></tr></table>'
     if type(work.series)=='table' and #work.series>0 and series then
-        out[#out+1]='<p class="series">'..link(series[2],series.callback,series.hold_callback)..'</p>'
+        out[#out+1]='<p class="series">'..link(series[2],Bindings.pair('series',series.callback,series.hold_callback))..'</p>'
     end
     local completion=data.ao3_completion[1]
     local reported_status=(work.iswip or ''):lower()
@@ -229,14 +236,30 @@ function M.seriesHTML(info,open_bookmarks,options)
         actions[#actions+1]=callback;holds[#actions]=hold
         return '<a href="ao3-action:'..#actions..'" style="color:#000000;text-decoration:none">'..escape(label)..'</a>'
     end
-    local out={'<h1>'..link(info.title or _('Series'),options.open,options.hold)..'</h1>'}
-    if info.author and info.author~='' then out[#out+1]='<p class="author">'..escape(_('by'))..' '..link(info.author,options.author,options.author_hold)..'</p>' end
+    local open,manage=options.open,options.hold
+    if manage then open,manage=Bindings.pair('series',open,manage) end
+    local out={'<h1>'..link(info.title or _('Series'),open,manage)..'</h1>'}
+    if info.author and info.author~='' then
+        local tap,hold=options.author,options.author_hold
+        local authors=info.authors
+        if not authors and info.author_username then
+            authors={{name=info.author,username=info.author_username,pseud=info.author_pseud or info.author_username}}
+        end
+        if options.owner and authors and #authors>0 then
+            local function choose(manage)
+                require('ao3lib.ui.user_actions').chooseAuthor(options.owner,authors,manage)
+            end
+            tap=function() choose(false) end
+            hold=function() choose(true) end
+        end
+        out[#out+1]='<p class="author">'..escape(_('by'))..' '..link(info.author,Bindings.pair('author',tap,hold))..'</p>'
+    end
     local function tagLinks(values,kind)
         local result={}
         for _,name in ipairs(type(values)=='table' and values or {}) do
             if type(name)=='string' and name~='' then
                 local callback=options.tag and function() options.tag(kind,name) end
-                result[#result+1]=link(name,callback)
+                result[#result+1]=link(name,tagBindings(options.owner,name,callback))
             end
         end
         return table.concat(result,' &#183; ')
@@ -491,7 +514,7 @@ function M.new(context)
                 local List=require('ao3lib.ui.collection_list')
                 local open_bookmarks=context.plugin and function() List.openBookmarks(context.plugin,collection) end
                 local html,links=List.html(collection,{
-                    works=function() self:next() end,bookmarks=open_bookmarks,
+                    owner=context.plugin,works=function() self:next() end,bookmarks=open_bookmarks,
                     tag=context.plugin and function(name) require('ao3lib.ui.tag_actions').show(context.plugin,nil,name) end or nil,
                 })
                 local actions,holds={},{}
@@ -511,6 +534,7 @@ function M.new(context)
             end
             local rows=M.seriesRows(context.series_info,open_bookmarks)
             local html,actions,holds=M.seriesHTML(context.series_info,open_bookmarks,{
+                owner=context.plugin,
                 tag=context.tag_action,
                 open=context.plugin and function() end or nil,
                 hold=context.plugin and function() require('ao3lib.ui.series_actions').show(context.plugin,context.series_info) end or nil,
@@ -703,7 +727,7 @@ function M.show(browser,context)
         self.work_scroll=scroll
         M.bindTitleHold(scroll,function(id)
             local hold=self.holds and self.holds[id]
-            if hold then hold();return true end
+            if hold then return hold()~=false end
             return false
         end)
         -- Page keys belong to work navigation. Remove only the scroller's

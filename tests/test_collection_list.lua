@@ -12,15 +12,16 @@ assert(calls.works and calls.bookmarks and calls.author=='account' and calls.tag
 local opened,held
 local people={{name='Writer',username='account',pseud='Writer'},{name='Editor',username='editor',pseud='Editor'}}
 local people_owner={showUserInfo=function(_,username) opened=username end}
-package.loaded['ao3lib.ui.user_actions']={show=function(user) held=user.username end}
-List.chooseAuthor(people_owner,{people[1]},false);assert(opened=='account')
-List.chooseAuthor(people_owner,{people[1]},true);assert(held=='account')
+local Users=require('ao3lib.ui.user_actions')
+Users.show=function(user) held=user.username end
+Users.chooseAuthor(people_owner,{people[1]},false);assert(opened=='account')
+Users.chooseAuthor(people_owner,{people[1]},true);assert(held=='account')
 local UI=require('ui/uimanager')
 local previous_show=UI.show
 local chooser
 UI.show=function(_,dialog) chooser=dialog end
-List.chooseAuthor(people_owner,people,false);chooser.buttons[2][1].callback();assert(opened=='editor')
-List.chooseAuthor(people_owner,people,true);chooser.buttons[2][1].callback();assert(held=='editor')
+Users.chooseAuthor(people_owner,people,false);chooser.buttons[2][1].callback();assert(opened=='editor')
+Users.chooseAuthor(people_owner,people,true);chooser.buttons[2][1].callback();assert(held=='editor')
 UI.show=previous_show
 local empty,empty_actions=List.html({id='empty',title='Empty',bookmark_count=0},{bookmarks=function() error('zero bookmarks') end})
 assert(empty:find('0 Bookmarks',1,true) and #empty_actions==0)

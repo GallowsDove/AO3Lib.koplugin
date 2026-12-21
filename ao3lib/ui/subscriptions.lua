@@ -61,7 +61,6 @@ function M.show(owner)
     local function options(item)
         local dialog
         local buttons={}
-        if item.target then buttons[#buttons+1]={{text=_("Open"),callback=Network.wrap(function() UI:close(dialog);open(item) end)}} end
         buttons[#buttons+1]={{text=_("Unsubscribe"),callback=function()
             UI:close(dialog)
             UI:show(require('ui/widget/confirmbox'):new{text=_("Unsubscribe from ")..item.title..'?',ok_text=_("Unsubscribe"),
@@ -96,7 +95,10 @@ function M.show(owner)
             {text=_("Refresh"),callback=Network.wrap(function() load(page,kind) end)}}
         for __,item in ipairs(result.subscriptions) do
             local label=({Work=_("Work"),Series=_("Series"),User=_("Author"),Unavailable=_("Unavailable")})[item.kind]
-            items[#items+1]={text='['..label..'] '..item.title,callback=function() options(item) end}
+            local function manage() options(item) end
+            items[#items+1]=require('ao3lib.ui.bindings').row('subscription',{
+                text='['..label..'] '..item.title,hold_callback=manage,
+                callback=item.target and Network.wrap(function() open(item) end) or manage})
         end
         if #result.subscriptions==0 then items[#items+1]={text=_("No subscriptions on this page."),enabled=false} end
         if page>1 then items[#items+1]={text=_("Previous page"),callback=Network.wrap(function() load(page-1,kind) end)} end

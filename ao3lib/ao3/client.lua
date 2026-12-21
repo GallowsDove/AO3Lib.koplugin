@@ -2184,6 +2184,15 @@ function AO3WebParser:parseArchiveWarnings(root, links)
     return out,false
 end
 
+local function linkedAuthor(link)
+    local href=(link.attributes or {}).href or ''
+    local username,pseud=href:match('/users/([%w_%-]+)/pseuds/([%w_%-]+)')
+    username=username or href:match('^/users/([%w_%-]+)/?$')
+    if username then
+        return {name=encodeHelper:parseFromHTML(link:getcontent()),username=username,pseud=pseud or username}
+    end
+end
+
 function AO3WebParser:parseSeriesDetails(root,id)
     local heading=root:select('h2.heading')[1]
     local meta=root:select('dl.series.meta')[1]
@@ -2196,7 +2205,13 @@ function AO3WebParser:parseSeriesDetails(root,id)
         local value=values[index]
         if value then
             local text=encodeHelper:parseFromHTML(value:getcontent())
-            if name=='creator' or name=='creators' then info.author=text
+            if name=='creator' or name=='creators' then
+                info.author=text
+                info.authors={}
+                for _,link in ipairs(value:select('a')) do
+                    local author=linkedAuthor(link)
+                    if author then info.authors[#info.authors+1]=author end
+                end
             elseif name=='series begun' then info.begun=text
             elseif name=='series updated' then info.updated=text
             elseif name=='description' then info.summary=text
@@ -2349,18 +2364,14 @@ function AO3WebParser:parseUserCollectionsPage(root)
             local author_table,authors = {},{}
             for _, author in ipairs(authorElements) do
                 table.insert(author_table, encodeHelper:parseToCodepoints(author:getcontent()))
-                local username,pseud=((author.attributes or {}).href or ''):match('/users/([%w_%-]+)/pseuds/([%w_%-]+)')
-                username=username or ((author.attributes or {}).href or ''):match('^/users/([%w_%-]+)/?$')
-                pseud=pseud or username
-                if username then authors[#authors+1]={name=encodeHelper:parseFromHTML(author:getcontent()),username=username,pseud=pseud} end
+                local account=linkedAuthor(author)
+                if account then authors[#authors+1]=account end
             end
             authorElements = element:select(".heading > a.mod")
             for _, author in ipairs(authorElements) do
                 table.insert(author_table, encodeHelper:parseToCodepoints(author:getcontent()))
-                local username,pseud=((author.attributes or {}).href or ''):match('/users/([%w_%-]+)/pseuds/([%w_%-]+)')
-                username=username or ((author.attributes or {}).href or ''):match('^/users/([%w_%-]+)/?$')
-                pseud=pseud or username
-                if username then authors[#authors+1]={name=encodeHelper:parseFromHTML(author:getcontent()),username=username,pseud=pseud} end
+                local account=linkedAuthor(author)
+                if account then authors[#authors+1]=account end
             end
             local author = #author_table > 0 and table.concat(author_table, ", ") or nil
 

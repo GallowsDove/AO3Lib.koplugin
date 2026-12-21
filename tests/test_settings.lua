@@ -20,7 +20,7 @@ local function find(text)
     error('Missing setting: '..text)
 end
 Menu:onOpenSettings()
-assert(#owner.item_table==6)
+assert(#owner.item_table==7)
 for _,row in ipairs(owner.item_table) do assert(row.mandatory==nil) end
 find('Update checks').callback()
 local delay=find('Delay between checks')
@@ -86,3 +86,67 @@ assert(values.downloaded_rendered_view==true and find('Downloaded works view').m
 find('Downloaded works view').callback();shown.buttons[2][1].callback()
 assert(values.downloaded_rendered_view==false and find('Downloaded works view').mandatory=='List')
 print('PASS: downloaded-work rendering is selected explicitly in Settings')
+
+Menu:onOpenSettings();find('Bindings').callback()
+assert(#owner.item_table==15)
+assert(find('Tag · Tap').mandatory=='Tag actions' and find('Tag · Long press').mandatory=='Do nothing')
+local bindings=require('ao3lib.ui.bindings')
+local calls={}
+local function pair(kind)
+    return bindings.pair(kind,function() calls[#calls+1]='open' end,function() calls[#calls+1]='menu' end)
+end
+for _,kind in ipairs({'work','filter','user','author','series','subscription'}) do
+    local tap,hold=pair(kind)
+    tap();hold()
+    assert(calls[#calls-1]=='open' and calls[#calls]=='menu')
+end
+local tap,hold=pair('filter')
+find('Saved filter · Tap').callback()
+assert(shown.buttons[1][1].checked_func())
+shown.buttons[2][1].callback()
+find('Saved filter · Long press').callback()
+shown.buttons[1][1].callback()
+tap();hold()
+assert(calls[#calls-1]=='menu' and calls[#calls]=='open')
+assert(find('Saved filter · Tap').mandatory=='Filter actions' and find('Saved filter · Long press').mandatory=='Run search')
+for _,gesture in ipairs({'Tap','Long press'}) do
+    local label='Saved filter · '..gesture
+    find(label).callback()
+    assert(shown.buttons[3][1].text=='Edit filter')
+    shown.buttons[3][1].callback()
+    assert(find(label).mandatory=='Edit filter')
+end
+find('Saved filter · Long press').callback();shown.buttons[1][1].callback()
+find('Saved filter · Tap').callback();shown.buttons[4][1].callback()
+local count=#calls
+tap();assert(#calls==count)
+hold();assert(#calls==count+1)
+find('Reset bindings to defaults…').callback();shown.buttons[1][1].callback()
+assert(values.bindings.filter_tap=='none')
+find('Reset bindings to defaults…').callback();shown.buttons[1][2].callback()
+assert(not next(values.bindings) and find('Saved filter · Tap').mandatory=='Run search')
+tap();hold();assert(calls[#calls-1]=='open' and calls[#calls]=='menu')
+print('PASS: independent tap and long press settings, disabled actions and confirmed reset')
+
+-- Exercise the rendered link dispatch with settings changed after rendering.
+local View=require('ao3lib.ui.work_view')
+local events={}
+local function record(name) return function() events[#events+1]=name end end
+local function row(label,id)
+    return {label,id,callback=record(id..' open'),hold_callback=record(id..' menu')}
+end
+local book={id='42',title='Title',author='Writer',fandoms={'Fandom'},series={{title='Part'}}}
+local plugin={}
+package.loaded['ao3lib.ui.tag_actions']={browse=function(owner,name)
+    assert(owner==plugin and name=='Fandom')
+    events[#events+1]='browse'
+end}
+local _,taps,holds=View.html(book,{row('Title','work'),row('Author:','author'),row('Series:','series')},
+    {plugin=plugin,tag_action=record('tag menu')})
+taps[3]();holds[3]()
+assert(table.concat(events,',')=='tag menu')
+values.bindings={work_tap='menu',author_tap='none',author_hold='open',series_tap='menu',
+    series_hold='open',tag_tap='none',tag_hold='open'}
+for i=1,4 do taps[i]();holds[i]() end
+assert(table.concat(events,',')=='tag menu,work menu,work menu,author open,browse,series menu,series open')
+print('PASS: existing rendered links honor independent and disabled bindings, including tag browsing')

@@ -203,14 +203,50 @@ function widget:updateMenuBack(n, title, items)
     path.title=title or path.title;path.items=items or path.items
 end
 widget.paths={};Menu:onSearchFanficMenu();widget.item_table[1].callback()
-widget.item_table[1].callback();Filter:SaveFilters()
+widget.item_table[1].callback()
+Filter.filter.fandom_names={'Included','Excluded'}
+Filter:SaveFilters()
 local save_dialog=shown[#shown];save_dialog.input='New saved';save_dialog.buttons[1][2].callback()
 widget:onReturn()
 assert(widget.title=='Search works' and widget.item_table[1].text=='New search')
 local saved_row
 for _,row in ipairs(widget.item_table) do if row.text=='     New saved' then saved_row=row end end
 assert(saved_row,'Saved filter must appear when returning')
-saved_row.callback();shown[#shown].buttons[2][1].callback()
+local previous_dialog=shown[#shown]
+Filter.filter={fandom_names={'Different'}}
+saved_row.callback()
+assert(shown[#shown]==previous_dialog and #jobs==1,'A tap should run the saved search directly')
+table.remove(jobs,1)()
+assert(requests[#requests]['work_search[fandom_names]']=='Included,Excluded')
+local menu=require('ao3lib.ui.widgets').menu{}
+menu:onMenuHold(saved_row)
+local actions=shown[#shown]
+assert(actions.buttons[1][1].text=='Edit filter' and actions.buttons[2][1].text=='Duplicate filter')
+actions.buttons[2][1].callback()
+local duplicate=shown[#shown]
+duplicate.input='New saved';duplicate.buttons[1][2].callback()
+assert(shown[#shown].text:find('already being used',1,true))
+duplicate.input='Copy';duplicate.buttons[1][2].callback()
+assert(settings.saved_filters.Copy.parameters.fandom_names[2]=='Excluded')
+assert(settings.saved_filters.Copy.parameters.fandom_names~=settings.saved_filters['New saved'].parameters.fandom_names)
+local copy_row
+for _,row in ipairs(widget.item_table) do if row.text=='     Copy' then copy_row=row end end
+menu:onMenuHold(copy_row);shown[#shown].buttons[3][1].callback()
+shown[#shown].buttons[1][1].callback()
+assert(settings.saved_filters.Copy)
+menu:onMenuHold(copy_row);shown[#shown].buttons[3][1].callback()
+shown[#shown].buttons[1][2].callback()
+assert(not settings.saved_filters.Copy and settings.saved_filters['New saved'])
+local dialogs=#shown
+for _,gesture in ipairs({'tap','hold'}) do
+    settings.bindings={['filter_'..gesture]='edit'}
+    if gesture=='tap' then saved_row.callback() else menu:onMenuHold(saved_row) end
+    assert(widget.title=='Edit filter: New saved' and Filter.filter.fandom_names[1]=='Included')
+    assert(#shown==dialogs and #jobs==0,'Direct edit must skip the menu and search')
+    widget:onReturn()
+end
+settings.bindings=nil
+menu:onMenuHold(saved_row);shown[#shown].buttons[1][1].callback()
 Filter:OverwriteFilter(Filter.current_filter);widget:onReturn()
 assert(widget.item_table[1].text=='New search','Overwriting must preserve the unified search menu')
 local sorted=require('ao3lib.ui.saved_searches').sorted({z={title='Same'},a={title='Same'}})

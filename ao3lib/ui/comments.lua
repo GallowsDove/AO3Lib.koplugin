@@ -126,7 +126,10 @@ function M.show(owner,work,options)
         chapter_id=options.chapter_id,network=Network.run,error=errorMessage,
         fetch=function(page,chapter) return Client:getComments(work.id,chapter,page,options.thread_id) end,
         compose=compose,more=more,
-        author=Network.wrap(function(comment) owner:showUserInfo(comment.username,comment.pseud) end),
+        author=function(comment) require('ao3lib.ui.bindings').userLink(owner,comment,'tap') end,
+        link_hold=function(action)
+            return action.kind=='author' and require('ao3lib.ui.bindings').userLink(owner,action.comment,'hold')
+        end,
         thread=function(comment,state)
             M.show(owner,work,{chapter_id=state.chapter,thread_id=comment.thread_id})
         end,

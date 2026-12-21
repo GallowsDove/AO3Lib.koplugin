@@ -12,12 +12,12 @@ function M.html(collection,handlers)
     local extra={}
     if collection.subcollection_count~=nil then extra[#extra+1]=format(collection.subcollection_count)..' '.._('subcollections') end
     if collection.prompt_count~=nil then extra[#extra+1]=format(collection.prompt_count)..' '.._('prompts') end
-    local info={id=collection.id,title=collection.title,author=collection.author,summary=collection.summary,
+    local info={id=collection.id,title=collection.title,author=collection.author,authors=collection.authors,summary=collection.summary,
         tags=collection.tags,work_count=collection.work_count,bookmark_count=collection.bookmark_count,
         updated=collection.date_posted}
     local author=collection.authors and #collection.authors>0 and handlers.author or nil
     local html,actions,holds=require('ao3lib.ui.work_view').seriesHTML(info,handlers.bookmarks,{
-        open=handlers.works,works=handlers.works,author=author,author_hold=handlers.author_hold,
+        owner=handlers.owner,open=handlers.works,works=handlers.works,author=author,author_hold=handlers.author_hold,
         tag=handlers.tag and function(_,name) handlers.tag(name) end or nil,
         generic_tags=true,tag_label=_('Tags'),status=collection.type,extra_stats=extra,
     })
@@ -48,21 +48,6 @@ function M.open(owner,id,title)
     if collection.work_count~=nil then works.total=collection.work_count end
     owner:onShowFanficBrowser(works,next_page,collection.title,{identity=identity,collection_info=collection})
 end
-function M.chooseAuthor(owner,authors,hold)
-    local function select(author)
-        if hold then require('ao3lib.ui.user_actions').show(author,owner)
-        else owner:showUserInfo(author.username,author.pseud) end
-    end
-    if #authors==1 then return select(authors[1]) end
-    if #authors==0 then return end
-    local dialog,buttons={},{}
-    for _,author in ipairs(authors) do
-        buttons[#buttons+1]={{text=author.name,callback=function() UI:close(dialog);select(author) end}}
-    end
-    buttons[#buttons+1]={{text=_('Cancel'),callback=function() UI:close(dialog) end}}
-    dialog=require('ui/widget/buttondialog'):new{title=_('Choose author'),buttons=buttons}
-    UI:show(dialog)
-end
 function M.show(owner,user)
     if Network.defer(function() M.show(owner,user) end) then return end
     local View=require('ao3lib.ui.work_view')
@@ -85,10 +70,8 @@ function M.show(owner,user)
         prepare=function(result) return result.collections or {} end,
         html=function(collection)
             return M.html(collection,collection and {
-                works=function() open(collection,false) end,
+                owner=owner,works=function() open(collection,false) end,
                 bookmarks=function() open(collection,true) end,
-                author=function() M.chooseAuthor(owner,collection.authors,false) end,
-                author_hold=function() M.chooseAuthor(owner,collection.authors,true) end,
                 tag=function(name) require('ao3lib.ui.tag_actions').show(owner,nil,name) end,
             } or nil)
         end,

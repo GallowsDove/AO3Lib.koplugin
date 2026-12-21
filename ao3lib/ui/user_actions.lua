@@ -41,8 +41,24 @@ function M.show(user,owner,changed)
     UI:show(dialog)
     return dialog
 end
+function M.chooseAuthor(owner,authors,hold)
+    local function select(author)
+        if hold then M.show(author,owner)
+        else owner:showUserInfo(author.username,author.pseud) end
+    end
+    if #authors==1 then return select(authors[1]) end
+    if #authors==0 then return end
+    local dialog,buttons={},{}
+    for _,author in ipairs(authors) do
+        buttons[#buttons+1]={{text=author.name,callback=function() UI:close(dialog);select(author) end}}
+    end
+    buttons[#buttons+1]={{text=_('Cancel'),callback=function() UI:close(dialog) end}}
+    dialog=Buttons:new{title=_('Choose author'),buttons=buttons}
+    UI:show(dialog)
+end
 function M.row(user,owner,text,changed)
     local function open() owner.fanfic:showUserInfo(user.username,user.pseud,owner.menuWidget) end
-    return {text=text,callback=open,hold_callback=function() M.show(user,owner.fanfic,changed) end}
+    return require('ao3lib.ui.bindings').row('user',{
+        text=text,callback=open,hold_callback=function() M.show(user,owner.fanfic,changed) end})
 end
 return M

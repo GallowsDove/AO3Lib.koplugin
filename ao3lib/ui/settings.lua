@@ -26,6 +26,7 @@ function M.show(owner,checkFilenameTemplate)
             {text=_('Show adult work warning'),key='show_adult_warning',type='Bool'},
             {text=_('Chapter progress format'),key='show_current_chapter',type='Bool',on=_('First unread'),off=_('Unread count')},
         }},
+        {title=_('Bindings'),options=require('ao3lib.ui.bindings').options,reset='bindings'},
         {title=_('Blacklist'),options={
             {text=_('Enable tag blacklist'),key='tag_blacklist_enabled',type='Bool',default=true},
             {text=_('Manage tag blacklist…'),type='Action',callback=function() require('ao3lib.ui.blacklist').show(owner) end},
@@ -77,11 +78,13 @@ function M.show(owner,checkFilenameTemplate)
         return Config:readSetting(option.key,option.default)
     end
     local function refresh(group)
+        local page=owner.menuWidget.page
         owner.menuWidget:switchItemTable(nil,render(group))
+        if page then owner.menuWidget.page=page end
         owner.menuWidget:updateItems()
     end
     local function save(option,value,group,dialog)
-        Config:saveSetting(option.key,value)
+        if option.save then option.save(value) else Config:saveSetting(option.key,value) end
         if option.changed then option.changed() end
         if dialog then UI:close(dialog) end
         refresh(group)
@@ -141,7 +144,8 @@ function M.show(owner,checkFilenameTemplate)
     end
     render=function(group)
         local rows={}
-        for __,option in ipairs(group.options) do
+        local options=type(group.options)=='function' and group.options() or group.options
+        for __,option in ipairs(options) do
             local value=current(option)
             if option.type=='Choice' then
                 for _,choice in ipairs(option.choices) do if choice[1]==value then value=choice[2];break end end
@@ -149,6 +153,16 @@ function M.show(owner,checkFilenameTemplate)
             if option.type=='Bool' then value=value and (option.on or _('On')) or (option.off or _('Off')) end
             rows[#rows+1]={text=option.text,mandatory=option.type~='Action' and (tostring(value or '')..(option.unit and (' '..option.unit) or '')) or nil,
                 callback=function() edit(option,group) end}
+        end
+        if group.reset then
+            rows[#rows+1]={text=_('Reset bindings to defaults…'),callback=function()
+                local dialog
+                dialog=ButtonDialog:new{title=_('Reset all tap and long-press bindings?'),buttons={{
+                    {text=_('Cancel'),callback=function() UI:close(dialog) end},
+                    {text=_('Reset'),callback=function() save({key=group.reset},{},group,dialog) end},
+                }}}
+                UI:show(dialog)
+            end}
         end
         return rows
     end

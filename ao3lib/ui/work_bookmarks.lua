@@ -62,13 +62,16 @@ function M.show(owner,work,kind)
         error=function(result) UI:show(require('ui/widget/infomessage'):new{text=result.error or _('Could not load bookmarks.')}) end,
         prepare=function(result) return {{entries=result.bookmarks or {}}} end,
         html=M.html,css=M.css,hide_actions=true,
-        link_action=Network.wrap(function(action)
+        link_action=function(action)
             if action.kind=='author' then
-                owner:showUserInfo(action.entry.username,action.entry.pseud)
+                require('ao3lib.ui.bindings').userLink(owner,action.entry,'tap')
             elseif action.kind=='collection' then
-                require('ao3lib.ui.collection_list').open(owner,action.id,action.name)
+                Network.run(function() require('ao3lib.ui.collection_list').open(owner,action.id,action.name) end)
             end
-        end),
+        end,
+        link_hold=function(action)
+            return action.kind=='author' and require('ao3lib.ui.bindings').userLink(owner,action.entry,'hold')
+        end,
         page_label=function(state)
             if state.total_pages then return string.format(_('Page %d of %d'),state.page,state.total_pages) end
             return string.format(_('Page %d'),state.page)

@@ -350,7 +350,6 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
             elseif item.callback then item.callback() end
             return true
         end,
-        onMenuHold=function(_,item) if item.hold_callback then item.hold_callback() end; return true end,
     })
     local original_close=menu.onCloseWidget
     menu.onCloseWidget=function(self,...)

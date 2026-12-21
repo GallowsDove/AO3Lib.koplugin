@@ -347,7 +347,7 @@ function CustomFilterMenu:FilterCrafter()
     self.menuWidget:GoDownInMenu("Create filter",self:filterMenuRows())
 end
 
-function CustomFilterMenu:UpdateFilterCrafter(filter)
+function CustomFilterMenu:UpdateFilterCrafter(filter,key)
     local normalized=require("ao3lib.ui.saved_searches").normalize(filter.parameters)
     self.filter=deepcopy(normalized)
     self.current_filter=filter
@@ -358,7 +358,7 @@ function CustomFilterMenu:UpdateFilterCrafter(filter)
             local dialog
             dialog=ButtonDialog:new{title="Do you want to overwrite the filter '"..filter.title.."' ?",buttons={{
                 {text="Cancel",callback=function() UIManager:close(dialog) end},
-                {text="Overwrite",callback=function() UIManager:close(dialog);self:OverwriteFilter(filter) end},
+                {text="Overwrite",callback=function() UIManager:close(dialog);self:OverwriteFilter(filter,key) end},
             }}}
             UIManager:show(dialog)
         end})
@@ -369,30 +369,36 @@ function CustomFilterMenu:UpdateFilterCrafter(filter)
     end
 end
 
-function CustomFilterMenu:OverwriteFilter(filter)
+function CustomFilterMenu:OverwriteFilter(filter,key)
     local filters=require("ao3lib.ui.saved_searches").saved(Config)
-    filters[filter.title]={title=filter.title,parameters=deepcopy(self.filter)}
+    filters[key or filter.title]={title=filter.title,parameters=deepcopy(self.filter)}
     Config:saveSetting("saved_filters",filters)
     UIManager:show(InfoMessage:new{text='Filter "'..filter.title..'" has been overwritten'})
     self.menuWidget:updateMenuBack(1,nil,self.refreshSearchRows(),nil)
 end
 
-function CustomFilterMenu:SaveFilters()
+function CustomFilterMenu:SaveFilters(source,on_saved)
     local dialog
-    dialog=InputDialog:new{title="Enter title to save filter under",input="",input_type="text",buttons={{
+    dialog=InputDialog:new{title=source and _("Name the duplicate filter") or _("Enter title to save filter under"),
+        input=source and source.title or "",input_type="text",buttons={{
         {text=_("Cancel"),callback=function() UIManager:close(dialog) end},
         {text=_("Save"),is_enter_default=true,callback=function()
-            local title=dialog:getInputText()
-            if not title or title=="" then return end
+            local title=util.trim(dialog:getInputText() or "")
+            if title=="" then return end
             local filters=require("ao3lib.ui.saved_searches").saved(Config)
-            if filters[title] then
+            local used=filters[title]
+            for _,item in pairs(filters) do
+                if type(item)=="table" and item.title==title then used=true;break end
+            end
+            if used then
                 UIManager:show(InfoMessage:new{text='Title "'..title..'" is already being used, enter different title'});return
             end
-            local saved={title=title,parameters=deepcopy(self.filter)}
+            local saved={title=title,parameters=deepcopy(source and source.parameters or self.filter)}
             filters[title]=saved;Config:saveSetting("saved_filters",filters)
             UIManager:show(InfoMessage:new{text='Filter "'..title..'" has been saved'})
             UIManager:close(dialog)
-            self.menuWidget:updateMenuBack(1,nil,self.refreshSearchRows(),nil)
+            if on_saved then on_saved()
+            else self.menuWidget:updateMenuBack(1,nil,self.refreshSearchRows(),nil) end
         end},
     }}}
     UIManager:show(dialog);dialog:onShowKeyboard()

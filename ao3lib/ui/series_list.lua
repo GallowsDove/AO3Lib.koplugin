@@ -15,7 +15,7 @@ function M.show(owner,user)
         end,{
             open=function() open(series) end,
             hold=function() require('ao3lib.ui.series_actions').show(owner,series) end,
-            author=series.author_username and function() owner:showUserInfo(series.author_username,series.author_pseud) end or nil,
+            owner=owner,
             tag=function(kind,name) require('ao3lib.ui.tag_actions').show(owner,kind,name) end,
         })
         local links={}

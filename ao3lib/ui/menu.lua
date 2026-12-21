@@ -233,39 +233,56 @@ end
 
 function FanficMenu:searchWorksRows()
     local widget=self.menuWidget
-    local filters=require("ao3lib.ui.saved_searches").saved(Config)
-    local rows={{text=_("New search"),callback=function()
+    local Saved=require("ao3lib.ui.saved_searches")
+    local function refresh()
+        widget.item_table=self:searchWorksRows()
+        widget:updateItems()
+    end
+    local function bind()
         CustomFilterMenu.menuWidget=widget
         CustomFilterMenu.fanfic=self.fanfic
+    end
+    local rows={{text=_("New search"),callback=function()
+        bind()
         CustomFilterMenu:FilterCrafter()
     end},{text=_("Saved filters:"),enabled=false}}
-    for __,entry in ipairs(require("ao3lib.ui.saved_searches").sorted(filters)) do
-        local key,saved_filter=entry.key,entry.filter
-        rows[#rows+1]={text="     "..(saved_filter.title or tostring(key)),callback=function()
-            local options
-            options=ButtonDialog:new{buttons={{
-                {text=_("Search using filter"),callback=function()
-                    CustomFilterMenu.menuWidget=widget
-                    CustomFilterMenu.fanfic=self.fanfic
-                    CustomFilterMenu.filter=require("ao3lib.core.table").deepCopy(saved_filter.parameters)
-                    CustomFilterMenu:executeSearch();UIManager:close(options)
+    for __,entry in ipairs(Saved.sorted(Saved.saved(Config))) do
+        local key,saved_filter,title=entry.key,entry.filter,entry.title
+        local function edit()
+            bind()
+            CustomFilterMenu:UpdateFilterCrafter(saved_filter,key)
+        end
+        local function confirmDelete()
+            local dialog
+            dialog=ButtonDialog:new{title=T(_("Delete saved filter '%1'?"),title),buttons={{
+                {text=_("Cancel"),callback=function() UIManager:close(dialog) end},
+                {text=_("Delete"),callback=function()
+                    UIManager:close(dialog)
+                    local filters=Saved.saved(Config)
+                    filters[key]=nil
+                    Config:saveSetting("saved_filters",filters)
+                    refresh()
                 end},
-            },{
-                {text=_("Edit filter"),callback=function()
-                    CustomFilterMenu.menuWidget=widget
-                    CustomFilterMenu.fanfic=self.fanfic
-                    CustomFilterMenu:UpdateFilterCrafter(saved_filter);UIManager:close(options)
-                end},
-            },{
-                {text=_("Delete filter"),callback=function()
-                    filters[key]=nil;Config:saveSetting("saved_filters",filters)
-                    widget.item_table=self:searchWorksRows();widget:updateItems();UIManager:close(options)
-                end},
-            },{
-                {text=_("Cancel"),callback=function() UIManager:close(options) end},
             }}}
+            UIManager:show(dialog)
+        end
+        local function manage()
+            local options
+            local function action(text,callback)
+                return {{text=text,callback=function() UIManager:close(options);callback() end}}
+            end
+            options=ButtonDialog:new{title=title,buttons={
+                action(_("Edit filter"),edit),
+                action(_("Duplicate filter"),function() CustomFilterMenu:SaveFilters(saved_filter,refresh) end),
+                action(_("Delete filter"),confirmDelete),
+                {{text=_("Cancel"),callback=function() UIManager:close(options) end}},
+            }}
             UIManager:show(options)
-        end}
+        end
+        rows[#rows+1]=require("ao3lib.ui.bindings").row("filter",{text="     "..title,hold_callback=manage,edit_callback=edit,callback=function()
+            bind()
+            CustomFilterMenu:executeSearch(saved_filter.parameters or {})
+        end})
     end
     return rows
 end

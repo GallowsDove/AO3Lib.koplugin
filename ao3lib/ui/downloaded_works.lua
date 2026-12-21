@@ -111,7 +111,7 @@ function M.show(plugin)
             row.callback=function()
                 require('ao3lib.ui.work_actions').show(plugin,row.work,workOptions(row.work))
             end
-            rows_by_id[id]=row
+            rows_by_id[id]=require('ao3lib.ui.bindings').row('work',row)
         end
         if row.text~=text then row.text=text;row._ao3_layout=nil end
         row.work,row.finished,row.done,row.total=work,finished,done,total

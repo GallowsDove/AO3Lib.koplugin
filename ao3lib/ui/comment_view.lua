@@ -248,7 +248,7 @@ function M.show(owner,context)
         if context.link_hold then
             require('ao3lib.ui.work_view').bindTitleHold(self.scroll,function(id)
                 local action=self.links[id]
-                if action then context.link_hold(action,state);return true end
+                if action then return context.link_hold(action,state)~=false end
             end,'ao3%-comment')
         end
         -- Hardware page turns scroll a long thread before advancing to the

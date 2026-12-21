@@ -42,6 +42,9 @@ assert(Context.page_label(state)=='Page 1 of 2')
 Context.link_action(state.links[1]);assert(opened[1]==12 and opened[5].skip_overview)
 Context.link_hold(state.links[1]);assert(managed[1]=='Series' and managed[2]==12)
 Context.link_action(state.links[2]);assert(author[1]=='account' and author[2]=='Writer')
+local held
+require('ao3lib.ui.user_actions').show=function(user) held=user.username end
+Context.link_hold(state.links[2]);assert(held=='account')
 Context.link_action(state.links[3]);assert(tag[1]=='Fandom' and tag[2]=='Fandom')
 Context.link_action(state.links[#state.links]);assert(bookmarks[1]==series and bookmarks[2]=='series')
 state:next();assert(state.index==2 and state.rendered:find('Second',1,true) and #details==2)
