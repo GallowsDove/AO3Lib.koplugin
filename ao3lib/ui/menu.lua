@@ -242,10 +242,10 @@ function FanficMenu:searchWorksRows()
         CustomFilterMenu.menuWidget=widget
         CustomFilterMenu.fanfic=self.fanfic
     end
-    local rows={{text=_("New search"),callback=function()
+    local rows={{text="\u{f002} ".._("New search"),bold=true,callback=function()
         bind()
         CustomFilterMenu:FilterCrafter()
-    end},{text=_("Saved filters:"),enabled=false}}
+    end}}
     for __,entry in ipairs(Saved.sorted(Saved.saved(Config))) do
         local key,saved_filter,title=entry.key,entry.filter,entry.title
         local function edit()
@@ -273,7 +273,7 @@ function FanficMenu:searchWorksRows()
             }}
             UIManager:show(options)
         end
-        rows[#rows+1]=require("ao3lib.ui.bindings").row("filter",{text="     "..title,hold_callback=manage,edit_callback=edit,callback=function()
+        rows[#rows+1]=require("ao3lib.ui.bindings").row("filter",{text="\u{f0b0} "..title,hold_callback=manage,edit_callback=edit,callback=function()
             bind()
             CustomFilterMenu:executeSearch(saved_filter.parameters or {})
         end})

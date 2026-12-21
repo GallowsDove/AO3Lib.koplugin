@@ -40,10 +40,12 @@ for _,item in ipairs(widget.item_table) do
     assert(not item.text:find('Browse works by',1,true) and item.text~='Search using Filter search')
 end
 widget.item_table[1].callback()
-assert(widget.title=='Search works' and widget.item_table[1].text=='New search')
+local new_search,filter_icon='\u{f002} New search','\u{f0b0} '
+assert(widget.title=='Search works' and widget.item_table[1].text==new_search and widget.item_table[1].bold)
 assert(Filter.menuWidget==widget and Filter.fanfic==fanfic,
     'Opening saved filters must bind the editor even before starting a new search')
-assert(widget.item_table[2].text=='Saved filters:','Named saved filters must remain visible')
+assert(#widget.item_table==2 and widget.item_table[2].text==filter_icon..'Legacy',
+    'Saved filters should follow New search directly')
 widget.item_table[1].callback()
 assert(widget.item_table[1].text:find('Work Info',1,true))
 for _,item in ipairs(widget.item_table) do
@@ -176,8 +178,9 @@ assert(requests[#requests].tag_id==nil and requests[#requests]['work_search[free
 settings.saved_filters={z={title='Zebra',parameters={}},b={title='beta',parameters={}},
     a={title='Alpha',parameters={}},a2={title='alpha',parameters={}}}
 Menu:onSearchFanficMenu();widget.item_table[1].callback()
-assert(widget.item_table[3].text=='     Alpha' and widget.item_table[4].text=='     alpha'
-    and widget.item_table[5].text=='     beta' and widget.item_table[6].text=='     Zebra')
+for i,title in ipairs({'Alpha','alpha','beta','Zebra'}) do
+    assert(widget.item_table[i+1].text==filter_icon..title)
+end
 -- Both statistic controls edit their own fields.
 Filter.filter={}
 Filter:WorkStatSubmenu()
@@ -208,9 +211,9 @@ Filter.filter.fandom_names={'Included','Excluded'}
 Filter:SaveFilters()
 local save_dialog=shown[#shown];save_dialog.input='New saved';save_dialog.buttons[1][2].callback()
 widget:onReturn()
-assert(widget.title=='Search works' and widget.item_table[1].text=='New search')
+assert(widget.title=='Search works' and widget.item_table[1].text==new_search)
 local saved_row
-for _,row in ipairs(widget.item_table) do if row.text=='     New saved' then saved_row=row end end
+for _,row in ipairs(widget.item_table) do if row.text==filter_icon..'New saved' then saved_row=row end end
 assert(saved_row,'Saved filter must appear when returning')
 local previous_dialog=shown[#shown]
 Filter.filter={fandom_names={'Different'}}
@@ -230,7 +233,7 @@ duplicate.input='Copy';duplicate.buttons[1][2].callback()
 assert(settings.saved_filters.Copy.parameters.fandom_names[2]=='Excluded')
 assert(settings.saved_filters.Copy.parameters.fandom_names~=settings.saved_filters['New saved'].parameters.fandom_names)
 local copy_row
-for _,row in ipairs(widget.item_table) do if row.text=='     Copy' then copy_row=row end end
+for _,row in ipairs(widget.item_table) do if row.text==filter_icon..'Copy' then copy_row=row end end
 menu:onMenuHold(copy_row);shown[#shown].buttons[3][1].callback()
 shown[#shown].buttons[1][1].callback()
 assert(settings.saved_filters.Copy)
@@ -248,7 +251,10 @@ end
 settings.bindings=nil
 menu:onMenuHold(saved_row);shown[#shown].buttons[1][1].callback()
 Filter:OverwriteFilter(Filter.current_filter);widget:onReturn()
-assert(widget.item_table[1].text=='New search','Overwriting must preserve the unified search menu')
+assert(widget.item_table[1].text==new_search,'Overwriting must preserve the unified search menu')
+settings.saved_filters={}
+local empty=Menu:searchWorksRows()
+assert(#empty==1 and empty[1].text==new_search)
 local sorted=require('ao3lib.ui.saved_searches').sorted({z={title='Same'},a={title='Same'}})
 assert(sorted[1].key=='a' and sorted[2].key=='z','Equal titles need a deterministic tie-breaker')
 print('PASS: one work-search interface; direct include/exclude tags; global filters; persisted legacy migration; editable migrated tags; bookmarks; submitted criteria survive Wi-Fi and edits')
