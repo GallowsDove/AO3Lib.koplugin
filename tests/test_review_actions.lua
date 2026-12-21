@@ -65,6 +65,7 @@ changed.changes={'1 new chapter · 7 → 8','Words: 43,199 → 46,494'}
 menu.review_model.filters[1].callback()
 menu:onMenuSelect(menu.item_table[1],{x=0.5})
 local _,mentions=shown.text:gsub('1 new chapter','')
+assert(shown.text:find('1 new chapter · 7/10 → 8/10',1,true))
 assert(mentions==1 and shown.text:find('Update available',1,true))
 assert(shown.text:find('Words: 43,199 → 46,494',1,true))
 assert(not shown.text:find('chapter(s)',1,true))

@@ -160,8 +160,11 @@ epubs[work.path].wordcount='43,199'
 remote['word-format'].wordcount='46494'
 remote['word-format'].chapters='8/10'
 entry=Updates.check(work)
-assert(entry.changes[1]=='1 new chapter · 7 → 8')
+assert(entry.changes[1]=='1 new chapter · 7/10 → 8/10')
 assert(entry.changes[2]=='Words: 43,199 → 46,494')
+epubs[work.path].chapters='7/?'
+remote['word-format'].chapters='8/8'
+assert(Updates.check(work).changes[1]=='1 new chapter · 7/? → 8/8')
 print('PASS: unknown/malformed dates ignored; publication fallback; real changes still detected; missing dates never saved over known dates')
 print('PASS: actual EPUB comparisons; edits/new chapters/completion; no downloads during review; ID-based latest progress; same paths; open/parked/changed sources; download/state-save failures')
 

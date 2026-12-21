@@ -53,9 +53,15 @@ local function statusLabel(entry,details)
 end
 local function describe(entry)
     local work=entry.work
+    local changes=entry.changes or {}
+    -- Cached checks may still contain the old count-only chapter line.
+    if changes[1] and changes[1]:match(" · %d+ → %d+$") then
+        local old,new=Updates.changeCounts(entry)
+        if old and new and new>old then changes[1]=Updates.chapterGain(entry,new-old) end
+    end
     return (work.title or tostring(work.id)) .. "\n" .. (work.author or "") .. "\n\n"
         .. statusLabel(entry,true) .. "\n\n"
-        .. table.concat(entry.changes or {},"\n")
+        .. table.concat(changes,"\n")
         .. (entry.error and ("\n\n" .. entry.error) or "")
         .. (entry.move_error and ("\n\n" .. _("Could not move updated work: ") .. entry.move_error) or "")
         .. "\n\n" .. tostring(work.path)

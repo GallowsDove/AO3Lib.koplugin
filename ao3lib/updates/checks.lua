@@ -36,6 +36,9 @@ function M.changeCounts(entry)
     local old_words,new_words=number(before.wordcount),number(after.wordcount)
     return old,new,old_words and new_words and new_words-old_words
 end
+function M.chapterGain(entry,gain)
+    return Format.newChapters(gain)..string.format(" · %s → %s",entry.local_work.chapters,entry.remote.chapters)
+end
 local function fingerprint(path)
     local stat = (lfs.symlinkattributes or lfs.attributes)(path)
     if not stat or stat.mode ~= "file" then return nil end
@@ -81,9 +84,10 @@ function M.check(work, native_only)
     entry.remote, entry.changes = remote, {}
     local old, new, words = M.changeCounts(entry)
     if old and new and new > old then
-        entry.changes[#entry.changes+1] = Format.newChapters(new-old)..string.format(" · %d → %d",old,new)
+        entry.changes[#entry.changes+1] = M.chapterGain(entry,new-old)
     elseif old and new and new < old then
         entry.status="review"
+        entry.changes[#entry.changes+1] = string.format(_("Chapters: %s → %s"),local_work.chapters,remote.chapters)
         entry.changes[#entry.changes+1] = _("AO3 reports fewer chapters than the local EPUB. Review before replacing it.")
     end
     if words and words~=0 then
