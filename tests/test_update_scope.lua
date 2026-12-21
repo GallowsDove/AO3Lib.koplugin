@@ -71,6 +71,7 @@ for _,action in ipairs(menu.review_model.more) do
 end
 recheck.callback();assert(calls[#calls].ids=='b,c,e')
 clear.callback()
+shown.buttons[1][2].callback()
 for _,entry in ipairs(session.entries) do if entry.work.id=='a' then assert(entry.status=='update') end end
 -- A scope change also cancels an old Wi-Fi continuation before requests start.
 local pending

@@ -67,7 +67,10 @@ local cleared=false
 for _,row in ipairs(shown.buttons) do
     if row[1].text=='Clear results' then row[1].callback();cleared=true;break end
 end
-assert(cleared and changed.status=='unchecked' and failed.status=='unchecked' and current.status=='unchecked')
+assert(cleared and changed.status=='update' and failed.status=='error')
+assert(shown.buttons[1][1].text=='Cancel' and shown.buttons[1][2].text=='Delete')
+shown.buttons[1][2].callback()
+assert(changed.status=='unchecked' and failed.status=='unchecked' and current.status=='unchecked')
 assert(not changed.selected and #menu.item_table==3)
 menu:onCloseWidget()
 print('PASS: fixed controls, work-only rows, descriptive status, checkbox/title separation, RTL, filters, individual retry and secondary actions')

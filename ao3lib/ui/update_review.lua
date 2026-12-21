@@ -269,16 +269,20 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
             if not saved then UI:show(InfoMessage:new{text=tostring(err)}) end;refresh()
         end) end
         if checked>0 then addMore(_("Clear results"),true,function()
-            for __,entry in ipairs(ordered) do
-                if entry.status~="state_error" then
-                    local work=entry.work
-                    for key in pairs(entry) do entry[key]=nil end
-                    entry.work,entry.status,entry.selected=work,"unchecked",false
+            local prompt=_("Delete the update results for this view? Downloaded works will be kept.")
+            require("ao3lib.ui.widgets").confirmDelete(prompt,function()
+                if screen_closed or session.busy then return end
+                for __,entry in ipairs(ordered) do
+                    if entry.status~="state_error" then
+                        local work=entry.work
+                        for key in pairs(entry) do entry[key]=nil end
+                        entry.work,entry.status,entry.selected=work,"unchecked",false
+                    end
                 end
-            end
-            session.done,session.total=0,0
-            if service then service.checkpoint() end
-            refresh()
+                session.done,session.total=0,0
+                if service then service.checkpoint() end
+                refresh()
+            end)
         end) end
         if #model.more==0 then table.remove(model.buttons[1],3) end
         for __,tab in ipairs({{"updates",_("Updates"),available},{"review",_("Needs review"),review_count},{"all",_("All"),total}}) do

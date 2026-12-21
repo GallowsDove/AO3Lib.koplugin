@@ -11,7 +11,7 @@ function M.bookmark(series)
     local result=Client:getUsersSeriesBookmark(series.id)
     if not result.success then message(result.error or _('Could not load bookmark.'));return end
     local data=result.bookmark_data or {}
-    local current={id=series.id,bookmarkID=result.bookmark_id}
+    local current={id=series.id,title=series.title,bookmarkID=result.bookmark_id}
     local dialog
     dialog=require('ao3lib.ui.bookmark_dialog'):new{
         title=_('Bookmark series'),current_fanfic=current,

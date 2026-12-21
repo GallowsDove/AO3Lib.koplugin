@@ -9,30 +9,21 @@ local M = {}
 
 function M.delete(work, options)
     options = options or {}
-    local dialog
-    dialog = ButtonDialog:new{
-        title=T(_("Are you sure you want to delete '%1'?"), work.title),
-        buttons={{
-            {text=_("Delete"), callback=function()
-                local ok, err = require("util").removeFile(work.path)
-                UI:close(dialog)
-                if not ok then
-                    UI:show(InfoMessage:new{
-                        text=T(_("Failed to delete file for '%1': %2"), work.title, err),
-                    })
-                    return
-                end
-                History.delete(work.id)
-                pcall(function() require('ao3lib.library.local_cache').removePath(work.path) end)
-                if options.deleted then options.deleted(work) end
-                if options.refresh then options.refresh() end
-                UI:show(InfoMessage:new{text=T(_("'%1' has been deleted."), work.title)})
-            end},
-            {text=_("Cancel"), callback=function() UI:close(dialog) end},
-        }},
-    }
-    UI:show(dialog)
-    return dialog
+    local title=T(_("Delete the local copy of '%1'?"), work.title or work.path)
+    return require("ao3lib.ui.widgets").confirmDelete(title, function()
+        local ok, err = require("util").removeFile(work.path)
+        if not ok then
+            UI:show(InfoMessage:new{
+                text=T(_("Failed to delete file for '%1': %2"), work.title, err),
+            })
+            return
+        end
+        History.delete(work.id)
+        pcall(function() require('ao3lib.library.local_cache').removePath(work.path) end)
+        if options.deleted then options.deleted(work) end
+        if options.refresh then options.refresh() end
+        UI:show(InfoMessage:new{text=T(_("'%1' has been deleted."), work.title)})
+    end)
 end
 
 function M.open(plugin, work, chapter)

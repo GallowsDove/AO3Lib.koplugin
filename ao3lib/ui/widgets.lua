@@ -1,6 +1,31 @@
--- Shared presentation for AO3's full-page lists. Keep dialogs independent:
--- confirmations and text entry should retain KOReader's normal popup style.
+-- Shared presentation for AO3 menus and dialogs.
 local M={}
+function M.confirmDelete(title,onDelete,wrap)
+    local UI=require('ui/uimanager')
+    local translate=require('gettext')
+    local dialog
+    local function dismiss() dialog=nil end
+    local function close()
+        if not dialog then return false end
+        local current=dialog
+        dismiss()
+        UI:close(current)
+        return true
+    end
+    local function confirm()
+        -- A deferred Wi-Fi continuation must not act on a dismissed prompt.
+        if close() then onDelete() end
+    end
+    dialog=require('ui/widget/buttondialog'):new{
+        title=title,tap_close_callback=dismiss,buttons={{
+            {text=translate('Cancel'),is_enter_default=true,callback=close},
+            {text=translate('Delete'),callback=wrap and wrap(confirm) or confirm},
+        }},
+    }
+    UI:show(dialog)
+    return dialog
+end
+
 -- KOReader needs every row height for variable-height pagination. Measure
 -- only new rows, then repaginate for the space left by the current header.
 function M.cachedHeights(padding)

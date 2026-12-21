@@ -11,6 +11,7 @@ local ButtonDialog = require("ui/widget/buttondialog")
 local Button = require("ui/widget/button")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local _ = require("gettext")
+local T = require("ffi/util").template
 
 local FanficBookmarkDialog = InputDialog:extend{
     title = "Bookmark work",
@@ -92,37 +93,15 @@ function FanficBookmarkDialog:init()
 
     if self.current_fanfic.bookmarkID then
         table.insert(buttons, {
-            text = "Delete",
+            text = _("Delete"),
             id = "delete",
             callback = function()
-                local confirmDialog
-                confirmDialog = ButtonDialog:new{
-                    title = "Are you sure you want to delete this bookmark?",
-                    buttons = { {
-                        {
-                            text = "Yes",
-                            is_enter_default = true,
-                            callback = Network.wrap(function()
-                                if self.delete_bookmark_callback then
-                                    local result = self.delete_bookmark_callback()
-                                    if result then
-                                        self.close_widget_callback()
-                                    end
-                                end
-                                UIManager:close(confirmDialog)
-                            end)
-                        },
-                        {
-                            text = "No",
-                            id = "close",
-                            callback = function()
-                                UIManager:close(confirmDialog)
-                            end
-                        },
-                    }
-                    }
-                }
-                UIManager:show(confirmDialog)
+                local title = self.current_fanfic.title
+                local prompt = title and T(_("Delete your AO3 bookmark for '%1'?"), title)
+                    or _("Delete this AO3 bookmark?")
+                require("ao3lib.ui.widgets").confirmDelete(prompt, function()
+                    if self.delete_bookmark_callback() then self.close_widget_callback() end
+                end, Network.wrap)
             end
         })
     end

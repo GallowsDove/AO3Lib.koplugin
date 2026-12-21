@@ -10,10 +10,16 @@ function M.bookmarkLabel(bookmarked)
 end
 function M.toggle(user,changed)
     local was=Bookmarks.contains(user.username)
-    Bookmarks.set(user.username,user.pseud,not was)
-    UI:show(Info:new{text=was and T(_("User: '%1' has been removed from your bookmarks."),user.username)
-        or T(_("User: '%1' has been added to your bookmarks."),user.username)})
-    if changed then changed() end
+    local function apply()
+        Bookmarks.set(user.username,user.pseud,not was)
+        UI:show(Info:new{text=was and T(_("User: '%1' has been removed from your bookmarks."),user.username)
+            or T(_("User: '%1' has been added to your bookmarks."),user.username)})
+        if changed then changed() end
+    end
+    if was then
+        return require('ao3lib.ui.widgets').confirmDelete(T(_("Delete the local bookmark for user '%1'?"),user.username),apply)
+    end
+    apply()
 end
 function M.show(user,owner,changed)
     local dialog

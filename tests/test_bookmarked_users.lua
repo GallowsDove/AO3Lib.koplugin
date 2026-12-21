@@ -23,6 +23,13 @@ assert(#profiles==2 and menu.buttons[1][1].text=='Remove user bookmark')
 assert(menu.buttons[2][1].text=='Manage subscription')
 owner.item_table[2].hold_callback()
 menu=dialogs[#dialogs];menu.buttons[1][1].callback()
+local prompt=dialogs[#dialogs]
+assert(prompt.buttons[1][1].text=='Cancel' and prompt.buttons[1][2].text=='Delete')
+prompt.buttons[1][1].callback()
+assert(not saved and #users==2 and #owner.item_table==3)
+owner.item_table[2].hold_callback()
+menu=dialogs[#dialogs];menu.buttons[1][1].callback()
+dialogs[#dialogs].buttons[1][2].callback()
 assert(closed[menu] and saved==users and #users==1 and users[1]=='Pen Name (Account)')
 assert(#owner.item_table==2 and owner.item_table[2].text=='★ Pen Name (Account)')
 print('PASS: bookmarked-user tap opens profile directly; hold preserves profile/unbookmark menu; pseud parsing and list refresh')
@@ -41,6 +48,8 @@ local session=setmetatable({userData={username='Account',pseud='Another Pen',fan
 local profile_rows=session:generateMenuTable()
 assert(profile_rows[1][1]=='★ Remove user bookmark','Profile must recognize an account bookmarked under a different pseud')
 profile_rows[1].callback()
+assert(Bookmarks.contains('Account'))
+dialogs[#dialogs].buttons[1][2].callback()
 assert(not Bookmarks.contains('Account'))
 -- Search-result taps open the pseud directly; hold opens the shared bookmark menu.
 package.loaded['ao3lib.ao3.network'].wrap=function(fn) return fn end
@@ -65,6 +74,7 @@ assert(Bookmarks.contains('ACCOUNT') and #owner.paths[#owner.paths].items==3)
 row.hold_callback();menu=dialogs[#dialogs]
 assert(menu.buttons[1][1].text=='Remove user bookmark')
 menu.buttons[1][1].callback()
+dialogs[#dialogs].buttons[1][2].callback()
 assert(not Bookmarks.contains('Account') and #owner.paths[#owner.paths].items==2)
 print('PASS: account-based deduplication and removal, profile pseud aliases, consistent search actions and parent refresh')
 -- Both user-list and work-author menus expose the same AO3 mute control.

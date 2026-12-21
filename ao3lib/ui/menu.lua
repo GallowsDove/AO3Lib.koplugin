@@ -253,18 +253,12 @@ function FanficMenu:searchWorksRows()
             CustomFilterMenu:UpdateFilterCrafter(saved_filter,key)
         end
         local function confirmDelete()
-            local dialog
-            dialog=ButtonDialog:new{title=T(_("Delete saved filter '%1'?"),title),buttons={{
-                {text=_("Cancel"),callback=function() UIManager:close(dialog) end},
-                {text=_("Delete"),callback=function()
-                    UIManager:close(dialog)
-                    local filters=Saved.saved(Config)
-                    filters[key]=nil
-                    Config:saveSetting("saved_filters",filters)
-                    refresh()
-                end},
-            }}}
-            UIManager:show(dialog)
+            require("ao3lib.ui.widgets").confirmDelete(T(_("Delete saved filter '%1'?"),title),function()
+                local filters=Saved.saved(Config)
+                filters[key]=nil
+                Config:saveSetting("saved_filters",filters)
+                refresh()
+            end)
         end
         local function manage()
             local options
