@@ -338,9 +338,11 @@ remote.ui2=copy(remote.ui1)
 local paused_session,paused_menu=Review.show({ui={}})
 paused_menu.review_model.buttons[1][1].callback()
 nextJob()
-assert(not paused_session.busy and paused_menu.review_model.buttons[1][1].text=='Continue checking',
-    'A rate-limited review must immediately offer Continue checking')
+assert(not paused_session.busy and paused_menu.review_model.buttons[1][1].text=='Cancel auto-resume',
+    'A rate-limited review must offer cancellation')
 assert(paused_menu.review_model.notice:find('Paused:',1,true))
+paused_menu.review_model.buttons[1][1].callback()
+assert(not paused_session.auto_resume and paused_menu.review_model.buttons[1][1].text=='Continue checking')
 paused_menu:onCloseWidget()
 remote.ui1=original_remote
 remote.ui2=original_remote2

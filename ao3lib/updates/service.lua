@@ -110,6 +110,11 @@ local function persistResumeState()
     notification_sent=#queue==0
 end
 persistResumeState()
+local retry_timer
+local function cancelTimer()
+    if retry_timer and UI.unschedule then UI:unschedule(retry_timer) end
+    retry_timer=nil
+end
 local function startNext()
     if running or suspended or explicit_stop or session.closed then return end
     if #queue==0 then
@@ -125,6 +130,29 @@ local function startNext()
             explicit_stop=true;parked=nil
         end
         checkpoint();notify();return
+    end
+    if session.auto_resume then
+        local remaining=session.retry_at-os.time()
+        if remaining>0 then
+            if not retry_timer then
+                local function wake()
+                    if retry_timer~=wake then return end
+                    retry_timer=nil
+                    startNext()
+                end
+                retry_timer=wake
+                schedule(remaining,wake)
+            end
+            return
+        end
+        cancelTimer()
+        session.auto_resume=nil
+        session.retry_at=nil
+        -- A background retry must never open the Wi-Fi prompt.
+        if not connected() then
+            session.pause_reason="AO3 update checks paused because Wi-Fi is disconnected."
+            checkpoint();notify();return
+        end
     end
     if session.retry_at and os.time()<session.retry_at then return end
     if not connected() then
@@ -170,6 +198,19 @@ local function startNext()
                 session.pause_reason="AO3 update checks paused because Wi-Fi is disconnected."
                 checkpoint();notify();return
             end
+            -- A throttled check has no result yet, even on the last work.
+            local failure=ok and operation=="check" and result and result.failure
+            if failure and failure.status==429 then
+                local headers=failure.response_headers or {}
+                local delay=tonumber(headers["retry-after"] or headers["Retry-After"])
+                if not delay or delay<=0 then delay=60 end
+                requeueActive()
+                running=false;session.busy=false
+                session.pause_reason=result.error or "AO3 rate limit reached."
+                session.retry_at=os.time()+math.max(math.ceil(delay),require("ao3lib.updates.pacing").delay(operation))
+                session.auto_resume=true
+                checkpoint();startNext();notify();return
+            end
             active_entry=nil;session.active_entry=nil
             local previous_status=entry.status
             session.done=(session.done or 0)+1
@@ -190,7 +231,7 @@ local function startNext()
             if entry.failure and entry.failure.retry_later then
                 session.pause_reason=entry.error or "AO3 asked us to retry later."
                 local headers=entry.failure.response_headers or {}
-                session.retry_at=os.time()+tonumber(headers["retry-after"] or headers["Retry-After"] or 60)
+                session.retry_at=os.time()+(tonumber(headers["retry-after"] or headers["Retry-After"]) or 60)
             end
             if #queue==0 then
                 running=false;session.busy=false;startNext()
@@ -240,6 +281,7 @@ function M.check(targets)
         local _=require('gettext')
         return nil,string.format(_('AO3 requested a pause. Try again in %d seconds.'),math.ceil(session.retry_at-os.time()))
     end
+    cancelTimer();session.auto_resume=nil
     if not running and #queue==0 and not active_entry then batch={} end
     if not running then session.pause_reason=nil;session.retry_at=nil;session.operation="check" end
     explicit_stop=false;notification_sent=false
@@ -290,10 +332,12 @@ function M.overlayState()
 end
 function M.subscribe(callback) subscribers[callback]=true;return function() subscribers[callback]=nil end end
 function M.stop()
+    cancelTimer();session.auto_resume=nil
     generation=generation+1;requeueActive();running=false;session.busy=false;explicit_stop=true
     session.pause_reason="Stopped by user.";checkpoint();notify()
 end
 function M.suspend()
+    cancelTimer()
     suspended=true;generation=generation+1;requeueActive();running=false;session.busy=false
     M.flush();notify()
 end

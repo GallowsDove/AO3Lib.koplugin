@@ -54,10 +54,31 @@ local unsubscribe=S.subscribe(function(current) if current.pause_reason then obs
 assert(S.check(session.entries));tick();rate_limited=true
 assert(coroutine.resume(workers[5]))
 local done,total,limited=S.overlayState()
-assert(limited and done==1 and total==2 and not S.busy(),'A 429 must visibly pause the indicator')
+assert(limited and done==0 and total==2 and not S.busy(),'A 429 must visibly pause the indicator')
 assert(observed_busy==false,'Subscribers must receive the final paused state')
 unsubscribe()
-S.stop();done,total,limited=S.overlayState()
+local now=os.time()
+os.time=function() return now end
+assert(session.auto_resume and #S.pending()==2 and #saved.pending==2)
+now=session.retry_at
+tick();tick()
+assert(session.active_entry.work.id=='a')
+rate_limited=false
+assert(coroutine.resume(workers[#workers]))
+tick();tick()
+rate_limited=true
+assert(coroutine.resume(workers[#workers]))
+assert(session.done==1 and #S.pending()==1 and session.auto_resume)
+S.suspend();tick();S.resume()
+now=session.retry_at
+tick();tick()
+assert(session.active_entry.work.id=='b')
+rate_limited=false
+assert(coroutine.resume(workers[#workers]))
+assert(session.done==2 and #notifications==3)
+assert(S.check(session.entries));tick();rate_limited=true
+assert(coroutine.resume(workers[#workers]))
+S.stop();tick();assert(#jobs==0);done,total,limited=S.overlayState()
 assert(done==nil,'An explicitly stopped queue must hide its indicator')
 -- A restored interrupted batch may retain an old pause message even after
 -- Wi-Fi is enabled. Starting its next request must clear that message.

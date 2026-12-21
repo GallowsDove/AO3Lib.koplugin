@@ -245,18 +245,20 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
         if session.busy then
             model.notice=progressNotice()
         elseif loading then model.notice=_("Loading downloaded works…")
+        elseif session.auto_resume then
+            model.notice=string.format(_("Paused: AO3 rate limit. Checking will resume automatically at %s."),os.date("%X",session.retry_at))
         elseif session.pause_reason then model.notice=_("Paused: ")..session.pause_reason end
-        local primary={text=session.busy and (session.operation=="check" and _("Stop checking") or _("Stop downloads"))
+        local primary={text=session.auto_resume and _("Cancel auto-resume") or session.busy and (session.operation=="check" and _("Stop checking") or _("Stop downloads"))
                 or ((continuing or #pending>0 and checked>0) and _("Continue checking") or (native_only and _("Check native availability") or _("Check for updates"))),
-            enabled=session.busy or #check_targets>0,
+            enabled=session.auto_resume or session.busy or #check_targets>0,
             callback=function()
-                if session.busy then
+                if session.busy or session.auto_resume then
                     if service and session.operation=='check' then service.stop() else session:stop();refresh() end
                 else run("check",check_targets) end
             end}
         local apply={text=string.format(native_only and _("Replace selected (%d)") or _("Update selected (%d)"),selected),
-            enabled=selected>0 and not session.busy,callback=function() run("update",selections) end}
-        model.buttons={{primary,apply,{text=_("More…"),enabled=not session.busy,callback=function() moreActions(model) end}}}
+            enabled=selected>0 and not session.busy and not session.auto_resume,callback=function() run("update",selections) end}
+        model.buttons={{primary,apply,{text=_("More…"),enabled=not session.busy and not session.auto_resume,callback=function() moreActions(model) end}}}
         local function addMore(text,enabled,callback) model.more[#model.more+1]={text=text,enabled=enabled,callback=callback} end
         if #all_checks>0 then addMore(_("Recheck all"),true,function() run("check",all_checks) end) end
         if #retries>0 then addMore(string.format(_("Retry failed checks (%d)"),#retries),true,function() run("check",retries,true) end) end
