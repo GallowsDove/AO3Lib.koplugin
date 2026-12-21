@@ -29,6 +29,13 @@ local function dayNumber(value)
         +math.floor((153*(m-3)+2)/5)+d
 end
 local function count(work) return tonumber((work.chapters or ""):match("^(%d+)%s*/")) end
+-- Use the same parsers for saved review entries and fresh comparisons.
+function M.changeCounts(entry)
+    local before,after=entry.local_work or {},entry.remote or {}
+    local old,new=count(before),count(after)
+    local old_words,new_words=number(before.wordcount),number(after.wordcount)
+    return old,new,old_words and new_words and new_words-old_words
+end
 local function fingerprint(path)
     local stat = (lfs.symlinkattributes or lfs.attributes)(path)
     if not stat or stat.mode ~= "file" then return nil end
@@ -72,15 +79,14 @@ function M.check(work, native_only)
         entry.error=_("AO3 returned incomplete work metadata."); return entry
     end
     entry.remote, entry.changes = remote, {}
-    local old, new = count(local_work), count(remote)
+    local old, new, words = M.changeCounts(entry)
     if old and new and new > old then
         entry.changes[#entry.changes+1] = Format.newChapters(new-old)..string.format(" · %d → %d",old,new)
     elseif old and new and new < old then
         entry.status="review"
         entry.changes[#entry.changes+1] = _("AO3 reports fewer chapters than the local EPUB. Review before replacing it.")
     end
-    local old_words, new_words = number(local_work.wordcount), number(remote.wordcount)
-    if old_words and new_words and old_words ~= new_words then
+    if words and words~=0 then
         entry.changes[#entry.changes+1] = string.format(_("Words: %s → %s"), Format.integer(local_work.wordcount), Format.integer(remote.wordcount))
     end
     local old_date = date(local_work.updated) or date(local_work.published)

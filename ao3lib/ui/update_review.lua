@@ -22,13 +22,26 @@ local function statusLabel(entry,details)
         unavailable=_("Unavailable or restricted"), state_error=_("EPUB updated; reading-state save failed")}
     if entry.status=="update" and not details then
         if entry.native_only then return _("Native EPUB available") end
-        local old=tonumber(((entry.local_work or {}).chapters or ""):match("^(%d+)/"))
-        local new=tonumber(((entry.remote or {}).chapters or ""):match("^(%d+)/"))
-        if old and new and new>old then return Format.newChapters(new-old)..string.format(" · %d → %d",old,new) end
-        if entry.remote and entry.local_work and entry.remote.chapters~=entry.local_work.chapters then
-            local current,total=(entry.remote.chapters or ""):match("^(%d+)/(%d+)$")
-            if current and current==total then return _("Completed") end
+        local old,new,words=Updates.changeCounts(entry)
+        local parts={}
+        if old and new and entry.local_work.chapters~=entry.remote.chapters then
+            local chapters=entry.remote.chapters
+            local total=tonumber(chapters:match("/%s*(%d+)$"))
+            if total==new then
+                parts[#parts+1]=_("Completed").." · "..chapters
+            end
+            if new>old then
+                parts[#parts+1]=string.format(new-old==1 and _("+%d chapter") or _("+%d chapters"),new-old)
+            elseif total~=new then
+                parts[#parts+1]=string.format(_("Chapters: %s → %s"),entry.local_work.chapters,chapters)
+            end
         end
+        if words and words~=0 then
+            if #parts==0 then parts[1]=_("Text revised") end
+            local delta=(words>0 and "+" or "−")..Format.integer(math.abs(words))
+            parts[#parts+1]=string.format(math.abs(words)==1 and _("%s word") or _("%s words"),delta)
+        end
+        if #parts>0 then return table.concat(parts," · ") end
         for __,change in ipairs(entry.changes or {}) do
             if change:find(_("Words:"),1,true) then return _("Text changed") end
             local date=change:match("→%s*(%d%d%d%d%-%d%d%-%d%d)$")

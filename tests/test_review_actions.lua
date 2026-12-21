@@ -12,14 +12,13 @@ local changed,failed,current
 for _,e in ipairs(session.entries) do
     if e.work.id=='changes' then changed=e elseif e.work.id=='failure' then failed=e elseif e.work.id=='same' then current=e end
 end
-changed.status='update';changed.remote={chapters='1/1'};changed.local_work={chapters='1/1'};changed.changes={'Words: 100 → 200'}
+changed.status='update';changed.remote={chapters='1/1',wordcount='200'};changed.local_work={chapters='1/1',wordcount=100};changed.changes={'Words: 100 → 200'}
 failed.status='error';failed.error='Connection failed'
 current.status='current'
 local function filter(index) menu.review_model.filters[index].callback() end
 filter(1)
 assert(#menu.item_table==1 and menu.item_table[1].entry==changed)
-assert(menu.item_table[1].text:find('Text changed',1,true))
-assert(menu.item_table[1].text:find('Changed work  —  by First author · Text changed',1,true),
+assert(menu.item_table[1].text:find('Changed work  —  by First author · Text revised · +100 words',1,true),
     'Review entries should use the downloaded-works separators')
 assert(not menu.item_table[1].text:find('1/1 → 1/1',1,true))
 for _,row in ipairs(menu.item_table) do assert(row.entry,'Book list must not contain commands or status rows') end
@@ -50,7 +49,18 @@ end
 assert(retried==2,'Retry failed must use the isolated retry operation')
 filter(3)
 assert(#menu.item_table==3)
-changed.local_work.chapters='7/10';changed.remote.chapters='8/10'
+local function summary(before,after,old_words,new_words,expected)
+    changed.local_work={chapters=before,wordcount=old_words}
+    changed.remote={chapters=after,wordcount=new_words}
+    filter(1)
+    assert(menu.item_table[1].text:find(expected,1,true),menu.item_table[1].text)
+end
+summary('5/?','7/?','1,000','9,432','+2 chapters · +8,432 words')
+summary('24/?','24/24',nil,nil,'Completed · 24/24')
+summary('23/?','24/24',100,101,'Completed · 24/24 · +1 chapter · +1 word')
+summary('5/?','5/?',1000,688,'Text revised · −312 words')
+summary('5/?','5/10',nil,100,'Chapters: 5/? → 5/10')
+summary('7/10','8/10','43,199','46,494','+1 chapter · +3,295 words')
 changed.changes={'1 new chapter · 7 → 8','Words: 43,199 → 46,494'}
 menu.review_model.filters[1].callback()
 menu:onMenuSelect(menu.item_table[1],{x=0.5})
