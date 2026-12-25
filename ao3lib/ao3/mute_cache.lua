@@ -12,7 +12,7 @@ end
 local function notify()
     for owner,callback in pairs(listeners) do
         local ok,err=pcall(callback,owner)
-        if not ok then require('logger').warn('AO3 mute refresh failed:',err) end
+        if not ok then require('ao3lib.core.logger').warn('AO3 mute refresh failed:',err) end
     end
 end
 function M.watch(owner,callback) listeners[owner]=callback end

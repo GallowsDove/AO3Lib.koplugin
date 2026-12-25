@@ -357,5 +357,5 @@ function M.flush()
     return ok,err
 end
 local overlay_ok,overlay_err=pcall(function() require('ao3lib.ui.update_overlay').attach(M) end)
-if not overlay_ok then pcall(function() require('logger').warn('AO3 update overlay unavailable:',overlay_err) end) end
+if not overlay_ok then pcall(function() require('ao3lib.core.logger').warn('AO3 update overlay unavailable:',overlay_err) end) end
 return M

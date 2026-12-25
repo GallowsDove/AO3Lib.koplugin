@@ -154,3 +154,19 @@ values.bindings={work_tap='menu',author_tap='none',author_hold='open',series_tap
 for i=1,4 do taps[i]();holds[i]() end
 assert(table.concat(events,',')=='tag menu,work menu,work menu,author open,browse,series menu,series open')
 print('PASS: existing rendered links honor independent and disabled bindings, including tag browsing')
+
+Menu:onOpenSettings();find('Advanced').callback()
+assert(find('Log level').mandatory=='Info')
+find('Log level').callback()
+assert(shown.buttons[2][1].checked_func())
+shown.buttons[3][1].callback()
+assert(values.log_level=='warn' and find('Log level').mandatory=='Warning')
+package.loaded['dbg']={is_on=false}
+find('Log level').callback()
+shown.buttons[1][1].callback()
+assert(values.log_level=='debug' and shown.text:find('KOReader debug logging is off',1,true))
+package.loaded['dbg'].is_on=true
+find('Log level').callback()
+local count=show_count
+shown.buttons[1][1].callback()
+assert(show_count==count)

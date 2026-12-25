@@ -6,7 +6,7 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local Event = require("ui/event")
 local DownloadedFanfics = require("ao3lib.library.history")
 local InfoMessage = require("ui/widget/infomessage")
-local logger = require("logger")
+local logger = require("ao3lib.core.logger")
 
 local FFIUtil = require("ffi/util")
 local T = FFIUtil.template

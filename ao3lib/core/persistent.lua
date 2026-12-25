@@ -1,7 +1,7 @@
 -- Keep durable plugin data in KOReader's backed-up settings directory.
 local DataStorage = require('datastorage')
 local util = require('util')
-local logger = require('logger')
+local logger = require('ao3lib.core.logger')
 local M = {}
 
 function M.directory()

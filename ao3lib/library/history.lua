@@ -1,6 +1,6 @@
 local json = require("dkjson")
 local Persistent = require("ao3lib.core.persistent")
-local logger = require("logger")
+local logger = require("ao3lib.core.logger")
 local lfs = require("libs/libkoreader-lfs")
 
 local DownloadedFanfics = {}

@@ -73,7 +73,7 @@ function M.index(path,done)
     return Background.run(function() return require('ao3lib.library.epub').inspect(path) end,
         function(entry,err)
             if not entry then
-                local ok,logger=pcall(require,'logger')
+                local ok,logger=pcall(require,'ao3lib.core.logger')
                 if ok and logger.warn then logger.warn('AO3 index could not read downloaded EPUB:',tostring(err or path)) end
                 return
             end

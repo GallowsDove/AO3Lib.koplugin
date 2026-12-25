@@ -1,5 +1,5 @@
 
-local logger = require("logger")
+local logger = require("ao3lib.core.logger")
 local FFIUtil = require("ffi/util")
 local T = FFIUtil.template
 local Config = require("ao3lib.core.config")
@@ -1846,7 +1846,6 @@ function AO3LibClient:getUsersWorkBookmark(work_id)
     end
 
     local html_body = table.concat(response_body)
-    logger.dbg("AO3Lib.koplugin: Bookmark form response body: " .. tostring(html_body))
     -- look foor bookmark_div.html("...") and parse html
 
     local root = htmlparser.parse(html_body)

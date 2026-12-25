@@ -1,6 +1,6 @@
 
 local DataStorage = require("datastorage")
-local logger = require("logger")
+local logger = require("ao3lib.core.logger")
 local DownloadedFanfics = require("ao3lib.library.history")
 local util = require("frontend/util")
 local Paths = require("ao3lib.core.paths")
@@ -70,6 +70,7 @@ local function createConfig()
             if store:readSetting(key)~=nil then store:saveSetting(key,nil);removed=true end
         end
         if removed then persist(store) end
+        logger.setLevel(store:readSetting("log_level"))
     end
 
     function config:setup()
@@ -119,6 +120,7 @@ local function createConfig()
         local store = settings()
         store:saveSetting(key, copy(value))
         persist(store)
+        if key == "log_level" then logger.setLevel(value) end
     end
 
 

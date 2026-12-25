@@ -12,7 +12,7 @@ end
 local function safely(fn,...)
     local ok,err=pcall(fn,...)
     if not ok then
-        local loaded,logger=pcall(require,'logger')
+        local loaded,logger=pcall(require,'ao3lib.core.logger')
         if loaded and logger.warn then logger.warn('AO3 delete notification:',err) end
     end
 end

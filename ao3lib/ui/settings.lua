@@ -68,6 +68,14 @@ function M.show(owner,checkFilenameTemplate)
                 changed=function() local overlay=package.loaded['ao3lib.ui.update_overlay'];if overlay then overlay.refresh() end end},
         }},
         {title=_('Advanced'),options={
+            {text=_('Log level'),key='log_level',type='Choice',default='info',
+                choices={{'debug',_('Debug')},{'info',_('Info')},{'warn',_('Warning')},
+                    {'error',_('Error')},{'off',_('Off')}},
+                changed=function()
+                    if Config:readSetting('log_level')=='debug' and not require('dbg').is_on then
+                        UI:show(InfoMessage:new{text=_('KOReader debug logging is off. Enable it to see AO3Lib debug messages.')})
+                    end
+                end},
             {text=_('AO3 URL'),key='AO3_domain',type='String',default='https://archiveofourown.org'},
         }},
     }

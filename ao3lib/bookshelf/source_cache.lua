@@ -40,7 +40,7 @@ local function key(value)
     return '{'..table.concat(parts,';')..'}'
 end
 local function trace(...)
-    local logger=require('logger')
+    local logger=require('ao3lib.core.logger')
     if logger.info then logger.info('AO3 shelf cache:',...) end
 end
 local function queryId(id)
@@ -175,7 +175,7 @@ function M.new(options)
             else
                 entry.pending=nil;entry.failed=true
                 if not Background.isCancelled(err) then
-                    require('logger').warn('AO3 shelf calculation failed:',err)
+                    require('ao3lib.core.logger').warn('AO3 shelf calculation failed:',err)
                     require('ui/uimanager'):show(require('ui/widget/infomessage'):new{
                         text=_('Could not prepare the AO3 shelf. Refresh the shelf to try again.')})
                 end

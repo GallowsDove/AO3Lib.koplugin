@@ -21,7 +21,7 @@ function M.recover(client)
         UI:close(dialog)
         UI:nextTick(function()
             local resumed,err=coroutine.resume(co,ok)
-            if not resumed then require('logger').warn('AO3 login continuation failed:',err) end
+            if not resumed then require('ao3lib.core.logger').warn('AO3 login continuation failed:',err) end
         end)
     end
     dialog=require('ui/widget/multiinputdialog'):new{

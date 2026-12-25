@@ -71,3 +71,28 @@ package.loaded['ao3lib.core.config']=nil;disk={version=1,author_folders=true,fil
 Config=require('ao3lib.core.config')
 assert(disk.download_layout_template=='%A/%T' and disk.author_folders==nil)
 print('PASS: flat and author-folder layout migration')
+
+local logger=require('ao3lib.core.logger')
+local messages={}
+for _,method in ipairs({'dbg','info','warn','err'}) do
+    require('logger')[method]=function() messages[#messages+1]=method end
+end
+local function checkLogs(expected)
+    messages={}
+    logger.dbg();logger.info();logger.warn();logger.err()
+    assert(table.concat(messages,',')==expected)
+end
+checkLogs('info,warn,err')
+Config:saveSetting('log_level','debug')
+checkLogs('dbg,info,warn,err')
+Config:saveSetting('log_level','warn')
+checkLogs('warn,err')
+logger.setLevel(nil)
+package.loaded['ao3lib.core.config']=nil
+Config=require('ao3lib.core.config')
+checkLogs('warn,err')
+Config:saveSetting('log_level','off')
+checkLogs('')
+require('logger').info()
+assert(messages[1]=='info')
+print('PASS: AO3Lib log level applies immediately, survives reload and leaves KOReader logging unchanged')

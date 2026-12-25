@@ -1,6 +1,7 @@
 local https = require("ssl.https")
 local socketutil = require("socketutil")
 local url = require("socket.url")
+local logger = require("ao3lib.core.logger")
 local M = {}
 
 local function failure(status, headers, message)
@@ -57,6 +58,7 @@ function M.request(request, handler, retries)
                 chunks[#chunks + 1] = chunk
                 return 1
             end
+            local started = logger.isDebug() and require("socket").gettime()
             local ok, response, status, headers = pcall(function()
                 socketutil:set_timeout(request.download_timeout and 120 or socketutil.FILE_BLOCK_TIMEOUT,
                     request.download_timeout and 300 or socketutil.FILE_TOTAL_TIMEOUT)
@@ -71,6 +73,13 @@ function M.request(request, handler, retries)
             headers = type(headers) == "table" and headers or {}
             local network_error=ok and status or response
             status = tonumber(status)
+            if started then
+                local elapsed = require("socket").gettime() - started
+                local endpoint = target:gsub("[?#].*", ""):gsub("^(https?://)[^/]*@", "%1"):gsub("%c", "")
+                local outcome = ok and response == 1 and status or "failed"
+                logger.dbg(string.format("%s %s -> %s (attempt %d, redirects %d, %.0f ms)",
+                    method, endpoint, tostring(outcome), attempt, redirect, elapsed * 1000))
+            end
             if not ok or response ~= 1 or not status then
                 local reason=type(network_error)=='string' and network_error:lower() or ''
                 local timed_out=reason:find('timeout',1,true) or reason=='wantread' or reason=='wantwrite'

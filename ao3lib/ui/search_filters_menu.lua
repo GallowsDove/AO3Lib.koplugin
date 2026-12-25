@@ -6,7 +6,7 @@ local InfoMessage = require("ui/widget/infomessage")
 local Config = require("ao3lib.core.config")
 local UIManager = require("ui/uimanager")
 local util = require("util")
-local logger = require("logger")
+local logger = require("ao3lib.core.logger")
 local _ = require("gettext")
 
 local function contains(tableValue, value, comparisonFunction)

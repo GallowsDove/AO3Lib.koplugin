@@ -274,7 +274,7 @@ function M.flushAsync()
     end
     local staging,err=require('ao3lib.core.tempfile').reserve(settings.file..'.ao3-')
     if not staging then
-        require('logger').warn('AO3 EPUB cache staging failed:',err)
+        require('ao3lib.core.logger').warn('AO3 EPUB cache staging failed:',err)
         return
     end
     local revision=cache_revision
@@ -298,9 +298,9 @@ function M.flushAsync()
         if value and revision==cache_revision then
             local moved,move_err=os.rename(staging,settings.file)
             if moved then cache_dirty=false
-            else require('logger').warn('AO3 EPUB cache publish failed:',move_err) end
+            else require('ao3lib.core.logger').warn('AO3 EPUB cache publish failed:',move_err) end
         elseif not value then
-            require('logger').warn('AO3 EPUB cache worker failed:',why)
+            require('ao3lib.core.logger').warn('AO3 EPUB cache worker failed:',why)
         end
         os.remove(staging);os.remove(staging..'.old')
         if cache_dirty and revision~=cache_revision then scheduleFlush() end

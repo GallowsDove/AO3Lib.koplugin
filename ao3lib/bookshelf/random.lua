@@ -51,7 +51,7 @@ local function current(ctx)
             if pending ~= job then return end
             local selected = scope()
             local ok, book = pcall(pick, selected)
-            if not ok then require("logger").warn("AO3 random book:", book); book = nil end
+            if not ok then require("ao3lib.core.logger").warn("AO3 random book:", book); book = nil end
             cached = {chip=selected, epoch=epoch,
                 at=os.time(), book=book}
             pending, exclude = nil, nil

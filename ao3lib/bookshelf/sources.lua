@@ -25,7 +25,7 @@ function M.metrics()
 end
 
 local function trace(...)
-    local ok,logger=pcall(require,"logger")
+    local ok,logger=pcall(require,"ao3lib.core.logger")
     if ok and logger.info then logger.info("AO3 shelf:",...) end
 end
 local function same(a,b)
@@ -101,7 +101,7 @@ local function ensureScan(force, done)
             "error", tostring(err or "none"))
         state.works=works
         if changed then revision=revision+1 end
-        if err then state.dirty=true;require("logger").warn("AO3 shelf discovery:",err) end
+        if err then state.dirty=true;require("ao3lib.core.logger").warn("AO3 shelf discovery:",err) end
         state.busy, state.completed=false, os.time()
         local waiters=state.waiters or {}; state.waiters=nil
         for __,fn in ipairs(waiters) do pcall(fn) end
@@ -121,7 +121,7 @@ local function ensureScan(force, done)
         state.busy, state.dirty=false, true
         local waiters=state.waiters or {}; state.waiters=nil
         for __,fn in ipairs(waiters) do pcall(fn) end
-        require("logger").warn("AO3 shelf discovery:",err)
+        require("ao3lib.core.logger").warn("AO3 shelf discovery:",err)
     end
 end
 

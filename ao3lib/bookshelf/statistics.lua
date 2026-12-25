@@ -37,7 +37,7 @@ function M.tally(ctx, metric, aggregate)
         cache[key] = entry
         require("ui/uimanager"):scheduleIn(0.05, function()
             local ok, result = pcall(function() return aggregate(Pool.books(chip, filter)) end)
-            if not ok then require("logger").warn("AO3 statistics:", result) end
+            if not ok then require("ao3lib.core.logger").warn("AO3 statistics:", result) end
             entry.data = ok and result or {error=true}
             for refresh in pairs(entry.listeners) do refresh() end
             entry.listeners = nil

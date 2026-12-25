@@ -48,7 +48,7 @@ function M.run(task,done,options)
         if job.delivered then return end
         job.delivered=true
         local ok,why=pcall(done,value,err)
-        if not ok then require('logger').warn('AO3 background completion failed:',why) end
+        if not ok then require('ao3lib.core.logger').warn('AO3 background completion failed:',why) end
     end
     local poll
     function job:cancel()
@@ -113,7 +113,7 @@ function M.wrap(callback,options)
         scopes[co]=nil
         if not ok then
             if M.isCancelled(err) then if options.on_cancel then options.on_cancel() end
-            else require('logger').warn('AO3 background operation failed:',err)
+            else require('ao3lib.core.logger').warn('AO3 background operation failed:',err)
                 UI:show(require('ui/widget/infomessage'):new{text='AO3 operation failed. Please try again.'}) end
         end
     end)
@@ -163,7 +163,7 @@ function M.await(task,options)
         if info then info.dismiss_callback=nil;UI:close(info) end
         if waiting then
             local ok,why=coroutine.resume(co,value,err)
-            if not ok then require('logger').warn('AO3 continuation failed:',why) end
+            if not ok then require('ao3lib.core.logger').warn('AO3 continuation failed:',why) end
         end
     end,{valid=valid,cleanup=options.cleanup,on_progress=options.progress and function(message)
         if info and valid() then showInfo(message) end

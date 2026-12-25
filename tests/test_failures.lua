@@ -289,3 +289,21 @@ enqueue(response(200,'SESSION'))
 local malformed=Client:kudosWork('123')
 assert(not malformed.success and not malformed.auth_required)
 print('PASS: unavailable and unrecognized pages never establish expiry; explicit logout blocks submissions')
+
+local log=require('ao3lib.core.logger')
+local lines={}
+stub('socket',{gettime=function() return 1 end})
+require('logger').dbg=function(line)
+    lines[#lines+1]=line
+end
+log.setLevel('debug')
+enqueue({timeout=true},response(302,'',{location='https://example.org/next?secret'}),response(200,'secret'))
+Http.request({url='https://user:secret@example.org/start?secret#secret',sink=function() return 1 end},handler,2)
+assert(#lines==3 and not table.concat(lines):find('secret'))
+assert(lines[1]:find('GET https://example.org/start -> failed',1,true))
+assert(lines[2]:find('302 (attempt 2, redirects 0',1,true))
+assert(lines[3]:find('/next -> 200 (attempt 1, redirects 1',1,true))
+log.setLevel('info')
+enqueue(response(200))
+Http.request({url='https://example.org/',sink=function() return 1 end},handler)
+assert(#lines==3)

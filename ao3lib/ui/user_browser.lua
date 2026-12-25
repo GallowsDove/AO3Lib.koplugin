@@ -4,7 +4,7 @@ local KeyValuePage = require("ui/widget/keyvaluepage")
 local UIManager = require("ui/uimanager")
 local FFIUtil = require("ffi/util")
 local T = FFIUtil.template
-local logger = require("logger")
+local logger = require("ao3lib.core.logger")
 local InfoMessage = require("ui/widget/infomessage")
 local _ = require("gettext")
 

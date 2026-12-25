@@ -52,7 +52,7 @@ local function dispatchZone(zone,gesture)
     local ok,result=pcall(zone.handler,gesture)
     active=active-1
     if original then UI.broadcastEvent=original end
-    if not ok then require('logger').warn('AO3Lib gesture handler failed:',result) end
+    if not ok then require('ao3lib.core.logger').warn('AO3Lib gesture handler failed:',result) end
     return ok and result and true or false
 end
 local function tryZones(host,gesture,user_first)
@@ -84,7 +84,7 @@ local function forward(host,event,window)
     if event.handler~='onExit' and event.handler~='onRestart' then host.onClose=function() return true end end
     local ok,result=pcall(host.handleEvent,host,event)
     host.onClose=saved
-    if not ok then require('logger').warn('AO3Lib gesture action failed:',result) end
+    if not ok then require('ao3lib.core.logger').warn('AO3Lib gesture action failed:',result) end
     return ok and result and true or false
 end
 function M.attach(owner,window)
