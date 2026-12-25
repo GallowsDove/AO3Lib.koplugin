@@ -25,7 +25,7 @@ Menu.fanfic = {
     end,
 }
 local owner = {
-    GoDownInMenu = function(self, title, items)
+    goDownInMenu = function(self, title, items)
         self.item_table = items
     end,
     updateItems = function() end,
@@ -93,7 +93,7 @@ Menu.fanfic.searchForUsers = function()
     return true, results
 end
 owner.paths = {}
-function owner:GoDownInMenu(title, items)
+function owner:goDownInMenu(title, items)
     self.paths[#self.paths + 1] = { title = self.title, items = self.item_table }
     self.title, self.item_table = title, items
 end

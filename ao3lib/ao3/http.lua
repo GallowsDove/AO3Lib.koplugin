@@ -57,7 +57,7 @@ function M.request(request, handler, retries)
         for attempt = 1, attempts do
             chunks, prefix = {}, ""
             local received, sink_error = 0, nil
-            request.headers = request.headers or handler.get_default_headers()
+            request.headers = request.headers or handler.getDefaultHeaders()
             request.headers.Cookie = handler:getCookies(request.cookies, target)
             local function sink(chunk)
                 if not chunk then return 1 end
@@ -210,7 +210,7 @@ end
 function M.postForm(handler, url, parameters, options)
     options = options or {}
     local form = encodeForm(parameters)
-    local headers = options.headers or handler.get_default_headers()
+    local headers = options.headers or handler.getDefaultHeaders()
     headers["Content-Type"] = headers["Content-Type"] or "application/x-www-form-urlencoded"
     headers["Content-Length"] = tostring(#form)
     return M.request({

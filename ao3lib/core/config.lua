@@ -47,7 +47,7 @@ local function createConfig()
     function config:init()
         if not util.fileExists(DataStorage:getSettingsDir() .. "/fanfic.lua") then self:setup() end
 
-        if self:readSetting("version") == nil then self:updateSettingsFile_1() end
+        if self:readSetting("version") == nil then self:migrateSettingsToV1() end
         local store = settings()
         local removed = false
         if store:readSetting("download_layout_template") == nil then
@@ -92,7 +92,7 @@ local function createConfig()
         persist(store)
     end
 
-    function config:updateSettingsFile_1()
+    function config:migrateSettingsToV1()
         -- update filter menu
         local filter_set = config:readSetting("saved_filters", {})
         local new_filter_set = {}
@@ -105,7 +105,7 @@ local function createConfig()
         config:saveSetting("saved_filters", new_filter_set)
 
         -- update chapter menu
-        DownloadedFanfics.updateDownloadFile_1()
+        DownloadedFanfics.migrateDownloadsToV1()
         config:saveSetting("version", 1)
     end
 

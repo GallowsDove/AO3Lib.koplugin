@@ -7,7 +7,7 @@ local filename = Persistent.path("ao3_update_checks.bin")
 local function path()
     return filename
 end
-local function decode_file(filename)
+local function decodeFile(filename)
     local file, err = io.open(filename, "rb")
     if not file then return nil, err end
     local data = file:read("*a")
@@ -16,7 +16,7 @@ local function decode_file(filename)
     if not ok or type(state) ~= "table" or state.version ~= 1 then return nil, "Invalid saved update-check data" end
     return state
 end
-local function write_atomic(state, filename)
+local function writeAtomic(state, filename)
     local encoded = require("string.buffer").encode(state)
     local tmp = filename .. ".tmp"
     local f, err = io.open(tmp, "wb")
@@ -40,7 +40,7 @@ local function write_atomic(state, filename)
     return true
 end
 function M.load()
-    local state, err = decode_file(path())
+    local state, err = decodeFile(path())
     if err and not tostring(err):find("No such file", 1, true) then M.error = err end
     if state then M.error = nil end
     return state
@@ -53,7 +53,7 @@ function M.flush(state)
         M.error = "Could not create update-check storage directory"
         return nil, M.error
     end
-    local ok, err = write_atomic(state, path())
+    local ok, err = writeAtomic(state, path())
     if not ok then
         M.error = tostring(err)
         return nil, M.error
@@ -77,7 +77,7 @@ function M.save(state, on_done)
         return nil, M.error
     end
     local ok, err = require("ao3lib.ao3.background").run(function()
-        local good, why = write_atomic(state, staging)
+        local good, why = writeAtomic(state, staging)
         if not good then error(why) end
         return true
     end, function(value, why)

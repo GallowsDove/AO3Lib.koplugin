@@ -48,11 +48,11 @@ end
 local header = title(home)
 assert(header.icon == "close")
 local homeRows = home.item_table
-home:GoDownInMenu("Downloaded", { { text = "Groups" } }, "Authors")
+home:goDownInMenu("Downloaded", { { text = "Groups" } }, "Authors")
 assert(header.icon == "chevron.left")
 home.page = 4
 local downloadedRows = home.item_table
-home:GoDownInMenu("Writer", { { text = "Story" } })
+home:goDownInMenu("Writer", { { text = "Story" } })
 home:onCloseWithKey()
 assert(home.title == "Downloaded" and home.item_table == downloadedRows and home.page == 4)
 assert(visible[home] == nil and not closed[home], "Back must not close the menu widget")
@@ -112,7 +112,7 @@ Profile.AO3UserWindow = nil
 Profile:loadPage("Writer", { { "Profile", "" } })
 local profile = Profile.AO3UserWindow
 profile.show_page = 5
-Profile:GoDownInMenu("Series", { { "Series A", "" } })
+Profile:goDownInMenu("Series", { { "Series A", "" } })
 local series = Profile.AO3UserWindow
 assert(#owner._ao3_navigation == 1 and closed[profile])
 series:onCloseWithKey()
@@ -126,7 +126,7 @@ Profile.generateMenuTable = function(self)
 end
 local first = Profile:show({ username = "First", pseud = "First" }, {}, owner)
 first.AO3UserWindow.show_page = 3
-first:GoDownInMenu("First series", { { "A", "" } })
+first:goDownInMenu("First series", { { "A", "" } })
 local second = Profile:show({ username = "Second", pseud = "Second" }, {}, owner)
 second.AO3UserWindow:onClose()
 assert(first.userData.username == "First" and #first.menu_layers == 1)
@@ -221,8 +221,8 @@ keyHome.paths = {}
 keyHome.page = 1
 keyHome.updateItems = function() end
 keyHome.switchItemTable = home.switchItemTable
-keyHome:GoDownInMenu("Search", { { text = "Tags" } })
-keyHome:GoDownInMenu("Fandom", { { text = "Works" } })
+keyHome:goDownInMenu("Search", { { text = "Tags" } })
+keyHome:goDownInMenu("Fandom", { { text = "Works" } })
 keyHome:onHome()
 assert(keyHome.title == "Search" and #keyHome.paths == 1)
 local profileScreen = screen()

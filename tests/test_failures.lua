@@ -224,6 +224,8 @@ assert(Client:getWorkMetadata("123").retry_later)
 enqueue(response(200, "unexpected search page"))
 fails(Client:searchForUsers("Writer"), "unexpected response")
 enqueue(response(200, "SEARCH"))
+fails(Client:getAccountPseudID("Writer"), "Failed to parse account pseud ID")
+enqueue(response(200, "SEARCH"))
 assert(Client:searchByTag("A/B & C.D", "title").success)
 assert(
     calls[#calls].url
@@ -268,7 +270,7 @@ fails(Client:getUserData("Writer", "Writer"), "destination")
 -- POST failures are never replayed, and intentional login 302s remain visible.
 local Http = require("ao3lib.ao3.http")
 local handler = {
-    get_default_headers = function()
+    getDefaultHeaders = function()
         return {}
     end,
     getCookies = function()
@@ -346,6 +348,7 @@ assert(calls[#calls - 1].body:find("commit=Log+In", 1, true))
 assert(calls[#calls - 1].body:find("user%%5Bremember_me%%5D=1"))
 assert(table.concat(events, ",") == "favorites,mutes,ensure")
 enqueue(response(200, '<body class="logged-out"></body>'))
+assert(Client.GetSessionStatus == Client.getSessionStatus)
 local session = Client:GetSessionStatus()
 assert(session.success and not session.logged_in and events[4] == session and events[5] == session and #events == 5)
 stub("ao3lib.ao3.favorite_cache", nil)
@@ -514,7 +517,7 @@ print("PASS: HTML fallback opt-in, EPUB preference, missing EPUB link, staged co
 
 -- Only explicit, valid AO3 logged-out pages establish authentication expiry.
 enqueue(response(200, "SESSION"))
-local unknown = Client:GetSessionStatus()
+local unknown = Client:getSessionStatus()
 assert(not unknown.success and unknown.logged_in == nil)
 enqueue(response(200, '<body class="logged-out"></body>'))
 local expired = Client:kudosWork("123")

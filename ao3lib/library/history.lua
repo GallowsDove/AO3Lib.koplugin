@@ -246,7 +246,7 @@ local function changed(schedule)
     if schedule then scheduleSave() end
 end
 
-function DownloadedFanfics.updateDownloadFile_1()
+function DownloadedFanfics.migrateDownloadsToV1()
     DownloadedFanfics.load()
 
     local new_fanfics_set = {}

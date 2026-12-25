@@ -135,7 +135,7 @@ function M.serialize(n, checkpoint)
     render(n, out, checkpoint or noop)
     return table.concat(out)
 end
-local function special_style(s)
+local function specialStyle(s)
     s = (s or ""):lower()
     return s:match("text%-align%s*:%s*center")
         or s:match("text%-align%s*:%s*right")
@@ -151,7 +151,7 @@ function M.protectedClasses(css)
         out[c] = true
     end
     for selectors, decl in (css or ""):gmatch("([^{}]+){([^{}]*)}") do
-        if special_style(decl) then
+        if specialStyle(decl) then
             for selector in selectors:gmatch("[^,]+") do
                 local c = selector:match("^%s*[%w]*%.([%w_%-]+)%s*$")
                 if c then out[c] = true end
@@ -167,7 +167,7 @@ local function hasclass(n, pattern)
 end
 local function protected(n, classes)
     local a = n.attrs or {}
-    if protected_tags[n.tag] or special_style(a.style) or a.align == "center" or a.align == "right" then return true end
+    if protected_tags[n.tag] or specialStyle(a.style) or a.align == "center" or a.align == "right" then return true end
     for c in (a.class or ""):gmatch("%S+") do
         if classes[c] then return true end
     end

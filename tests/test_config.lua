@@ -32,7 +32,7 @@ stub("ao3lib.core.paths", {
     end,
 })
 stub("ao3lib.library.history", {
-    updateDownloadFile_1 = function()
+    migrateDownloadsToV1 = function()
         error("Unexpected migration")
     end,
 })

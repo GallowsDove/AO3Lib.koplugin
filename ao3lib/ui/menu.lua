@@ -37,7 +37,7 @@ function FanficMenuWidget:onReturn()
     return false
 end
 
-function FanficMenuWidget:GoDownInMenu(newTitle, newItems, newSubtitle)
+function FanficMenuWidget:goDownInMenu(newTitle, newItems, newSubtitle)
     table.insert(self.paths, {
         title = self.title,
         items = self.item_table,
@@ -171,7 +171,7 @@ function FanficMenu:onAccountManagementMenu()
 
     if success then
         self.logged_in, self.username = logged_in, username
-        self.menuWidget:GoDownInMenu("Account management", self:refreshAccountManagementMenu())
+        self.menuWidget:goDownInMenu("Account management", self:refreshAccountManagementMenu())
     end
 end
 
@@ -246,7 +246,7 @@ function FanficMenu:searchWorksRows()
             bold = true,
             callback = function()
                 bind()
-                CustomFilterMenu:FilterCrafter()
+                CustomFilterMenu:createFilter()
             end,
         },
     }
@@ -254,7 +254,7 @@ function FanficMenu:searchWorksRows()
         local key, saved_filter, title = entry.key, entry.filter, entry.title
         local function edit()
             bind()
-            CustomFilterMenu:UpdateFilterCrafter(saved_filter, key)
+            CustomFilterMenu:editFilter(saved_filter, key)
         end
         local function chooseIcon()
             Icons.chooseIcon(Config, key, refresh)
@@ -285,7 +285,7 @@ function FanficMenu:searchWorksRows()
                 buttons = {
                     action(_("Edit filter"), edit),
                     action(_("Duplicate filter"), function()
-                        CustomFilterMenu:SaveFilters(saved_filter, refresh)
+                        CustomFilterMenu:saveFilter(saved_filter, refresh)
                     end),
                     action(_("Choose icon…"), chooseIcon),
                     action(_("Delete filter"), confirmDelete),
@@ -318,11 +318,11 @@ end
 
 function FanficMenu:onSearchFanficMenu()
     local widget = self.menuWidget
-    widget:GoDownInMenu(_("Search"), {
+    widget:goDownInMenu(_("Search"), {
         {
             text = _("Search works"),
             callback = function()
-                widget:GoDownInMenu(_("Search works"), self:searchWorksRows())
+                widget:goDownInMenu(_("Search works"), self:searchWorksRows())
             end,
         },
         {
@@ -399,7 +399,7 @@ function FanficMenu:onSelectUserSearch()
         return rows
     end
     self.refreshBookmarkedUsers = refreshMenu
-    self.menuWidget:GoDownInMenu(_("Bookmarked users"), refreshMenu())
+    self.menuWidget:goDownInMenu(_("Bookmarked users"), refreshMenu())
 end
 
 function FanficMenu:onSearchUser()
@@ -455,7 +455,7 @@ function FanficMenu:onSearchUser()
                             end
                             return menu_items
                         end
-                        self.menuWidget:GoDownInMenu(T('"%1" user search results', user_query), generateMenuItems())
+                        self.menuWidget:goDownInMenu(T('"%1" user search results', user_query), generateMenuItems())
                     end),
                 },
             },

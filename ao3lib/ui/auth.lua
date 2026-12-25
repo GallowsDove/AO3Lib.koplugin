@@ -6,7 +6,7 @@ function M.recover(client)
     if pending then return false end
     -- A fresh GET sends persistent remember-me cookies and accepts any new
     -- session cookie AO3 issues. Unavailability must never trigger a prompt.
-    local status = client:GetSessionStatus()
+    local status = client:getSessionStatus()
     if not status.success then return false end
     if status.logged_in then return true end
     local co = coroutine.running()

@@ -74,7 +74,7 @@ function M.show(owner)
                                 UI:show(require("ui/widget/infomessage"):new({ text = _("No matching tags found.") }))
                                 return
                             end
-                            menu:GoDownInMenu(_("Select a tag"), buttons)
+                            menu:goDownInMenu(_("Select a tag"), buttons)
                         end),
                     },
                 },
@@ -95,7 +95,7 @@ function M.show(owner)
                 end,
             }
         end
-        menu:GoDownInMenu(label, choices)
+        menu:goDownInMenu(label, choices)
     end
     render = function()
         local rows = {
@@ -162,6 +162,6 @@ function M.show(owner)
         end
         return rows
     end
-    menu:GoDownInMenu(_("Tag blacklist"), render())
+    menu:goDownInMenu(_("Tag blacklist"), render())
 end
 return M

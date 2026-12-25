@@ -20,7 +20,7 @@ Config.saveSetting = function(_, key, value)
     values[key] = value
 end
 local owner = {
-    GoDownInMenu = function(self, title, rows)
+    goDownInMenu = function(self, title, rows)
         self.title, self.item_table = title, rows
     end,
     switchItemTable = function(self, _, rows)

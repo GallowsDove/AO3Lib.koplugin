@@ -425,7 +425,7 @@ function M.show(owner, checkFilenameTemplate)
         rows[#rows + 1] = {
             text = group.title,
             callback = function()
-                owner.menuWidget:GoDownInMenu(group.title, render(group))
+                owner.menuWidget:goDownInMenu(group.title, render(group))
             end,
         }
     end
@@ -467,6 +467,6 @@ function M.show(owner, checkFilenameTemplate)
             require("ao3lib.ui.performance").show()
         end,
     }
-    owner.menuWidget:GoDownInMenu(_("Settings"), rows)
+    owner.menuWidget:goDownInMenu(_("Settings"), rows)
 end
 return M

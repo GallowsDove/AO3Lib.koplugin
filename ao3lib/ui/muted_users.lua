@@ -101,7 +101,7 @@ function M.show(owner)
             if #result.users == 0 then rows[#rows + 1] = { text = _("No muted users."), enabled = false } end
             return rows
         end
-        menu:GoDownInMenu(_("Muted AO3 users"), render())
+        menu:goDownInMenu(_("Muted AO3 users"), render())
     end)
 end
 return M

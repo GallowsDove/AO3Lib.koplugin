@@ -46,7 +46,7 @@ package.loaded["ao3lib.ui.menu"] = nil
 local Filter = require("ao3lib.ui.search_filters_menu")
 local Menu = require("ao3lib.ui.menu")
 local widget = { paths = {}, updateItems = function() end }
-function widget:GoDownInMenu(title, items)
+function widget:goDownInMenu(title, items)
     self.paths[#self.paths + 1] = { title = self.title, items = self.item_table }
     self.title, self.item_table = title, items
 end
@@ -90,7 +90,7 @@ for _, item in ipairs(widget.item_table) do
 end
 assert(writes == 1 and settings.saved_filters.legacy.parameters.main_tag == nil)
 assert(settings.saved_filters.legacy.parameters.additional_tags[2] == "Fluff")
-Filter:WorkInfoSubmenu()
+Filter:workInfoSubmenu()
 local title_row = widget.item_table[1]
 assert(title_row.text_func() == "Title: Any")
 title_row.callback()
@@ -179,7 +179,7 @@ assert(requests[#requests]["work_search[excluded_tag_names]"]:find("Excluded tag
 assert(browser_options.blacklist == false and settings.tag_blacklist[1].name == "Changed after submission")
 settings.tag_blacklist = nil
 -- Old scopes become editable included tags; editing remains isolated from storage.
-Filter:UpdateFilterCrafter(settings.saved_filters.legacy)
+Filter:editFilter(settings.saved_filters.legacy)
 Filter.filter.additional_tags[1] = "Edited"
 assert(settings.saved_filters.legacy.parameters.additional_tags[1] == "Old")
 Filter.filter.exclude_categories = { "22" }
@@ -189,11 +189,11 @@ params = requests[#requests]
 assert(params.tag_id == nil and params["work_search[freeform_names]"] == "Edited,Fluff")
 assert(params["work_search[excluded_tag_names]"] == "F/M")
 assert(params["work_search[excluded_tag_ids][]"] == nil)
-Filter:WorkTagsSubmenu()
+Filter:workTagsSubmenu()
 for _, item in ipairs(widget.item_table) do
     assert(not item.text_func or not item.text_func():find("any type", 1, true))
 end
-Filter:selectedFandoms()
+Filter:selectFandoms()
 assert(widget.item_table[3].text == "AO3 favorite tags")
 widget.item_table[1].callback()
 local fandom_input = shown[#shown]
@@ -274,7 +274,7 @@ assert(attempts == 1 and #jobs == 0 and #shown == dialogs + 1 and shown[#shown].
 fanfic.executeSearch = execute
 -- Both statistic controls edit their own fields.
 Filter.filter = {}
-Filter:WorkStatSubmenu()
+Filter:workStatSubmenu()
 widget.item_table[3].callback()
 local stats_dialog = shown[#shown]
 stats_dialog.input = ">10"
@@ -287,7 +287,7 @@ assert(Filter.filter.comments == ">10" and Filter.filter.bookmarks == "5-20" and
 
 -- Included and excluded tags use the same vertical action layout.
 Filter.filter = { fandom_names = { "Included" }, exclude_fandom_names = { "Excluded" } }
-Filter:selectedFandoms()
+Filter:selectFandoms()
 widget.item_table[4].callback()
 local included_dialog = shown[#shown]
 widget.item_table[5].callback()
@@ -308,7 +308,7 @@ Menu:onSearchFanficMenu()
 widget.item_table[1].callback()
 widget.item_table[1].callback()
 Filter.filter.fandom_names = { "Included", "Excluded" }
-Filter:SaveFilters()
+Filter:saveFilter()
 local save_dialog = shown[#shown]
 save_dialog.input = "New saved"
 save_dialog.buttons[1][2].callback()
@@ -381,7 +381,7 @@ end
 settings.bindings = nil
 menu:onMenuHold(saved_row)
 shown[#shown].buttons[1][1].callback()
-Filter:OverwriteFilter(Filter.current_filter)
+Filter:overwriteFilter(Filter.current_filter)
 widget:onReturn()
 assert(widget.item_table[1].text == new_search, "Overwriting must preserve the unified search menu")
 assert(settings.saved_filters["New saved"].icon == "★")
@@ -431,7 +431,7 @@ print(
 -- Picker rows, summaries, blacklist conflicts and exclusions share the same AO3 IDs.
 local warning = "Creator Chose Not To Use Archive Warnings"
 Filter.filter = { rating = 13, warnings = { 14 }, exclude_categories = { "22" } }
-Filter:WorkTagsSubmenu()
+Filter:workTagsSubmenu()
 local tags = widget.item_table
 assert(tags[2].text_func() == "Rating: Explicit")
 assert(tags[3].text_func() == "Warnings: " .. warning and tags[4].text_func() == "Categories: -F/M")
@@ -480,13 +480,13 @@ widget.item_table[1].callback()
 assert(tags[6].text_func() == "Relationships: -A/B")
 
 Filter.filter = { sort_by = "comments_count" }
-Filter:WorkOrderSubmenu()
+Filter:workOrderSubmenu()
 local sort = widget.item_table[1]
 assert(sort.text_func() == "Sort By: Comments" and Filter.filter.sort_by == "comments_count")
 sort.callback()
 widget.item_table[8].callback()
 assert(sort.text_func() == "Sort By: Comments" and Filter.filter.sort_by == "comment_count")
-Filter:WorkInfoSubmenu()
+Filter:workInfoSubmenu()
 local completion = widget.item_table[2]
 assert(completion.text_func() == "Completion status: All works")
 completion.callback()

@@ -23,7 +23,7 @@ require("ssl.https").request = function(req)
     req.sink("ok")
     return 1, 200, {}
 end
-Client.GetSessionStatus = function()
+Client.getSessionStatus = function()
     return { success = true, logged_in = true, username = "Reader" }
 end
 Client.requestAO3Token = function()

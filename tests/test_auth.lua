@@ -38,7 +38,7 @@ local A = require("ao3lib.ui.auth")
 local status = { success = false, error = "Maintenance" }
 local remembered, login_ok
 local client = {
-    GetSessionStatus = function()
+    getSessionStatus = function()
         return status
     end,
     startLoggedInSession = function(_, user, password, remember)

@@ -55,7 +55,7 @@ require("htmlparser").parse = function(body)
     end
     return original(body)
 end
-Client.GetSessionStatus = function()
+Client.getSessionStatus = function()
     return { success = true, logged_in = true, username = "Writer" }
 end
 Client.requestAO3Token = function()

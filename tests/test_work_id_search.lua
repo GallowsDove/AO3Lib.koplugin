@@ -30,7 +30,7 @@ require("ao3lib.ao3.client").getWorkMetadata = function(_, id)
     return { success = true, work_metadata = { title = "Found work", author = "Writer", chapters = "2/3" } }
 end
 Menu.fanfic = {
-    DownloadFanfic = function()
+    downloadFanfic = function()
         error("Searching an ID must never download")
     end,
     onShowFanficBrowser = function(_, works, fetch, title)
@@ -39,7 +39,7 @@ Menu.fanfic = {
     end,
 }
 Menu.menuWidget = {
-    GoDownInMenu = function(self, _, items)
+    goDownInMenu = function(self, _, items)
         self.item_table = items
     end,
 }

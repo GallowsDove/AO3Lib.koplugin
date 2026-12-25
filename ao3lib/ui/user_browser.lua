@@ -36,7 +36,7 @@ function UserWindow:_populateItems()
     return KeyValuePage._populateItems(self)
 end
 
-function AO3UserBrowser:GoDownInMenu(new_title, new_keypairs)
+function AO3UserBrowser:goDownInMenu(new_title, new_keypairs)
     local current_state = {
         title = self.AO3UserWindow.title,
         kv_pairs = self.AO3UserWindow.kv_pairs,
@@ -47,7 +47,7 @@ function AO3UserBrowser:GoDownInMenu(new_title, new_keypairs)
     self:loadPage(new_title, new_keypairs)
 end
 
-function AO3UserBrowser:GoUpInMenu()
+function AO3UserBrowser:goUpInMenu()
     local previousState = self.menu_layers[#self.menu_layers]
     self.menu_layers[#self.menu_layers] = nil
     if previousState then self:loadPage(previousState.title, previousState.kv_pairs, false, previousState.show_page) end
@@ -237,7 +237,7 @@ function AO3UserBrowser:loadPage(title, menu_table, keeping_current_page, restor
         ) or nil,
         back = function()
             if #self.menu_layers > 0 then
-                self:GoUpInMenu()
+                self:goUpInMenu()
                 return true
             end
             return false
@@ -282,7 +282,7 @@ function AO3UserBrowser:openPseudsList()
             "",
             separator = true,
             callback = function()
-                self:GoUpInMenu()
+                self:goUpInMenu()
             end,
         })
 
@@ -305,7 +305,7 @@ function AO3UserBrowser:openPseudsList()
 
         pseuds_menu_kv[#pseuds_menu_kv].separator = true
 
-        self:GoDownInMenu("Other Pseuds", pseuds_menu_kv)
+        self:goDownInMenu("Other Pseuds", pseuds_menu_kv)
     else
         UIManager:show(InfoMessage:new({
             text = T("Failed to fetch pseuds for user: '%1'", self.userData.username),

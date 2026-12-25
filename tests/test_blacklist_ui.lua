@@ -42,7 +42,7 @@ package.loaded["ui/widget/infomessage"] = {
     end,
 }
 local menu = { paths = {} }
-function menu:GoDownInMenu(title, rows)
+function menu:goDownInMenu(title, rows)
     self.paths[#self.paths + 1] = self.rows
     self.title, self.rows = title, rows
 end

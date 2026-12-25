@@ -19,7 +19,7 @@ Config.saveSetting = function(_, key, value)
 end
 local settings, shown
 Menu.menuWidget = {
-    GoDownInMenu = function(_, _, items)
+    goDownInMenu = function(_, _, items)
         settings = items
     end,
     switchItemTable = function(_, _, items)

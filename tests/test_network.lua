@@ -201,6 +201,7 @@ local fm = {
         self.row_builder = builder
     end,
 }
+assert(Fanfic.DownloadFanfic == Fanfic.downloadFanfic and Fanfic.UpdateFanfic == Fanfic.updateFanfic)
 local plugin = Fanfic:extend({ ui = fm, menu_stack = {} })
 -- KOReader initializes plugins before FileManager creates file_chooser.
 -- Exercise init itself: registering the hook manually hides this regression.
@@ -222,7 +223,7 @@ assert(client_loads == 0, "Local menus and file inspection loaded the AO3 client
 local navigations = {}
 Menu.fanfic = plugin
 Menu.menuWidget = {
-    GoDownInMenu = function(_, title, items)
+    goDownInMenu = function(_, title, items)
         navigations[#navigations + 1] = { title, items }
     end,
     updateItems = function() end,
@@ -506,7 +507,7 @@ local failedLogin = lastShown()
 failedLogin.fields = { "Writer", "retained password" }
 failedLogin.buttons[1][2].callback()
 assert(not closed[failedLogin] and failedLogin.fields[2] == "retained password")
-client.GetSessionStatus = function()
+client.getSessionStatus = function()
     return { success = false, error = outage }
 end
 Menu.logged_in, Menu.username = true, "Writer"
@@ -587,7 +588,7 @@ stub("ao3lib.library.metadata_refresh", {
         notified = true
     end,
 })
-plugin:DownloadFanfic("900", function()
+plugin:downloadFanfic("900", function()
     reloads = reloads + 1
 end)
 assert(made == "/books/Account" and downloaded == "/books/Account/Fresh title [900].epub")
@@ -601,19 +602,19 @@ assert(reloads == 0)
 table.remove(tasks, #tasks)()
 assert(reloads == 1)
 added.chapter_data[1].read = true
-plugin.UpdateFanfic = function(_, existing)
+plugin.updateFanfic = function(_, existing)
     updated = existing
 end
-plugin:DownloadFanfic("900")
+plugin:downloadFanfic("900")
 assert(downloadCalls == 1 and updated == added and updated.chapter_data[1].read)
 -- Losing Wi-Fi before the request resumes the same download after reconnecting.
 offline()
-plugin:DownloadFanfic("901")
+plugin:downloadFanfic("901")
 assert(pending and downloadCalls == 1)
 connect()
 assert(downloadCalls == 2 and added.id == "901")
 local earlier = reloads
-plugin:DownloadFanfic("902", function()
+plugin:downloadFanfic("902", function()
     reloads = reloads + 1
 end)
 lastShown().cancel_callback()

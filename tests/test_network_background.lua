@@ -106,13 +106,13 @@ package.loaded["ao3lib.ao3.mute_cache"] = {
     end,
 }
 Network.run(function()
-    result = Client:GetSessionStatus()
+    result = Client:getSessionStatus()
 end)
 H.drain()
 assert(observed == result and not result.success)
 package.loaded["ao3lib.ao3.mute_cache"] = nil
 -- Account POSTs are attempted only once, including an error response.
-Client.GetSessionStatus = function()
+Client.getSessionStatus = function()
     return { success = true, logged_in = true }
 end
 Client.requestAO3Token = function()

@@ -518,7 +518,7 @@ Config.readSetting = function(self, key, default)
     return read(self, key, default)
 end
 Menu.menuWidget = {
-    GoDownInMenu = function(_, _, items)
+    goDownInMenu = function(_, _, items)
         settings = items
     end,
     switchItemTable = function(_, _, items)

@@ -172,10 +172,10 @@ function Fanfic:onShowFanficBrowser(ficResults, fetchNextPage, title, view_optio
         ficResults,
         fetchNextPage,
         function(fanfic)
-            self:UpdateFanfic(fanfic)
+            self:updateFanfic(fanfic)
         end, -- Update callback
         function(fanficId, done)
-            self:DownloadFanfic(fanficId, done)
+            self:downloadFanfic(fanficId, done)
         end, -- Download callback
         function(author)
             self:onShowAuthor(author)
@@ -186,14 +186,14 @@ function Fanfic:onShowFanficBrowser(ficResults, fetchNextPage, title, view_optio
     )
 end
 
-function Fanfic:DownloadFanfic(id, done)
+function Fanfic:downloadFanfic(id, done)
     if Network.defer(function()
-        self:DownloadFanfic(id, done)
+        self:downloadFanfic(id, done)
     end) then return end
 
     local existing = DownloadedFanfics.checkIfStored(id)
     if existing then
-        self:UpdateFanfic(existing)
+        self:updateFanfic(existing)
         return
     end
 
@@ -316,9 +316,9 @@ function Fanfic:DownloadFanfic(id, done)
     }))
 end
 
-function Fanfic:UpdateFanfic(fanfic)
+function Fanfic:updateFanfic(fanfic)
     if Network.defer(function()
-        self:UpdateFanfic(fanfic)
+        self:updateFanfic(fanfic)
     end) then return end
     local Updates = require("ao3lib.updates.checks")
     local ok, result = pcall(function()
@@ -394,7 +394,7 @@ function Fanfic:searchForTags(query, type)
 end
 
 function Fanfic:checkLoggedIn()
-    local request_result = require("ao3lib.ao3.client"):GetSessionStatus()
+    local request_result = require("ao3lib.ao3.client"):getSessionStatus()
     if not request_result.success then
         UIManager:show(InfoMessage:new({
             text = "Error: Check logged in request failed. " .. (request_result.error or "Unknown error"),
@@ -522,5 +522,9 @@ for name, spec in pairs(result_pages) do
         end)
     end
 end
+
+-- Preserve the original plugin entry points for external callers.
+Fanfic.DownloadFanfic = Fanfic.downloadFanfic
+Fanfic.UpdateFanfic = Fanfic.updateFanfic
 
 return Fanfic
