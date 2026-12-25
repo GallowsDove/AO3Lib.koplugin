@@ -7,7 +7,8 @@ function M.show(owner, user)
     if Network.defer(function()
         M.show(owner, user)
     end) then return end
-    local View = require("ao3lib.ui.work_view")
+    local SeriesRenderer = require("ao3lib.ui.series_renderer")
+    local Markup = require("ao3lib.ui.work_markup")
     local function open(series)
         require("ao3lib.ui.subscriptions").openSeries(
             owner,
@@ -20,7 +21,7 @@ function M.show(owner, user)
     end
     local function html(series)
         if not series then return "<p>" .. _("No series found.") .. "</p>", {} end
-        local rendered, actions, holds = View.seriesHTML(series, function()
+        local rendered, actions, holds = SeriesRenderer.seriesHTML(series, function()
             require("ao3lib.ui.work_bookmarks").show(owner, series, "series")
         end, {
             open = function()
@@ -64,7 +65,7 @@ function M.show(owner, user)
             return result
         end,
         html = html,
-        css = View.css,
+        css = Markup.css,
         hide_actions = true,
         item_pages = true,
     })

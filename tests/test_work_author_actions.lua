@@ -34,7 +34,8 @@ local count = #shown
 row({ id = "3", title = "Anon", author = "Anonymous" }).hold_callback()
 assert(#shown == count, "Anonymous works must not offer account actions")
 package.loaded["ao3lib.ui.user_actions"] = original
-local View = require("ao3lib.ui.work_view")
+local WorkRenderer = require("ao3lib.ui.work_renderer")
+local WorkWindow = require("ao3lib.ui.work_window")
 local title_hold, author_hold = 0, 0
 local work = { id = "4", title = "Story", author = "Writer" }
 local model = require("ao3lib.ui.work_model").new(Browser, work)
@@ -44,7 +45,7 @@ end
 model.author.hold_callback = function()
     author_hold = author_hold + 1
 end
-local html, actions, holds = View.html(work, model)
+local html, actions, holds = WorkRenderer.html(work, model)
 assert(html:find("ao3-action:1", 1, true) and html:find("ao3-action:2", 1, true))
 assert(holds[1] and holds[2])
 holds[1]()
@@ -64,7 +65,7 @@ local box = {
         return { uri = uri }
     end,
 }
-View.bindTitleHold({ htmlbox_widget = box }, function(id)
+WorkWindow.bindTitleHold({ htmlbox_widget = box }, function(id)
     if holds[id] then
         holds[id]()
         return true
@@ -116,6 +117,6 @@ assert(chooser.buttons[3][1].enabled == false)
 chooser.buttons[2][1].callback()
 assert(managed_series[2] == 34 and managed_series[3] == "Two")
 local series_model = require("ao3lib.ui.work_model").new(Browser, multiple)
-local _, _, series_holds = View.html(multiple, series_model)
+local _, _, series_holds = WorkRenderer.html(multiple, series_model)
 assert(series_holds[3], "Rendered series link must expose the same hold action")
 print("PASS: single series opens directly; multi-series chooser and rendered hold manage the selected subscription")

@@ -285,6 +285,7 @@ end
 option(2, 5)
 -- Rendered view uses exactly the filtered offline works and local actions.
 local WorkView = require("ao3lib.ui.work_view")
+local WorkRenderer = require("ao3lib.ui.work_renderer")
 local nativeShow = WorkView.show
 local rendered_context, rendered_state
 WorkView.show = function(_, context)
@@ -341,7 +342,7 @@ end
 series_model.series.callback()
 assert(series_opened.title == "Series title" and series_opened.works[1].id == "member")
 Network.run = run
-local html, links = WorkView.html(series_work, series_model, { summary_html = true })
+local html, links = WorkRenderer.html(series_work, series_model, { summary_html = true })
 assert(
     #links == 3 and html:find("<h1><a", 1, true),
     "Title actions and author/series navigation must all remain available"

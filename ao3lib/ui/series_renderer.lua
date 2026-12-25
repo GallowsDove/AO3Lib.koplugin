@@ -4,7 +4,7 @@ local M = {}
 local Bindings = require("ao3lib.ui.bindings")
 local Markup = require("ao3lib.ui.work_markup")
 
-function M.seriesStatus(value)
+local function seriesStatus(value)
     if value == nil or value == "" then return nil end
     local normalized = tostring(value):lower():match("^%s*(.-)%s*$")
     if normalized == "yes" then return _("Complete") end
@@ -37,7 +37,7 @@ function M.seriesRows(info, open_bookmarks)
             callback = not require("ao3lib.core.format").isZero(bookmark_count) and open_bookmarks or nil,
         }
     end
-    local status = M.seriesStatus(info.complete)
+    local status = seriesStatus(info.complete)
     if status then rows[#rows + 1] = { _("Status:"), status } end
     return rows
 end
@@ -140,7 +140,7 @@ function M.seriesHTML(info, open_bookmarks, options)
     for _, extra in ipairs(options.extra_stats or {}) do
         stats[#stats + 1] = escape(extra)
     end
-    local status = options.status or M.seriesStatus(info.complete)
+    local status = options.status or seriesStatus(info.complete)
     if status then stats[#stats + 1] = escape(status) end
     local dates = {}
     if info.begun and info.begun ~= "" then dates[#dates + 1] = escape(_("Begun:")) .. " " .. escape(info.begun) end

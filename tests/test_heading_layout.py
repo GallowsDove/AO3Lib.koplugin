@@ -20,13 +20,14 @@ package.loaded.gettext=function(s) return s end
 package.loaded['ao3lib.bookshelf.metadata']={fromWork=function() return {ao3_completion={'complete'}} end}
 package.loaded['ao3lib.bookshelf.badges']={symbols=function() return {'x','x','x','x'} end,
     relativePath=function() return 'ao3-icons/rating-general-audience.png' end}
-local view=require('ao3lib.ui.work_view')
+local WorkRenderer = require("ao3lib.ui.work_renderer")
+local Markup = require("ao3lib.ui.work_markup")
 local mupdf=require('ffi/mupdf')
 local function check(title,author,fandom,width)
-    local body=view.html({id=1,title=title,author=author,fandoms={fandom}},
+    local body=WorkRenderer.html({id=1,title=title,author=author,fandoms={fandom}},
         {title={text=title,callback=function() end},author={text=author,callback=function() end}},
         {tag_action=function() end})
-    local doc=mupdf.openDocumentFromText('<html><head><style>'..view.css..'</style></head><body>'..body..'</body></html>',
+    local doc=mupdf.openDocumentFromText('<html><head><style>'..Markup.css..'</style></head><body>'..body..'</body></html>',
         'html',root..'assets/')
     doc:layoutDocument(width,800,20)
     local links=doc:openPage(1):getPageLinks()

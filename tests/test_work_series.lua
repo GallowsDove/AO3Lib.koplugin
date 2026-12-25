@@ -108,7 +108,7 @@ local slots = WorkParser.parseWorkSearchResults(missing)
 assert(#slots == 2 and slots[1].is_unavailable and slots[2].id == 123)
 -- Render through the real work browser, including older records with no series.
 local Browser = require("ao3lib.ui.work_browser")
-local no_bookmark_html, no_bookmark_actions = require("ao3lib.ui.work_view").seriesHTML(no_bookmarks, function()
+local no_bookmark_html, no_bookmark_actions = require("ao3lib.ui.series_renderer").seriesHTML(no_bookmarks, function()
     error("zero bookmarks")
 end)
 assert(no_bookmark_html:find("0 Bookmarks", 1, true) and #no_bookmark_actions == 0)

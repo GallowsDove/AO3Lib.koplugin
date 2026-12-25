@@ -208,7 +208,7 @@ assert(calls[#calls - 1] == "open" and calls[#calls] == "menu")
 print("PASS: independent tap and long press settings, disabled actions and confirmed reset")
 
 -- Exercise the rendered link dispatch with settings changed after rendering.
-local View = require("ao3lib.ui.work_view")
+local WorkRenderer = require("ao3lib.ui.work_renderer")
 local events = {}
 local function record(name)
     return function()
@@ -226,7 +226,7 @@ package.loaded["ao3lib.ui.tag_actions"] = {
         events[#events + 1] = "browse"
     end,
 }
-local _, taps, holds = View.html(
+local _, taps, holds = WorkRenderer.html(
     book,
     { title = action("Title", "work"), author = action("Writer", "author"), series = action("Part", "series") },
     { plugin = plugin, tag_action = record("tag menu") }

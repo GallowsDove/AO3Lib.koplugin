@@ -1,5 +1,5 @@
 dofile("tests/support/network.lua")
-local View = require("ao3lib.ui.work_view")
+local WorkRenderer = require("ao3lib.ui.work_renderer")
 local online = {
     title = "Story",
     author = "Writer",
@@ -14,8 +14,8 @@ local local_work = {
     tags = { "  One\n tag  ", "Another tag" },
     chapters = "1/1",
 }
-local rendered = View.html(local_work, {}, { summary_html = true })
-local browsing = View.html(online, {})
+local rendered = WorkRenderer.html(local_work, {}, { summary_html = true })
+local browsing = WorkRenderer.html(online, {})
 local function section(html, class)
     return html:match('<div class="' .. class .. '">(.-)</div>')
 end
@@ -39,14 +39,14 @@ assert(not rendered:find('class="footnote"', 1, true), "Unknown counters must no
 local_work.hits = 0
 local_work.kudos = "12345"
 local_work.updated = "2026-11-21"
-rendered = View.html(local_work, {}, { summary_html = true })
+rendered = WorkRenderer.html(local_work, {}, { summary_html = true })
 assert(rendered:find("<b>0</b> Hits", 1, true) and rendered:find("<b>12,345</b> Kudos", 1, true))
 assert(not rendered:find(" Bookmarks", 1, true) and rendered:find("2026-11-21", 1, true))
 local_work.summary = '<p onclick="evil()">Safe<br/>line &lt;literal&gt;</p><script>alert(1)</script>'
-rendered = View.html(local_work, {}, { summary_html = true })
+rendered = WorkRenderer.html(local_work, {}, { summary_html = true })
 assert(not rendered:find("<script>", 1, true) and not rendered:find("onclick", 1, true))
 assert(rendered:find("Safe<br/>line &lt;literal&gt;", 1, true))
-rendered = View.html({ title = "Plain", summary = "<p>Literal text</p>" }, {})
+rendered = WorkRenderer.html({ title = "Plain", summary = "<p>Literal text</p>" }, {})
 assert(rendered:find("&lt;p&gt;Literal text&lt;/p&gt;", 1, true), "Online plain text must remain escaped")
 print(
     "PASS: matching local/online summaries and tag spacing; unknown counters omitted; known zero preserved; safe local summary markup"

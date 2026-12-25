@@ -2,7 +2,7 @@ dofile("tests/support/network.lua")
 local Config = require("ao3lib.core.config")
 local Menu = require("ao3lib.ui.menu")
 local Badges = require("ao3lib.bookshelf.badges")
-local View = require("ao3lib.ui.work_view")
+local WorkRenderer = require("ao3lib.ui.work_renderer")
 local Browser = require("ao3lib.ui.work_browser")
 local UI = require("ui/uimanager")
 local eink, style = false, nil
@@ -82,7 +82,7 @@ local work = {
     chapters = "1/1",
 }
 local model = require("ao3lib.ui.work_model").new(Browser, work)
-local html = View.html(work, model)
+local html = WorkRenderer.html(work, model)
 for _, icon in ipairs({ "rating-mature", "category-slash", "warning-no", "complete-yes" }) do
     assert(html:find("ao3-icons-eink/" .. icon .. ".png", 1, true))
 end
@@ -90,13 +90,13 @@ picker, label = selectStyle()
 assert(label == "AO3 symbols: E-reader")
 picker.buttons[1][1].callback()
 assert(style == "original" and rebuilds == 2 and dirty == 2)
-html = View.html(work, model)
+html = WorkRenderer.html(work, model)
 assert(html:find("ao3-icons/rating-mature.png", 1, true) and not html:find("ao3-icons-eink/", 1, true))
 for i, key in ipairs({ "zerafina", "zerafina_eink" }) do
     picker = selectStyle()
     picker.buttons[i + 2][1].callback()
     assert(style == key and rebuilds == i + 2)
-    html = View.html(work, model)
+    html = WorkRenderer.html(work, model)
     local folder = key == "zerafina" and "ao3-icons-zerafina/" or "ao3-icons-zerafina-eink/"
     assert(html:find(folder .. "rating-mature.png", 1, true))
     assert(Badges.relativePath("complete-yes") == folder .. "complete-yes.png")

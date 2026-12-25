@@ -8,13 +8,6 @@ local Renderer = require("ao3lib.ui.work_renderer")
 local SeriesRenderer = require("ao3lib.ui.series_renderer")
 local Window = require("ao3lib.ui.work_window")
 
-M.html = Renderer.html
-M.css = Renderer.css
-M.seriesHTML = SeriesRenderer.seriesHTML
-M.seriesRows = SeriesRenderer.seriesRows
-M.bindTitleHold = Window.bindTitleHold
-M.baseTextSize = Window.baseTextSize
-
 -- Controller kept separate from rendering so paging/connection lifecycle can
 -- be tested without a device or a MuPDF renderer.
 function M.new(context)
@@ -248,8 +241,8 @@ function M.new(context)
                 and function()
                     require("ao3lib.ui.work_bookmarks").show(context.plugin, context.series_info, "series")
                 end
-            local rows = M.seriesRows(context.series_info, open_bookmarks)
-            local html, actions, holds = M.seriesHTML(context.series_info, open_bookmarks, {
+            local rows = SeriesRenderer.seriesRows(context.series_info, open_bookmarks)
+            local html, actions, holds = SeriesRenderer.seriesHTML(context.series_info, open_bookmarks, {
                 owner = context.plugin,
                 tag = context.tag_action,
                 open = context.plugin and function() end or nil,
@@ -307,7 +300,7 @@ function M.new(context)
                 .. "</span></a></p></div>"
             actions = { reveal }
         elseif work then
-            html, actions, holds = M.html(work, context.model(work), context)
+            html, actions, holds = Renderer.html(work, context.model(work), context)
         else
             html, actions = "<p>" .. escape(_("No works found.")) .. "</p>", {}
         end

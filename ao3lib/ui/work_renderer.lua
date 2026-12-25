@@ -4,12 +4,6 @@ local M = {}
 local Bindings = require("ao3lib.ui.bindings")
 local Markup = require("ao3lib.ui.work_markup")
 
--- Keep the original renderer API available to existing callers.
-local SeriesRenderer = require("ao3lib.ui.series_renderer")
-M.seriesHTML = SeriesRenderer.seriesHTML
-M.seriesStatus = SeriesRenderer.seriesStatus
-M.css = Markup.css
-
 function M.html(work, model, options)
     local function bookmarkHTML(bookmark)
         if not bookmark then return "" end

@@ -1,9 +1,13 @@
 dofile("tests/support/network.lua")
 local WorkView = require("ao3lib.ui.work_view")
-assert(WorkView.css:find("a:link", 1, true) and not WorkView.css:find("text-decoration: underline", 1, true))
+local SeriesRenderer = require("ao3lib.ui.series_renderer")
+local WorkRenderer = require("ao3lib.ui.work_renderer")
+local Markup = require("ao3lib.ui.work_markup")
+local WorkWindow = require("ao3lib.ui.work_window")
+assert(Markup.css:find("a:link", 1, true) and not Markup.css:find("text-decoration: underline", 1, true))
 do
     local open, bookmarks = function() end, function() end
-    local series, taps, holds = WorkView.seriesHTML(
+    local series, taps, holds = SeriesRenderer.seriesHTML(
         { id = 1, title = "A & B", author = "<Writer>" },
         bookmarks,
         { open = open }
@@ -42,25 +46,25 @@ Browser.Fanfic = {
 local function model(w)
     return require("ao3lib.ui.work_model").new(Browser, w)
 end
-local html, actions = WorkView.html(work, model(work))
+local html, actions = WorkRenderer.html(work, model(work))
 assert(
     html:find('<table class="heading"><tr><td class="square">', 1, true)
         and html:find('<td class="heading-text"><h1>', 1, true),
     "The heading must keep the text alongside the AO3 square"
 )
 assert(
-    WorkView.css:find("table.heading { width: 100%%;") and WorkView.css:find("td.square { width: 4em;", 1, true),
+    Markup.css:find("table.heading { width: 100%%;") and Markup.css:find("td.square { width: 4em;", 1, true),
     "The heading must fill the available width while keeping the badge column fixed"
 )
 local tapped = {}
-local tag_html, tag_actions = WorkView.html(work, model(work), {
+local tag_html, tag_actions = WorkRenderer.html(work, model(work), {
     tag_action = function(kind, name)
         tapped[#tapped + 1] = { kind, name }
     end,
 })
 assert(tag_html:find(">First tag</span></a>", 1, true) and tag_html:find(">Fandom</span></a>", 1, true))
 assert(tag_html:find('style="color:#000000;text-decoration:none"', 1, true))
-local highlighted = WorkView.html(work, model(work), {
+local highlighted = WorkRenderer.html(work, model(work), {
     tag_action = function() end,
     is_favorite = function(name)
         return name == "First tag" or name == "Fandom"
@@ -89,13 +93,13 @@ local local_work = {
     tag_names = { "Fluff, with a comma", "Comfort" },
 }
 local_work.summary = "<p>First &amp; second</p><p>Another paragraph</p>"
-local local_html = WorkView.html(local_work, {}, { summary_html = true })
+local local_html = WorkRenderer.html(local_work, {}, { summary_html = true })
 assert(
     local_html:find("<p>First &amp; second</p><p>Another paragraph</p>", 1, true),
     "EPUB summary markup must be converted to paragraphs without showing tags"
 )
 local local_actions = {}
-local _, local_links = WorkView.html(local_work, {}, {
+local _, local_links = WorkRenderer.html(local_work, {}, {
     tag_action = function(kind, name)
         local_actions[#local_actions + 1] = { kind = kind, name = name }
     end,
@@ -221,7 +225,7 @@ local empty = WorkView.new({
     end,
 })
 empty:render()
-assert(WorkView.html({ is_deleted = true }, {}):find("Deleted work", 1, true))
+assert(WorkRenderer.html({ is_deleted = true }, {}):find("Deleted work", 1, true))
 -- Exercise the native view assembly with widget adapters, including header,
 -- HTML resource base, footer actions, live switching, replacement and close.
 local rendered = dofile("tests/support/rendered.lua")
@@ -478,11 +482,11 @@ spin.callback({ value = 20 })
 Browser.browse_window:reload()
 assert(scrollers[#scrollers].default_font_size == 20)
 fontSize = "invalid"
-assert(WorkView.baseTextSize() == 20)
+assert(WorkWindow.baseTextSize() == 20)
 fontSize = 99
-assert(WorkView.baseTextSize() == 32)
+assert(WorkWindow.baseTextSize() == 32)
 fontSize = 1
-assert(WorkView.baseTextSize() == 12)
+assert(WorkWindow.baseTextSize() == 12)
 fontSize = nil
 Config.readSetting = read
 package.loaded["ui/bidi"].mirroredUILayout = function()

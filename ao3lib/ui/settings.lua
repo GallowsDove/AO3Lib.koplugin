@@ -40,7 +40,7 @@ function M.show(owner, checkFilenameTemplate)
                     max = 32,
                     default = 20,
                     value = function()
-                        return require("ao3lib.ui.work_view").baseTextSize()
+                        return require("ao3lib.ui.work_window").baseTextSize()
                     end,
                 },
                 {

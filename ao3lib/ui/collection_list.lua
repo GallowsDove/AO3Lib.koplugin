@@ -27,7 +27,7 @@ function M.html(collection, handlers)
         updated = collection.date_posted,
     }
     local author = collection.authors and #collection.authors > 0 and handlers.author or nil
-    local html, actions, holds = require("ao3lib.ui.work_view").seriesHTML(info, handlers.bookmarks, {
+    local html, actions, holds = require("ao3lib.ui.series_renderer").seriesHTML(info, handlers.bookmarks, {
         owner = handlers.owner,
         open = handlers.works,
         works = handlers.works,
@@ -76,7 +76,7 @@ function M.show(owner, user)
     if Network.defer(function()
         M.show(owner, user)
     end) then return end
-    local View = require("ao3lib.ui.work_view")
+    local Markup = require("ao3lib.ui.work_markup")
     local function open(collection, bookmarks)
         Network.run(function()
             local ok, works, next_page
@@ -114,7 +114,7 @@ function M.show(owner, user)
                 end,
             } or nil)
         end,
-        css = View.css,
+        css = Markup.css,
         hide_actions = true,
         item_pages = true,
     })

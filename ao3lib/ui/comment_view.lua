@@ -415,7 +415,7 @@ function M.show(owner, context)
             height = math.max(1, height - self.titlebar:getHeight() - action_height - pager:getSize().h - 2 * padding),
             html_body = self.html,
             css = context.css or M.css,
-            default_font_size = Screen:scaleBySize(require("ao3lib.ui.work_view").baseTextSize()),
+            default_font_size = Screen:scaleBySize(require("ao3lib.ui.work_window").baseTextSize()),
             dialog = self,
             html_link_tapped_callback = function(link)
                 local id = tonumber((link.uri or ""):match("^ao3%-comment:(%d+)$"))
@@ -433,7 +433,7 @@ function M.show(owner, context)
             end,
         })
         if context.link_hold then
-            require("ao3lib.ui.work_view").bindTitleHold(self.scroll, function(id)
+            require("ao3lib.ui.work_window").bindTitleHold(self.scroll, function(id)
                 local action = self.links[id]
                 if action then return context.link_hold(action, state) ~= false end
             end, "ao3%-comment")
