@@ -117,6 +117,8 @@ stub('lib/bookshelf_sources', {
         return {books[fp2]}
     end,
 })
+stub('logger', {warn=function() end})
+local Modules = require('lib/bookshelf_start_menu_modules')
 local Integration = require('ao3lib.bookshelf.integration')
 local native_search = Repo.searchBooks
 Repo.searchBooks = nil
@@ -124,6 +126,12 @@ assert(not Integration.install() and #Filter.dimensions()==8, 'Unsupported versi
 Repo.searchBooks = native_search
 assert(Integration.install() and Integration.install())
 assert(#Filter.dimensions() == 18) -- Repeated ReaderUI/FileManager init adds nothing twice.
+for _, name in ipairs({"random", "distribution", "rankings", "overview"}) do
+    local key = "ao3_"..name
+    assert(Modules.get(key) == require("ao3lib.bookshelf.modules")[name])
+    assert(Modules.group(key) == 'pack:AO3Lib')
+    assert(not package.loaded["ao3lib.bookshelf."..name])
+end
 reads=0
 assert(not Filter.isActive({}) and Filter.signature({}) == '')
 assert(Filter.matches(books[fp1], Filter.compile({statuses={reading=true}})) and reads==0)

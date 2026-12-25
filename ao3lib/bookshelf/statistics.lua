@@ -1,0 +1,95 @@
+-- Deferred aggregation and per-card controls for local AO3 statistics.
+local _ = require("gettext")
+local Pool = require("ao3lib.bookshelf.pool")
+local M = {}
+
+-- Share a single deferred tally across cards with the same scope and filters.
+local cache = {}
+function M.tally(ctx, metric, aggregate)
+    local chip
+    if M.get(ctx, "scope", "all") == "chip" then
+        chip = require("lib/bookshelf_settings_store").read("active_chip", "recent")
+    end
+    local filter = M.get(ctx, "filter", {})
+    local Repo = require("lib/bookshelf_book_repository")
+    local epoch = Repo.cacheEpoch and Repo.cacheEpoch()
+    local key = metric.."|"..(chip or "").."|"..require("lib/bookshelf_filter").signature(filter)
+    local now = os.time()
+    for id, item in pairs(cache) do
+        if item.epoch ~= epoch or now-item.at >= 30 then cache[id] = nil end
+    end
+    local entry = cache[key]
+    if not entry then
+        entry = {at=now, epoch=epoch, listeners={}}
+        cache[key] = entry
+        require("ui/uimanager"):scheduleIn(0.05, function()
+            local ok, result = pcall(function() return aggregate(Pool.books(chip, filter)) end)
+            if not ok then require("logger").warn("AO3 statistics:", result) end
+            entry.data = ok and result or {error=true}
+            for refresh in pairs(entry.listeners) do refresh() end
+            entry.listeners = nil
+        end)
+    end
+    if entry.listeners and ctx.refresh then entry.listeners[ctx.refresh] = true end
+    return entry.data
+end
+
+function M.get(ctx, key, default)
+    if ctx.config then return ctx.config:get("ao3_"..key, default) end
+    return default
+end
+
+function M.settings(ctx, card, configure)
+    if not ctx.config then return end
+    local Kit = require("lib/bookshelf_module_kit")
+    local Filter = require("lib/bookshelf_filter")
+    local dialog
+    local function option(key, value, label, default)
+        return Kit.radioRow{
+            label=label, active=M.get(ctx, key, default)==value,
+            on_pick=function()
+                ctx.config:set("ao3_"..key, value)
+                Kit.settingsReopen(ctx, dialog, card.show_settings)
+            end,
+        }
+    end
+    local function filters() return M.get(ctx, "filter", {}) end
+    local function edit()
+        Pool.edit(ctx, dialog, filters, function(value)
+            ctx.config:set("ao3_filter", value)
+        end, card.show_settings)
+    end
+    local buttons = {}
+    local function pairsOf(key, options, default)
+        for i, item in ipairs(options) do
+            if i % 2 == 1 then buttons[#buttons+1] = {} end
+            local row = buttons[#buttons]
+            row[#row+1] = option(key, item[1], item[2], default)
+        end
+    end
+    local function open(fn)
+        require("ui/uimanager"):close(dialog)
+        fn()
+    end
+    configure(buttons, pairsOf, option, open)
+    buttons[#buttons+1] = {{text=_("Source"), enabled=false}}
+    pairsOf("scope", {{"chip", _("Current shelf")}, {"all", _("All AO3 works")}}, "all")
+    buttons[#buttons+1] = {{text=_("Filters").." · "..Filter.summary(filters()), callback=edit}}
+    dialog = require("ui/widget/buttondialog"):new(Kit.withClose{
+        title=card.title, title_align="center", width_factor=0.9, buttons=buttons,
+    })
+    require("ui/uimanager"):show(dialog)
+end
+
+function M.cycle(ctx, styles, default)
+    if not ctx.config then return end
+    local chart = M.get(ctx, "chart", default)
+    for i, style in ipairs(styles) do
+        if style[1] == chart then
+            ctx.config:set("ao3_chart", styles[i % #styles + 1][1])
+            return
+        end
+    end
+end
+
+return M

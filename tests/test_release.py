@@ -26,6 +26,15 @@ class ReleaseTests(unittest.TestCase):
                 self.assertTrue(all(name.startswith(prefix) for name in names))
                 self.assertTrue({prefix + '_meta.lua', prefix + 'main.lua',
                                  prefix + 'LICENSE', prefix + 'assets/SOURCES.txt',
+                                 prefix + 'ao3lib/bookshelf/modules.lua',
+                                 prefix + 'ao3lib/bookshelf/previews.lua',
+                                 prefix + 'ao3lib/bookshelf/random.lua',
+                                 prefix + 'ao3lib/bookshelf/distribution.lua',
+                                 prefix + 'ao3lib/bookshelf/rankings.lua',
+                                 prefix + 'ao3lib/bookshelf/overview.lua',
+                                 prefix + 'ao3lib/bookshelf/statistics.lua',
+                                 prefix + 'ao3lib/bookshelf/charts.lua',
+                                 prefix + 'ao3lib/bookshelf/pool.lua',
                                  prefix + 'ao3lib/ui/menu.lua', prefix + 'assets/ao3.svg',
                                  prefix + 'assets/ao3-icons/COPYING',
                                  prefix + 'assets/ao3-icons-zerafina/LICENSE'} <= names)

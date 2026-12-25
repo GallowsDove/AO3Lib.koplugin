@@ -18,12 +18,17 @@ function M.style()
     -- Keep the previous choice until a style is explicitly selected.
     return Config:readSetting('ao3_eink_symbols',false) and 'eink' or 'original'
 end
-function M.relativePath(icon)
-    return styles[M.style()]..icon..'.png'
+function M.relativePath(icon, monochrome)
+    local style = M.style()
+    if monochrome then
+        if style == "original" then style = "eink"
+        elseif style == "zerafina" then style = "zerafina_eink" end
+    end
+    return styles[style]..icon..'.png'
 end
 
-function M.assetPath(icon)
-    return asset_dir .. M.relativePath(icon)
+function M.assetPath(icon, monochrome)
+    return asset_dir .. M.relativePath(icon, monochrome)
 end
 
 function M.refresh()
@@ -95,6 +100,11 @@ function M.provider(book, w, h, ctx)
     if type(w) ~= "number" or type(h) ~= "number" or w < 16 or h < 16 then return nil end
     local data = require("ao3lib.bookshelf.metadata").get(book.filepath, false, book._ao3_fields)
     if not data then return nil end
+    return M.grid(data, w, h, ctx)
+end
+
+-- Also used by the picker, which has no file or catalog record.
+function M.grid(data, w, h, ctx)
     ctx = ctx or {}
     local Screen = require("device").screen
     local gap = math.max(1, Screen:scaleBySize(2))

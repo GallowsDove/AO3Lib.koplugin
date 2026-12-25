@@ -219,6 +219,18 @@ function DownloadedFanfics.getAll()
 end
 
 -- Saved state only; callers must establish file identity separately.
+-- Statistics only need scalar fields, not copies of whole chapter histories.
+function DownloadedFanfics.counters(fanficId)
+    local work = downloaded_fanfics[tostring(fanficId)]
+    if not work then return {} end
+    return {kudos=work.kudos, bookmarks=work.bookmarks, comments=work.comments, hits=work.hits}
+end
+
+function DownloadedFanfics.kudos(fanficId)
+    local work = downloaded_fanfics[tostring(fanficId)]
+    return work and work.kudos
+end
+
 function DownloadedFanfics.get(fanficId)
     return deepcopy(downloaded_fanfics[tostring(fanficId)])
 end

@@ -30,8 +30,13 @@ function M.fromWork(work)
     count, total = tonumber(count), tonumber(total)
     local completion = "unknown"
     if count then completion = total and count >= total and "complete" or "in_progress" end
+    local series = {}
+    for _, entry in ipairs(work.series or {}) do
+        if entry.id then series[#series+1] = tostring(entry.id) end
+    end
     local result = {
         id = tostring(work.id),
+        series_ids = series,
         title = work.title,
         wordcount = work.wordcount,
         chapters = work.chapters,

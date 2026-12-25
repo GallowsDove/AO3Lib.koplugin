@@ -207,6 +207,12 @@ function M.install()
         end
         return out
     end
+    local ok_modules, Modules = pcall(require, "lib/bookshelf_start_menu_modules")
+    if ok_modules and type(Modules.register) == "function" then
+        for __, card in pairs(require("ao3lib.bookshelf.modules")) do
+            Modules.register(card.key, card)
+        end
+    end
     Filter._fanfic_bookshelf_installed = true
     require("ao3lib.bookshelf.details").install(Repo)
     return true
