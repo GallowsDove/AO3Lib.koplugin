@@ -15,29 +15,30 @@ function M.metrics()
     return {count=count, pending=pending, hits=hits, misses=misses}
 end
 
-function M.tally(ctx, metric, aggregate)
+function M.tally(ctx, metric, aggregate, unread_chapters)
     local chip
     if M.get(ctx, "scope", "all") == "chip" then
         chip = require("lib/bookshelf_settings_store").read("active_chip", "recent")
     end
     local filter = M.get(ctx, "filter", {})
-    local Repo = require("lib/bookshelf_book_repository")
-    local epoch = Repo.cacheEpoch and Repo.cacheEpoch()
+    local revision = Pool.revision()
+    local progress = Pool.progressRevision(filter, unread_chapters)
     local key = metric.."|"..(chip or "").."|"..require("lib/bookshelf_filter").signature(filter)
     local now = os.time()
     for id, item in pairs(cache) do
-        if item.epoch ~= epoch or now-item.at >= 30 then cache[id] = nil end
+        if item.revision ~= revision or now-item.at >= 30 then cache[id] = nil end
     end
     local entry = cache[key]
-    if entry then
+    if entry and entry.progress == progress then
         hits = hits + 1
     else
         misses = misses + 1
-        entry = {at=now, epoch=epoch, listeners={}}
+        entry = {at=now, revision=revision, progress=progress, listeners={}}
         cache[key] = entry
         require("ui/uimanager"):scheduleIn(0.05, function()
             local ok, result = pcall(function() return aggregate(Pool.books(chip, filter)) end)
             if not ok then require("ao3lib.core.logger").warn("AO3 statistics:", result) end
+            entry.progress = Pool.progressRevision(filter, unread_chapters)
             entry.data = ok and result or {error=true}
             for refresh in pairs(entry.listeners) do refresh() end
             entry.listeners = nil

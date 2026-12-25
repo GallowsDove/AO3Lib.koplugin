@@ -175,6 +175,26 @@ mod.render(other)
 flush()
 assert(mod.render(other).text=="No matching AO3 works")
 
+-- Publishing the AO3 catalog no longer bumps the native repository epoch.
+local revision=0
+require("lib/bookshelf_sources").revision=function(id)
+    assert(id=="ao3_downloaded")
+    return revision
+end
+books={{_ao3_fields={}}}
+revision=revision+1
+mod.render(other)
+flush()
+assert(paint(other).labels[1][1]=="?")
+local warm_reads=reads
+mod.render(other)
+assert(#jobs==0 and reads==warm_reads)
+books={}
+revision=revision+1
+mod.render(other)
+flush()
+assert(mod.render(other).text=="No matching AO3 works")
+
 -- A current shelf can have hundreds of non-AO3 books ahead of the first match.
 stub("lib/bookshelf_tab_model", {getById=function(id) return {id=id} end, isShelves=function() return false end})
 local sources = require("lib/bookshelf_sources")

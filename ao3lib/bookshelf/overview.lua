@@ -24,7 +24,7 @@ local function selection(ctx)
         if labels[key] and not seen[key] then items[#items+1]=key; seen[key]=true end
     end
     if #items == 0 then return {unpack(defaults)} end
-    return items
+    return items, seen.unread_chapters
 end
 
 local function number(value)
@@ -162,12 +162,12 @@ end
 
 function M.render(ctx)
     local Charts = require("ao3lib.bookshelf.charts")
-    local keys = selection(ctx)
+    local keys, unread_chapters = selection(ctx)
     local sorted = {unpack(keys)}
     table.sort(sorted)
     local data = Stats.tally(ctx, "overview:"..table.concat(sorted, ","), function(books)
         return summarize(books, keys)
-    end)
+    end, unread_chapters)
     if not data then return Charts.message(ctx, _("Counting works…")) end
     if data.error then return Charts.message(ctx, _("AO3 library unavailable")) end
     if data.works == 0 then return Charts.message(ctx, _("No matching AO3 works")) end

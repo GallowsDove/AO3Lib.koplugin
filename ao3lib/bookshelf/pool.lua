@@ -3,6 +3,24 @@ local _ = require("gettext")
 local M = {}
 local source = {kind="ao3_downloaded"}
 
+-- Newer Bookshelf versions publish source changes independently of the
+-- repository epoch. Older versions invalidate the repository directly.
+function M.revision()
+    local Repo = require("lib/bookshelf_book_repository")
+    local Sources = require("lib/bookshelf_sources")
+    local epoch = Repo.cacheEpoch and Repo.cacheEpoch() or 0
+    local revision = Sources.revision and Sources.revision(source.kind) or 0
+    return epoch..":"..revision
+end
+
+function M.progressRevision(filter, unread_chapters)
+    local unread = filter and filter.ao3_unread
+    if unread_chapters or (type(unread) == "table" and next(unread)) then
+        local History = require("ao3lib.library.history")
+        return History.revision and History.revision() or 0
+    end
+end
+
 -- Intersect with the local catalogue by path. Never query a paged source
 -- (including when it is nested inside a shelf of shelves).
 local function onShelf(books, chip)

@@ -21,8 +21,8 @@ local function scope()
     end
 end
 
-local function pick(chip)
-    local matches = Pool.books(chip, filters())
+local function pick(chip, filter)
+    local matches = Pool.books(chip, filter)
     if #matches == 0 then return end
     local i = math.random(#matches)
     if #matches > 1 and matches[i].filepath == exclude then
@@ -38,9 +38,8 @@ end
 -- Keep the displayed pick stable during layout probes and focus changes.
 local function current(ctx)
     local chip = scope()
-    local Repo = require("lib/bookshelf_book_repository")
-    local epoch = Repo.cacheEpoch and Repo.cacheEpoch()
-    if cached and cached.chip == chip and cached.epoch == epoch and os.time()-cached.at < 25 then
+    if cached and cached.chip == chip and cached.revision == Pool.revision()
+            and cached.progress == Pool.progressRevision(filters()) and os.time()-cached.at < 25 then
         return cached
     end
     cached = nil
@@ -49,10 +48,10 @@ local function current(ctx)
         pending = job
         require("ui/uimanager"):scheduleIn(0.05, function()
             if pending ~= job then return end
-            local selected = scope()
-            local ok, book = pcall(pick, selected)
+            local selected, filter = scope(), filters()
+            local ok, book = pcall(pick, selected, filter)
             if not ok then require("ao3lib.core.logger").warn("AO3 random book:", book); book = nil end
-            cached = {chip=selected, epoch=epoch,
+            cached = {chip=selected, revision=Pool.revision(), progress=Pool.progressRevision(filter),
                 at=os.time(), book=book}
             pending, exclude = nil, nil
             for refresh in pairs(job) do refresh() end

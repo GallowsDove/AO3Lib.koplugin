@@ -57,13 +57,17 @@ mod.on_tap(ctx)
 assert(mod.render(ctx).Words=="18,000" and not job)
 v=render({"median","longest","shortest","average","per_chapter","series","complete","in_progress","oneshots"})
 assert(table.concat(v,"|")=="6,000|9,000|3,000|6,000|3,000|2|2|1|1")
+local progress=0
 stub("ao3lib.library.history",{
-    get=function() return {chapter_data={{read=true}}} end,
+    revision=function() return progress end,
+    get=function() return {chapter_data={{read=progress==0}}} end,
 })
 v=render({"kudos","comments","bookmarks","hits"})
 assert(#v==6 and v.Works=="3")
 v=render({"kudos","comments","bookmarks","hits","unread_chapters","unread","finished"})
 assert(table.concat(v,"|")=="3|1|1")
+progress=progress+1
+assert(render(cfg.ao3_metrics)[1]=="6")
 repo.timeLeftMinutes=function(fp) if fp=="2.epub" then return 7 end end
 repo._sidecarMd5=identity
 repo._bookPace=function(fp)

@@ -117,6 +117,31 @@ assert(not mod.keep_open() and roll()[4].square=="a.epub")
 mod.on_tap(ctx)
 assert(opened=="a.epub")
 
+-- The repository epoch stays fixed while discovery publishes the first work.
+local revision=0
+require("lib/bookshelf_sources").revision=function(id)
+    assert(id=="ao3_downloaded")
+    return revision
+end
+books={}
+assert(roll().text=="No matching AO3 works")
+books={{filepath="a.epub",title="A",status="unread"}}
+revision=revision+1
+assert(roll()[4].square=="a.epub")
+assert(mod.render(ctx)[4].square=="a.epub" and #jobs==0)
+books={}
+revision=revision+1
+assert(roll().text=="No matching AO3 works")
+
+assert(not package.loaded["ao3lib.library.history"])
+local progress=0
+stub("ao3lib.library.history",{revision=function() return progress end})
+store[prefix.."filter"]={ao3_unread={unread=true}}
+assert(roll().text=="No matching AO3 works")
+progress=progress+1
+assert(roll().text=="No matching AO3 works")
+assert(mod.render(ctx).text=="No matching AO3 works" and #jobs==0)
+
 for _, choice in ipairs({{5,1}, {5,2}, {4,1}}) do
     mod.show_settings(ctx)
     shown.buttons[choice[1]][choice[2]].on_pick()
