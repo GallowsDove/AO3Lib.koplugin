@@ -22,8 +22,12 @@ local function validEpub(partial)
         if signature ~= "PK\003\004" then return false end
         reader = require("ffi/archiver").Reader:new()
         if not reader:open(partial) then return false end
+        local count = 0
         for _ in reader:iterate() do
+            count = count + 1
+            if count > 10000 then return false end
         end
+        if reader.err then return false end
         return reader.entries["META-INF/container.xml"]
             and reader.entries.mimetype
             and reader:extractToMemory("mimetype") == "application/epub+zip"

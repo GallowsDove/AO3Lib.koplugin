@@ -61,5 +61,45 @@ local cancelled = assert(DownloadFile.reserveWorker(destination, true))
 write(cancelled.path, "incomplete")
 cancelled.cleanup()
 assert(not read(cancelled.path) and read(destination) == "complete")
+-- Required entries may be visible even when iteration fails later.
+local entries, read_error, closes = 0, nil, 0
+local Reader = {}
+function Reader:new()
+    return setmetatable({ entries = { mimetype = {}, ["META-INF/container.xml"] = {} } }, { __index = self })
+end
+function Reader:open()
+    return true
+end
+function Reader:iterate()
+    local i = 0
+    return function()
+        i = i + 1
+        if i <= entries then return i end
+        self.err = read_error
+    end
+end
+function Reader:extractToMemory()
+    return "application/epub+zip"
+end
+function Reader:close()
+    closes = closes + 1
+end
+package.loaded["ffi/archiver"] = { Reader = Reader }
+local function download(count, err)
+    entries, read_error = count, err
+    return DownloadFile.write(destination, true, nil, nil, function(path)
+        partial = path
+        return DownloadFile.stream(path, function(sink)
+            assert(sink("PK\003\004archive"))
+            return { success = true }
+        end)
+    end)
+end
+assert(not download(2, "read error").success and closes == 1)
+assert(read(destination) == "complete" and not read(partial))
+assert(not download(10001).success and closes == 2)
+assert(read(destination) == "complete" and not read(partial))
+assert(download(10000).success and closes == 3)
+assert(read(destination) == "PK\003\004archive" and not read(partial))
 os.remove(destination)
 print("PASS: failed writes, pre-commit errors, rename failures, parent commits and cancellation cleanup")
