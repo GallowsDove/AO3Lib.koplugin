@@ -78,7 +78,13 @@ local function ensureScan(force, done)
         state.waiters=state.waiters or {}
         state.waiters[#state.waiters+1]=done
     end
-    if state.busy or (not force and not state.dirty) then return end
+    if state.busy then return end
+    -- Check expiry on shelf access only. Idle devices need no timer.
+    if not force and not state.dirty then
+        if require("ao3lib.core.config"):readSetting("periodic_library_scan",false)~=true then return end
+        local minutes=require("ao3lib.bookshelf.scan_interval").minutes()
+        if os.time()-state.completed<minutes*60 then return end
+    end
     state.busy, state.dirty=true, false
     local initial=state.works==nil
     local epub_revision=initial and Epub.revision and Epub.revision()
@@ -103,6 +109,7 @@ local function ensureScan(force, done)
         trace("discovery finished", "works", count, "changed", tostring(not not changed),
             "error", tostring(err or "none"))
         state.works=works
+        state.completed=os.time()
         if changed then revision=revision+1 end
         if err then state.dirty=true;require("ao3lib.core.logger").warn("AO3 shelf discovery:",err) end
         finishWaiters()
@@ -148,6 +155,7 @@ function M.acceptScan(paths,works)
         if signature~=state.signature and cache then cache:clear() end
     end
     state.signature,state.works,state.busy,state.dirty=signature,works,false,false
+    state.completed=os.time()
     publish(works)
     revision=revision+1
     finishWaiters()

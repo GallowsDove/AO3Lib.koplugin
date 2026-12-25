@@ -8,7 +8,13 @@ package.loaded['lib/bookshelf_sources']=Sources
 package.loaded['lib/bookshelf_settings_store'].generation=function() return 1 end
 local Sort=require('lib/bookshelf_sort_engine')
 local folder,home='/downloads','/home'
-package.loaded["ao3lib.core.config"]={readSetting=function() return folder end}
+local periodic,minutes
+package.loaded["ao3lib.core.config"]={readSetting=function(_,key,default)
+    if key=='fanfic_folder_path' then return folder end
+    if key=='periodic_library_scan' then return periodic end
+    if key=="library_scan_interval_minutes" then return minutes or default end
+    return default
+end}
 package.loaded['apps/filemanager/filemanagerutil']={getHomeFolder=function() return home end}
 local works={
     ['/downloads/one.epub']={id='1',path='/downloads/one.epub',title='Beta',authors={'Writer','Coauthor'},
@@ -109,7 +115,7 @@ Sources.get('ao3_downloaded').refresh({},nil,function() refreshed=true end)
 assert(not refreshed and #scans==2)
 complete(2,{one=works['/downloads/one.epub']})
 assert(refreshed and #Sources.list('ao3_downloaded')==1)
--- Changing roots cancels an in-flight scan and rejects its stale completion.
+-- Periodic discovery is disabled by default.
 local now=os.time
 os.time=function() return now()+86400 end
 Sources.list('ao3_downloaded')
@@ -123,6 +129,7 @@ Extension.libraryChanged();Extension.libraryChanged()
 assert(#scheduled==1)
 table.remove(scheduled,1)()
 assert(#scans==3)
+-- Changing roots cancels an in-flight scan and rejects its stale completion.
 folder='/different';Sources.list('ao3_downloaded');assert(#scans==4 and scans[3].cancelled())
 assert(#Sources.list('ao3_downloaded')==0)
 complete(3,{one=works['/downloads/one.epub']})
@@ -140,5 +147,23 @@ Extension.acceptScan({'/downloads',home},{one=works['/downloads/one.epub']})
 assert(#Sources.list('ao3_downloaded')==0,'Reject manual results for previous roots')
 Extension.acceptScan({folder,home},{unknown=works['/home/unknown.epub']})
 assert(#Sources.list('ao3_downloaded')==1 and #scans==6,'Reuse manual discovery without another walk')
+local clock=1000
+os.time=function() return clock end
+periodic=true
+Extension.acceptScan({folder,home},{})
+clock=1599;Sources.list('ao3_downloaded');assert(#scans==6)
+clock=1600;Sources.list('ao3_authors');Sources.list('ao3_fandoms');assert(#scans==7)
+clock=1620;complete(7,{})
+minutes=3
+clock=1799;Sources.list('ao3_downloaded');assert(#scans==7,'Measure from completion')
+clock=1800;Sources.list("ao3_downloaded");assert(#scans==8)
+complete(8,{})
+Extension.libraryChanged();table.remove(scheduled,1)();assert(#scans==9)
+complete(9,{})
+Sources.get('ao3_downloaded').refresh({},nil,function() end);assert(#scans==10)
+complete(10,{})
+periodic=false
+clock=3000;Sources.list('ao3_downloaded');assert(#scans==10)
+os.time=now
 assert(not Extension.install({}), 'older Bookshelf must remain usable')
 print('PASS: source picker; asynchronous read-only roots scan; coauthors/multiple fandoms/unknown metadata; native filters/sort/page; offline local records; saved group scope; refresh/deletion/root changes; idempotence/older API')

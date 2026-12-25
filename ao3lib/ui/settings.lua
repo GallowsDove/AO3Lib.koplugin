@@ -8,6 +8,7 @@ local _=require('gettext')
 local M={}
 function M.show(owner,checkFilenameTemplate)
     local Pacing=require('ao3lib.updates.pacing')
+    local ScanInterval=require('ao3lib.bookshelf.scan_interval')
     local groups={
         {title=_('Reading and display'),options={
             {text=_('Work view controls…'),type='Action',callback=function() require('ao3lib.ui.work_view_help').show() end},
@@ -68,6 +69,9 @@ function M.show(owner,checkFilenameTemplate)
                 changed=function() local overlay=package.loaded['ao3lib.ui.update_overlay'];if overlay then overlay.refresh() end end},
         }},
         {title=_('Advanced'),options={
+            {text=_('Periodic library scan'),key='periodic_library_scan',type='Bool',default=false},
+            {text=_('Library scan interval'),key=ScanInterval.key,type='Number',min=ScanInterval.min,max=ScanInterval.max,
+                default=ScanInterval.default,unit=_('min'),title=_('Library scan interval (minutes)'),value=ScanInterval.minutes},
             {text=_('Log level'),key='log_level',type='Choice',default='info',
                 choices={{'debug',_('Debug')},{'info',_('Info')},{'warn',_('Warning')},
                     {'error',_('Error')},{'off',_('Off')}},

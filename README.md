@@ -44,10 +44,6 @@ Typical plugin locations:
 
 For manual updates, replace the plugin folder and restart KOReader. Bookshelf integration is optional and requires a compatible version of [Bookshelf](https://github.com/AndyHazz/bookshelf.koplugin).
 
-## Refreshing Bookshelf
-
-AO3Lib checks the download folder and KOReader home folder at startup and after library changes. If you copy, move, or delete EPUBs outside KOReader while it is running, choose **AO3Lib → Settings → Library maintenance → Rescan library** to update the shelves.
-
 ## Credits
 
 Original plugin by [IntrovertedMage](https://github.com/IntrovertedMage/AO3Downloader.koplugin). The missing-cover badge design is inspired by [AO3 Plus](https://github.com/gin7uro/koreader-ao3-plus), using AO3's official symbols; asset sources and license are included in [assets/ao3-icons](assets/ao3-icons).

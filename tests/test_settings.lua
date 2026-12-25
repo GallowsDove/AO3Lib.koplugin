@@ -156,6 +156,18 @@ assert(table.concat(events,',')=='tag menu,work menu,work menu,author open,brows
 print('PASS: existing rendered links honor independent and disabled bindings, including tag browsing')
 
 Menu:onOpenSettings();find('Advanced').callback()
+local scan='Periodic library scan'
+assert(find(scan).mandatory=='Off')
+find(scan).callback();shown.buttons[1][1].callback()
+assert(values.periodic_library_scan==true and find(scan).mandatory=='On')
+local interval=find('Library scan interval')
+assert(interval.mandatory=='10 min')
+interval.callback()
+assert(shown.default_value==10 and shown.value_min==1 and shown.value_max==1440)
+shown.callback{value=25}
+assert(values.library_scan_interval_minutes==25 and find('Library scan interval').mandatory=='25 min')
+find(scan).callback();shown.buttons[2][1].callback()
+assert(values.periodic_library_scan==false and find(scan).mandatory=='Off')
 assert(find('Log level').mandatory=='Info')
 find('Log level').callback()
 assert(shown.buttons[2][1].checked_func())
