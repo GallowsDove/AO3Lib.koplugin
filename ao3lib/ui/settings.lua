@@ -73,11 +73,12 @@ function M.show(owner,checkFilenameTemplate)
             {text=_('Library scan interval'),key=ScanInterval.key,type='Number',min=ScanInterval.min,max=ScanInterval.max,
                 default=ScanInterval.default,unit=_('min'),title=_('Library scan interval (minutes)'),value=ScanInterval.minutes},
             {text=_('Log level'),key='log_level',type='Choice',default='info',
-                choices={{'debug',_('Debug')},{'info',_('Info')},{'warn',_('Warning')},
+                choices={{'performance',_('Performance')},{'debug',_('Debug')},{'info',_('Info')},{'warn',_('Warning')},
                     {'error',_('Error')},{'off',_('Off')}},
                 changed=function()
-                    if Config:readSetting('log_level')=='debug' and not require('dbg').is_on then
-                        UI:show(InfoMessage:new{text=_('KOReader debug logging is off. Enable it to see AO3Lib debug messages.')})
+                    local level=Config:readSetting('log_level')
+                    if (level=='debug' or level=='performance') and not require('dbg').is_on then
+                        UI:show(InfoMessage:new{text=_('KOReader debug logging is off. Enable it to see AO3Lib debug and performance messages.')})
                     end
                 end},
             {text=_('AO3 URL'),key='AO3_domain',type='String',default='https://archiveofourown.org'},

@@ -115,6 +115,10 @@ function M.append(repo, out, query, limit)
     searches = searches + 1
     last_hits, last_misses, last_added = hits - reused, misses - built, #out - before
     last_ms = started and time.to_ms(time.now() - started)
+    if last_ms then
+        require("ao3lib.core.logger").perf("bookshelf search: hits=%d misses=%d added=%d cached=%d bytes=%d elapsed_ms=%.2f",
+            last_hits, last_misses, last_added, count, bytes, last_ms)
+    end
 end
 
 return M

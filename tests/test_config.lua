@@ -79,12 +79,16 @@ for _,method in ipairs({'dbg','info','warn','err'}) do
 end
 local function checkLogs(expected)
     messages={}
-    logger.dbg();logger.info();logger.warn();logger.err()
+    logger.perf("test");logger.dbg();logger.info();logger.warn();logger.err()
     assert(table.concat(messages,',')==expected)
 end
 checkLogs('info,warn,err')
 Config:saveSetting('log_level','debug')
 checkLogs('dbg,info,warn,err')
+assert(logger.isDebug() and not logger.isPerformance())
+Config:saveSetting('log_level','performance')
+checkLogs('dbg,dbg,info,warn,err')
+assert(logger.isDebug() and logger.isPerformance())
 Config:saveSetting('log_level','warn')
 checkLogs('warn,err')
 logger.setLevel(nil)

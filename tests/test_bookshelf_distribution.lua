@@ -2,6 +2,7 @@
 package.path = './?.lua;' .. package.path
 local function stub(name, value) package.loaded[name] = value end
 local function identity(v) return v end
+stub('logger',{})
 stub("gettext", identity)
 stub("ao3lib.core.config", {readSetting=function(_,key,default) return default end})
 local jobs, reads, epoch, books, shown = {}, 0, 0, {}

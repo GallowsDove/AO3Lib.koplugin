@@ -8,6 +8,7 @@ local Scope = require("ao3lib.ui.update_scope")
 local Filters = require("ao3lib.ui.library_filters")
 local Format = require("ao3lib.core.format")
 local _ = require("gettext")
+local logger = require("ao3lib.core.logger")
 local M = {}
 local previous
 local previous_native
@@ -98,6 +99,8 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
         return work
     end
     local function rebuildScope()
+        local started=logger.isPerformance() and logger.nowMs()
+        local report=started and require("ao3lib.library.history").profileLookups()
         scope,ordered={},{}
         local records={}
         for _,entry in ipairs(session.entries) do
@@ -111,7 +114,13 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
                 end
             end
         end
+        local filtered=started and logger.nowMs()
         Filters.sort(ordered,view.sort,records)
+        if started then
+            logger.perf("review scope: works=%d selected=%d filter_ms=%.2f sort_ms=%.2f",
+                #session.entries,#ordered,filtered-started,logger.nowMs()-filtered)
+            report("review")
+        end
     end
     rebuildScope()
     local menu, refresh, release_awake, header, unsubscribe

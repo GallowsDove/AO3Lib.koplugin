@@ -46,6 +46,12 @@ Typical plugin locations:
 
 For manual updates, replace the plugin folder and restart KOReader. Bookshelf integration is optional and requires a compatible version of [Bookshelf](https://github.com/AndyHazz/bookshelf.koplugin).
 
+## Performance logging
+
+Enable KOReader debug logging and choose **AO3Lib → Settings → Advanced → Log level → Performance**. This includes Debug messages and adds lines prefixed with `AO3 PERF` in KOReader's `crash.log`. Restart KOReader to capture startup and the first history load. Open Downloaded works, try a reading filter, then reopen the list to compare cold and warm timings.
+
+Times are in milliseconds. History loading is included in the enclosing operation but excluded from lookup timings. Discovery's scheduled wait includes time spent waiting for the UI loop. List UI time covers synchronous widget updates and excludes the physical screen refresh. Switch back to **Info** after testing. Share only the relevant lines because the full debug log can contain private information.
+
 ## Credits
 
 Original plugin by [IntrovertedMage](https://github.com/IntrovertedMage/AO3Downloader.koplugin). The missing-cover badge design is inspired by [AO3 Plus](https://github.com/gin7uro/koreader-ao3-plus), using AO3's official symbols; asset sources and license are included in [assets/ao3-icons](assets/ao3-icons).

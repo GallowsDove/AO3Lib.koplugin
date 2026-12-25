@@ -37,10 +37,22 @@ Menu.fanfic=plugin
 local a={id='1',path='/books/1.epub',title='First',author='Writer',chapters='1/1',wordcount='12345',fandoms={'Fandom'}}
 local b={id='2',path='/books/2.epub',title='Second',author='Writer, Other',chapters='3/3',wordcount='34567',fandoms={'Fandom', 'Other Fandom'}}
 local c={id='3',path='/books/3.epub',title='Third',author='Other',chapters='1/?'}
+local log=require('ao3lib.core.logger')
+local lines,clock={},0
+package.loaded['ui/time']={monotonic=function() clock=clock+1000;return clock end,to_us=function(t) return t end}
+package.loaded.logger.dbg=function(line) lines[#lines+1]=line end
+History.profileLookups=function() return function(label) assert(label=='downloaded') end end
+log.setLevel('performance')
 local window=Menu:onViewDownloadedFanfics()
 assert(window.title=='Downloaded works' and #window.item_table==0 and window.library_model.notice:find('Loading',1,true))
 local pending=jobs[#jobs]
 snapshot={['1']=a,['2']=b,['3']=c};pending.done(snapshot)
+log.setLevel('info')
+local timings=table.concat(lines,'\n')
+assert(timings:find('AO3 PERF downloaded validation: success=true',1,true))
+assert(timings:find('AO3 PERF downloaded merge: source=validated works=3',1,true))
+assert(timings:find('works=3 visible=3 sort_ms=1.00 filter_rows_ms=1.00 ui_ms=1.00 total_ms=3.00',1,true))
+assert(not timings:find('/books/',1,true))
 assert(window.library_model.total==3 and #window.item_table==3)
 local AccountActions=require('ao3lib.ui.work_account_actions')
 local originalAccountShow=AccountActions.show

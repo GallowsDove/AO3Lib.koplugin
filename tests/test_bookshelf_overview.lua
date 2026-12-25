@@ -2,6 +2,7 @@
 package.path='./?.lua;'..package.path
 local function stub(name,value) package.loaded[name]=value end
 local function identity(v) return v end
+stub('logger',{})
 stub("gettext",identity)
 local job, shown
 stub("ui/uimanager",{

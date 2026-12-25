@@ -9,6 +9,7 @@ local history_file_path
 local downloaded_fanfics = {}
 local revision = 0
 local progress_reads, full_reads = 0, 0
+local progress_ms, full_ms = 0, 0
 local progress_dirty, save_scheduled, worker
 local waiters = {}
 local startBackgroundSave
@@ -24,6 +25,17 @@ function DownloadedFanfics.metrics()
     for __ in pairs(downloaded_fanfics) do count = count + 1 end
     return {loaded=loaded_stamp~=nil, count=count,
         progress_reads=progress_reads, full_reads=full_reads, dirty=progress_dirty, saving=worker~=nil}
+end
+
+-- Snapshot counters around synchronous batches only. Loading and decoding
+-- have separate timings so they do not inflate the first lookup.
+function DownloadedFanfics.profileLookups()
+    if not logger.isPerformance() then return end
+    local progress, full, summary_time, copy_time = progress_reads, full_reads, progress_ms, full_ms
+    return function(label)
+        logger.perf("%s lookups: progress=%d progress_ms=%.2f full=%d full_ms=%.2f",
+            label, progress_reads-progress, progress_ms-summary_time, full_reads-full, full_ms-copy_time)
+    end
 end
 
 function DownloadedFanfics.revision() return revision end
@@ -207,6 +219,7 @@ function DownloadedFanfics.load()
     history_file_path = history_file_path or Persistent.path("fanfic_history.json")
     local stamp = historyStamp()
     if loaded_stamp == stamp then return end
+    local started = logger.isPerformance() and logger.nowMs()
     local file, err = io.open(history_file_path, "r")
     if not file then
         logger.dbg("No work history file found. Starting fresh.")
@@ -217,14 +230,18 @@ function DownloadedFanfics.load()
     local content = file:read("*a")
     file:close()
 
+    local read_at = started and logger.nowMs()
     local history, _, err = json.decode(content)
+    local decoded_at = started and logger.nowMs()
     if not history then
         logger.err("Failed to load work history:", err)
         return
     end
 
     -- Normalize fields for all loaded fanfics
+    local count = 0
     for _, fanfic in pairs(history) do
+        count = count + 1
         fanfic.id = tostring(fanfic.id)
         Fields.normalize(fanfic, {"fandoms", "relationships", "characters", "tags"})
     end
@@ -232,6 +249,11 @@ function DownloadedFanfics.load()
     downloaded_fanfics = history
     loaded_stamp = stamp
     revision = revision + 1
+    if started then
+        local finished = logger.nowMs()
+        logger.perf("history load: bytes=%d works=%d read_ms=%.2f decode_ms=%.2f normalize_ms=%.2f total_ms=%.2f",
+            #content, count, read_at-started, decoded_at-read_at, finished-decoded_at, finished-started)
+    end
     logger.dbg("Work history loaded successfully.")
 end
 
@@ -245,7 +267,10 @@ end
 function DownloadedFanfics.get(fanficId)
     ensureLoaded()
     full_reads = full_reads + 1
-    return deepcopy(downloaded_fanfics[tostring(fanficId)])
+    local started = logger.isPerformance() and logger.nowMs()
+    local work = deepcopy(downloaded_fanfics[tostring(fanficId)])
+    if started then full_ms = full_ms + (logger.nowMs()-started) end
+    return work
 end
 
 -- List and shelf lookups only need scalars. The EPUB's current chapter
@@ -253,8 +278,12 @@ end
 function DownloadedFanfics.getProgress(fanficId, count)
     ensureLoaded()
     progress_reads = progress_reads + 1
+    local started = logger.isPerformance() and logger.nowMs()
     local work = downloaded_fanfics[tostring(fanficId)]
-    if not work then return end
+    if not work then
+        if started then progress_ms = progress_ms + (logger.nowMs()-started) end
+        return
+    end
     local summary = {path=work.path, read=work.read, last_accessed=work.last_accessed}
     local chapters = work.chapter_data
     if type(chapters) == "table" and #chapters > 0 then
@@ -264,6 +293,7 @@ function DownloadedFanfics.getProgress(fanficId, count)
         end
         summary.chapters_read, summary.total = read, total
     end
+    if started then progress_ms = progress_ms + (logger.nowMs()-started) end
     return summary
 end
 

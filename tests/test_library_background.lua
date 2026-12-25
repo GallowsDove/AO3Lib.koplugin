@@ -90,9 +90,15 @@ assert(H.forks==before,'Warm scans must not spawn an EPUB parser')
 assert(final['2'] and #lookups==1 and lookups[1]=='/books/2.epub')
 assert(timing:find('batches=1 epubs=30 queued=0'),'Fast cached entries should share one batch')
 assert(timing:find('walk=0ms worker_wait=0ms'))
+logger.setLevel('performance')
+Library.scan({'/books'},function(works) final=works end,nil,{read_only=true})
+clock=clock+18
+H.drain()
+assert(timing:find('AO3 PERF discovery:',1,true) and timing:find('scheduled_wait_ms=18 max_wait_ms=18',1,true))
 logger.setLevel('info')
 lfs.attributes,lfs.symlinkattributes=attributes,symlinkattributes
 -- The time budget also applies with DEBUG timing disabled.
+clock=0
 cost=5
 final=nil
 local partial

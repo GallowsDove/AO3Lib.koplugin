@@ -19,6 +19,8 @@ function M.scan(roots, done, cancelled, options)
     local now=time.monotonic
     local started=logger.isDebug() and now()
     local active, waiting, batches, epubs, queued=0, 0, 0, 0, 0
+    local profiling=logger.isPerformance()
+    local scheduled_at,scheduled,longest_gap,longest_batch,importing=started,0,0,0,0
     local stopped=false
     local function invalid() return stopped or (cancelled and cancelled()) end
     local function progress()
@@ -43,6 +45,10 @@ function M.scan(roots, done, cancelled, options)
     end
     for i = #roots, 1, -1 do push(roots[i]) end
     local step
+    local function schedule(delay)
+        if profiling then scheduled_at=now() end
+        UIManager:scheduleIn(delay,step)
+    end
     local function finish(err)
         if started then
             local elapsed=now()-started
@@ -50,6 +56,11 @@ function M.scan(roots, done, cancelled, options)
             logger.dbg(string.format("AO3 discovery: batches=%d epubs=%d queued=%d total=%dms walk=%dms worker_wait=%dms other=%dms",
                 batches,epubs,queued,time.to_ms(elapsed),time.to_ms(active),time.to_ms(waiting),
                 time.to_ms(elapsed-active-waiting)))
+            if profiling then
+                logger.perf("discovery: batches=%d epubs=%d total_ms=%d walk_ms=%d max_batch_ms=%d scheduled_wait_ms=%d max_wait_ms=%d worker_wait_ms=%d import_ms=%d",
+                    batches,epubs,time.to_ms(elapsed),time.to_ms(active),time.to_ms(longest_batch),
+                    time.to_ms(scheduled),time.to_ms(longest_gap),time.to_ms(waiting),time.to_ms(importing))
+            end
         end
         closeDirectories()
         if invalid() then Epub.flushAsync();return end
@@ -68,6 +79,11 @@ function M.scan(roots, done, cancelled, options)
     step=function()
         if invalid() then closeDirectories(); Epub.flushAsync(); return end
         local batch_start=now()
+        if profiling then
+            local gap=batch_start-scheduled_at
+            scheduled=scheduled+gap
+            longest_gap=math.max(longest_gap,gap)
+        end
         local deadline=batch_start+WALK_BUDGET
         local uncached={}
         repeat
@@ -102,7 +118,9 @@ function M.scan(roots, done, cancelled, options)
         until #uncached>=MAX_UNCACHED or now()>=deadline
         if started then
             batches=batches+1
-            active=active+(now()-batch_start)
+            local duration=now()-batch_start
+            active=active+duration
+            if profiling then longest_batch=math.max(longest_batch,duration) end
             queued=queued+#uncached
         end
         if #stack==0 and #uncached==0 then finish();return end
@@ -120,16 +138,18 @@ function M.scan(roots, done, cancelled, options)
                 if started then waiting=waiting+(now()-submitted) end
                 if invalid() or Background.isCancelled(err) then closeDirectories();return end
                 if not entries then finish(tostring(err));return end
+                local import_start=profiling and now()
                 for _,entry in ipairs(entries) do
                     local work=Epub.accept(entry)
                     if work and not found[work.id] then found[work.id]=work end
                 end
+                if profiling then importing=importing+(now()-import_start) end
                 progress()
-                UIManager:scheduleIn(0.01,step)
+                schedule(0.01)
             end,{valid=function() return not invalid() end})
-        else UIManager:scheduleIn(0.01,step) end
+        else schedule(0.01) end
     end
-    UIManager:scheduleIn(0, step)
+    schedule(0)
     return {cancel=function() stopped=true;closeDirectories() end}
 end
 

@@ -7,6 +7,7 @@ local Cache=require('ao3lib.library.local_cache')
 local Scope=require('ao3lib.ui.update_scope')
 local Format=require('ao3lib.core.format')
 local _=require('gettext')
+local logger=require('ao3lib.core.logger')
 local M={}
 function M.show(plugin)
     local title=_('Downloaded works')
@@ -29,7 +30,9 @@ function M.show(plugin)
     end
     local ordered,order_key
     local rows_by_id={}
-    local function merge(found)
+    local function merge(found,reason)
+        local started=logger.isPerformance() and logger.nowMs()
+        local report=started and require('ao3lib.library.history').profileLookups()
         local count=0
         for id in pairs(works) do works[id]=nil end
         for id,source in pairs(found or {}) do
@@ -50,6 +53,10 @@ function M.show(plugin)
                 ordered[i]=new
             end
         else ordered=nil end
+        if started then
+            logger.perf("downloaded merge: source=%s works=%d total_ms=%.2f",reason,count,logger.nowMs()-started)
+            report("downloaded")
+        end
     end
     local function workOptions(work)
         return {deleted=function()
@@ -120,16 +127,19 @@ function M.show(plugin)
     end
     local function resume()
         local latest=Cache.get(roots)
-        if latest then merge(latest) end
+        if latest then merge(latest,"resume") end
         refresh()
     end
     refresh=function()
         if closed then return end
+        local started=logger.isPerformance() and logger.nowMs()
         local previous_display=display
         display=Config:readSetting('downloaded_rendered_view',display=='rendered') and 'rendered' or 'list'
         local details=rendered and window and previous_display==display
         local scoped,visible,rows=0,{},{}
-        for __,work in ipairs(sortedWorks()) do
+        local ordered_works=sortedWorks()
+        local sorted_at=started and logger.nowMs()
+        for __,work in ipairs(ordered_works) do
             if Scope.matches(work,view.scope) then
                 scoped=scoped+1
                 local matches,finished,done,total=Filters.matches(work,view,true)
@@ -139,6 +149,7 @@ function M.show(plugin)
                 end
             end
         end
+        local built_at=started and logger.nowMs()
         local view_label=Filters.label(view)
         model={summary=string.format(_('%d of %d works · %s'),#visible,scoped,view_label),
             notice=loading and _('Loading downloaded works…') or '',total=scoped,visible=#visible,filter=view.reading,
@@ -150,16 +161,22 @@ function M.show(plugin)
         if #visible==0 and not loading then model.notice=scoped==0 and _('No downloaded works in this scope.') or _('No works in this filter.') end
         if (display=='rendered' or details) and #visible>0 then
             showRendered(visible)
-            return
+        else
+            local previous=rendered and rendered.window
+            rendered=nil
+            local opening=not window
+            if opening then mountList(previous) end
+            window.library_model=model;window.item_table=rows
+            header:update(model);window:updateItems(nil,false)
+            if opening then UI:show(window) else UI:setDirty(window,'ui') end
+            if previous then UI:close(previous) end
         end
-        local previous=rendered and rendered.window
-        rendered=nil
-        local opening=not window
-        if opening then mountList(previous) end
-        window.library_model=model;window.item_table=rows
-        header:update(model);window:updateItems(nil,false)
-        if opening then UI:show(window) else UI:setDirty(window,'ui') end
-        if previous then UI:close(previous) end
+        if started then
+            local finished=logger.nowMs()
+            logger.perf("downloaded refresh: mode=%s loading=%s works=%d visible=%d sort_ms=%.2f filter_rows_ms=%.2f ui_ms=%.2f total_ms=%.2f",
+                display,tostring(loading),#ordered_works,#visible,sorted_at-started,built_at-sorted_at,
+                finished-built_at,finished-started)
+        end
     end
     showRendered=function(visible,focused_id)
         if rendered and not rendered.closed then
@@ -216,12 +233,16 @@ function M.show(plugin)
         require('ao3lib.ui.navigation').bind(plugin,window,{replace=previous,resume=resume})
     end
     local snapshot=Cache.get(roots)
-    if snapshot then merge(snapshot) end
+    if snapshot then merge(snapshot,"snapshot") end
     refresh()
+    local submitted=logger.isPerformance() and logger.nowMs()
     job=Cache.load(roots,function(found,err)
         if not valid() then return end
         loading=false
-        if found then merge(found) end
+        if submitted then
+            logger.perf("downloaded validation: success=%s elapsed_ms=%.2f",tostring(found~=nil),logger.nowMs()-submitted)
+        end
+        if found then merge(found,"validated") end
         refresh()
         if err then UI:show(require('ui/widget/infomessage'):new{text=tostring(err)}) end
     end,valid)

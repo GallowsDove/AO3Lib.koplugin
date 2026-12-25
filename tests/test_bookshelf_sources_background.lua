@@ -103,6 +103,11 @@ background.run=function(task,done,opts)
         done(result,err)
     end,opts)
 end
+local clock,timing=0
+package.loaded['ui/time']={monotonic=function() clock=clock+1000;return clock end,to_us=function(t) return t end}
+package.loaded.logger.dbg=function(line) if line:find('AO3 PERF shelf worker:',1,true) then timing=line end end
+local log=require('ao3lib.core.logger')
+log.setLevel('performance')
 local Extension=require('ao3lib.bookshelf.sources')
 assert(Extension.install(Repo))
 assert(H.forks==1,'AO3 grouped-shelf metadata should preload in a background worker at plugin startup')
@@ -145,6 +150,8 @@ end
 -- Simulate the reader leaving KOReader open through startup warmup before
 -- visiting the grouped shelf for the first time.
 H.drain()
+assert(timing and timing:find('rebuild=true records=200 prepare_ms=1.00 group_ms=1.00',1,true))
+log.setLevel('info')
 assert(payloads[1].catalog==200 and payloads[1].members=='number'
     and payloads[1].book=='number' and not payloads[1].paths)
 local fandoms,fandom_total=Repo.getBySource(fandom_source,{},fandom_sort,0,10)

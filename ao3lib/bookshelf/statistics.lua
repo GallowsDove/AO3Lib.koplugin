@@ -1,6 +1,7 @@
 -- Deferred aggregation and per-card controls for local AO3 statistics.
 local _ = require("gettext")
 local Pool = require("ao3lib.bookshelf.pool")
+local logger = require("ao3lib.core.logger")
 local M = {}
 
 -- Share a single deferred tally across cards with the same scope and filters.
@@ -36,8 +37,20 @@ function M.tally(ctx, metric, aggregate, unread_chapters)
         entry = {at=now, revision=revision, progress=progress, listeners={}}
         cache[key] = entry
         require("ui/uimanager"):scheduleIn(0.05, function()
-            local ok, result = pcall(function() return aggregate(Pool.books(chip, filter)) end)
-            if not ok then require("ao3lib.core.logger").warn("AO3 statistics:", result) end
+            local started = logger.isPerformance() and logger.nowMs()
+            local report = started and require("ao3lib.library.history").profileLookups()
+            local ready, count
+            local ok, result = pcall(function()
+                local books = Pool.books(chip, filter)
+                if started then ready, count = logger.nowMs(), #books end
+                return aggregate(books)
+            end)
+            if not ok then logger.warn("AO3 statistics:", result) end
+            if started and ready then
+                logger.perf("statistics: card=%s works=%d pool_ms=%.2f aggregate_ms=%.2f",
+                    metric:match("^[^:]+"), count, ready-started, logger.nowMs()-ready)
+                report("statistics")
+            end
             entry.progress = Pool.progressRevision(filter, unread_chapters)
             entry.data = ok and result or {error=true}
             for refresh in pairs(entry.listeners) do refresh() end

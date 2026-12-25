@@ -147,6 +147,14 @@ History.update({id='7',path='/7.epub',last_accessed='2026-12-01',tags={'Tag'},
 assert(History.flushPending())
 package.loaded['ao3lib.library.history']=nil
 History=require('ao3lib.library.history')
+local lines,clock={},0
+stub('ui/time',{monotonic=function() clock=clock+250;return clock end,to_us=function(t) return t end})
+package.loaded.logger.dbg=function(line)
+    if line:find('AO3 PERF ',1,true)==1 then lines[#lines+1]=line end
+end
+local log=require('ao3lib.core.logger')
+log.setLevel('performance')
+local report=History.profileLookups()
 local summary=History.getProgress(7,4)
 assert(summary.path=='/7.epub' and summary.last_accessed=='2026-12-01')
 assert(summary.total==4 and summary.chapters_read==2 and not summary.chapter_data and not summary.tags)
@@ -158,6 +166,13 @@ assert(History.metrics().full_reads==0 and History.metrics().progress_reads==6)
 History.markChapterAsRead('7',2)
 assert(History.getProgress('7').chapters_read==3 and summary.chapters_read==2)
 assert(History.get('7').chapter_data[2].read and History.metrics().full_reads==1)
+report('test')
+assert(#lines==2 and lines[1]:find('read_ms=0.25 decode_ms=0.25 normalize_ms=0.25 total_ms=0.75',1,true))
+assert(lines[2]=='AO3 PERF test lookups: progress=7 progress_ms=1.75 full=1 full_ms=0.25')
+log.setLevel('debug')
+local previous=clock
+History.getProgress(7)
+assert(not History.profileLookups() and clock==previous)
 io,os=real_io,real_os
 print('PASS: zero page-turn serialization/I/O; immediate progress/revision; coalescing; stale worker/delete protection; reload safety; failed child/fork; close/suspend checkpoint')
 print('PASS: warm reader opens avoid history parsing; cache tracks background saves and external changes')

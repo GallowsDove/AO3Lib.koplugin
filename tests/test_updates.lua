@@ -7,6 +7,7 @@ local function copy(t)
     local out={}; for k,v in pairs(t) do out[k]=copy(v) end; return out
 end
 stub('util',{tableDeepCopy=copy,trim=function(s) return s:match('^%s*(.-)%s*$') end})
+stub('logger',{})
 stub('gettext',function(s) return s end)
 stub('ffi/util',{})
 local files,epubs,saved,remote={},{},{},{}

@@ -1,6 +1,7 @@
 -- Keep whole-library metadata, filtering and grouping off the UI thread.
 local Background = require('ao3lib.ao3.background')
 local _ = require('gettext')
+local logger = require("ao3lib.core.logger")
 local M = {}
 local copy = require("ao3lib.core.table").shallowCopy
 local function clone(book)
@@ -127,7 +128,6 @@ local function groups(options,query,catalog,members,sort)
 end
 
 local function trace(...)
-    local logger=require('ao3lib.core.logger')
     if logger.info then logger.info('AO3 shelf cache:',...) end
 end
 local function queryId(id)
@@ -205,7 +205,9 @@ function M.new(options)
         local rebuild=self.catalog_stamp~=structure
         local warm=self.view_stamp~=stamp
         trace('worker started',item.query.kind or 'catalog','query',queryId(item.id),'rebuild',tostring(rebuild))
+        local submitted=logger.isPerformance() and logger.nowMs()
         self.job=Background.run(function()
+            local started=submitted and logger.nowMs()
             self.worker=true
             local catalog,members=self.catalog,self.members_index
             local changes,targeted,new_members
@@ -237,6 +239,7 @@ function M.new(options)
                     end
                 end
             end
+            local prepared=started and logger.nowMs()
             self.worker_catalog=catalog
             local sort=require("lib/bookshelf_sort_engine")
             local sort_key=sort.keySignature and sort.keySignature() or ""
@@ -249,14 +252,21 @@ function M.new(options)
                 return groups(options,query,catalog,members,sort)
             end
             local list=calculate(item.query,item.id)
-            if not warm then return {list=list} end
-            local defaults={}
-            for _,query in ipairs(options.default_queries()) do
+            local defaults=warm and {} or nil
+            for _,query in ipairs(warm and options.default_queries() or {}) do
                 local query_id=queryKey(query,history)
                 if query_id~=item.id and not defaults[query_id] then defaults[query_id]=calculate(query,query_id) end
             end
-            return {catalog=replace and catalog or nil,members=new_members,
-                changes=changes,list=list,defaults=defaults,sort_key=sort_key}
+            local result={list=list}
+            if warm then
+                result.catalog,result.members=replace and catalog or nil,new_members
+                result.changes,result.defaults,result.sort_key=changes,defaults,sort_key
+            end
+            if started then
+                result.prepare_ms=prepared-started
+                result.group_ms=logger.nowMs()-prepared
+            end
+            return result
         end,function(result,err)
             if epoch~=self.epoch then return end
             self.job=nil
@@ -278,6 +288,10 @@ function M.new(options)
                     self.sort_key=result.sort_key
                     self.data_generation=generation
                     self.progress_paths,self.progress_generation,self.all_progress=nil,nil,nil
+                end
+                if submitted then
+                    logger.perf("shelf worker: rebuild=%s records=%d prepare_ms=%.2f group_ms=%.2f elapsed_ms=%.2f",
+                        tostring(rebuild),#self.catalog,result.prepare_ms,result.group_ms,logger.nowMs()-submitted)
                 end
                 trace('worker ready',item.query.kind or 'catalog','records',#self.catalog,
                     'saved queries',warmed,'query',queryId(item.id))
