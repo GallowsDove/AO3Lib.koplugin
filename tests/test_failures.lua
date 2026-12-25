@@ -304,6 +304,27 @@ enqueue(response(200, "invalid EPUB"))
 fails(Client:downloadEpub(source, destination, true))
 assert(converted == 0 and #queue == 0)
 settings.html_download_fallback = true
+-- A valid download rejected at commit must never start another transfer.
+writeOld()
+local checks, initial_calls = 0, #calls
+enqueue(response(200, "PK\003\004VALID EPUB"))
+fails(
+    Client:downloadEpub(source, destination, true, function()
+        checks = checks + 1
+        return false, "Replacement rejected"
+    end),
+    "Replacement rejected"
+)
+assert(checks == 1 and #calls == initial_calls + 1 and converted == 0 and content() == "EXISTING BOOK")
+local rename = os.rename
+os.rename = function()
+    return nil, "rename denied"
+end
+enqueue(response(200, "PK\003\004VALID EPUB"))
+local rejected = Client:downloadEpub(source, destination, true)
+os.rename = rename
+fails(rejected, "rename denied")
+assert(#calls == initial_calls + 2 and converted == 0 and content() == "EXISTING BOOK")
 enqueue(response(200, "PK\003\004VALID EPUB"))
 assert(Client:downloadEpub(source, destination, true).success and converted == 0)
 enqueue(response(200, "invalid EPUB"), response(200, "HTML DOWNLOAD"))

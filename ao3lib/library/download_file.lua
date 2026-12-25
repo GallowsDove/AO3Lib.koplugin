@@ -34,27 +34,45 @@ local function validEpub(partial)
     return valid and is_epub
 end
 
--- Redirect bodies must not be prepended to the final archive.
+-- The second return value permits fallback only for transfer or content failures.
 function M.stream(partial, receive)
     local file, err = io.open(partial, "wb")
     if not file then return createError(err) end
+    local write_err
     local function sink(chunk)
-        return file:write(chunk)
+        local written, why = file:write(chunk)
+        if not written then write_err = why end
+        return written, why
     end
+    -- Discard the redirect body before streaming the next response.
     local function reset()
-        file:close()
-        file = assert(io.open(partial, "wb"))
+        local closed, why = file:close()
+        file = nil
+        if not closed then
+            write_err = why
+            error(why)
+        end
+        file, write_err = io.open(partial, "wb")
+        if not file then error(write_err) end
     end
     local ok, result = pcall(receive, sink, reset)
-    local close_ok, closed, close_err = pcall(file.close, file)
-    if not ok or not result.success or not close_ok or not closed then
+    if file then
+        local closed, why = file:close()
+        if not closed then write_err = write_err or why end
+    end
+    if write_err then return createError(write_err) end
+    if not ok then
+        return { success = false, error = _("EPUB download failed. Please try again later."), retry_later = true }
+    end
+    if not result.success then
         return {
             success = false,
-            error = ok and (result.error or tostring(close_err)) or _("EPUB download failed. Please try again later."),
-            status = ok and result.status or nil,
-            retry_later = not ok or result.retry_later,
-            response_headers = ok and result.response_headers or nil,
-        }
+            error = result.error,
+            status = result.status,
+            retry_later = result.retry_later,
+            response_headers = result.response_headers,
+        },
+            true
     end
     if not validEpub(partial) then
         return {
@@ -63,7 +81,8 @@ function M.stream(partial, receive)
             error = _(
                 "AO3 did not return an EPUB file. It may be unavailable or require login. Please try again later."
             ),
-        }
+        },
+            true
     end
     return { success = true }
 end

@@ -64,23 +64,19 @@ end
 function M.epub(source, filepath, allow_replace, before_commit, staging, progress)
     local metadata = type(source) == "table" and source
     local url = metadata and metadata.epub_link or source
-    local result
-    if type(url) == "string" and url:match("^https?://") then
-        result = DownloadFile.write(filepath, allow_replace, before_commit, staging, function(partial)
-            return native(url, partial, progress)
-        end)
-    else
-        result = { success = false, error = _("Invalid or missing EPUB download URL.") }
+    local has_url = type(url) == "string" and url:match("^https?://")
+    local function canFallback()
+        return metadata and metadata.html_link and Config:readSetting("html_download_fallback", false)
     end
-    if
-        result.success
-        or not metadata
-        or not metadata.html_link
-        or not Config:readSetting("html_download_fallback", false)
-    then
-        return result
+    if not has_url and not canFallback() then
+        return { success = false, error = _("Invalid or missing EPUB download URL.") }
     end
+    -- Choose a format before committing. A rejected replacement is final.
     return DownloadFile.write(filepath, allow_replace, before_commit, staging, function(partial)
+        if has_url then
+            local result, retry_format = native(url, partial, progress)
+            if not retry_format or not canFallback() then return result end
+        end
         return fromHTML(metadata, partial, progress)
     end)
 end
