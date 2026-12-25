@@ -18,8 +18,6 @@ end
 
 local AO3LibClient = {}
 
-local download_progress
-
 local function urlEncode(str)
     if str then
         str = str:gsub("([^%w%-%.%_%~])", function(c)
@@ -252,199 +250,8 @@ function AO3LibClient:getWorkMetadata(work_id)
     }
 end
 
-local function downloadNative(self, download_link, filepath, allow_replace, before_commit, staging)
-    if type(download_link) ~= "string" or not download_link:match("^https?://") then
-        return { success = false, error = _("Invalid or missing EPUB download URL.") }
-    end
-    local function occupied()
-        if allow_replace ~= false then return false end
-        local lfs = require("libs/libkoreader-lfs")
-        return (lfs.symlinkattributes or lfs.attributes)(filepath, "mode") ~= nil
-    end
-    if occupied() then
-        return {
-            success = false,
-            error = _("The destination is already occupied. Please retry the download to choose a new filename."),
-        }
-    end
-    -- Write beside the destination, then rename only a complete ZIP download.
-    -- A 503 page or interrupted update must never truncate an existing book.
-    local partial, temp_err = staging
-    if not partial then
-        partial, temp_err = require("ao3lib.core.tempfile").reserve(filepath .. ".ao3-")
-    end
-    if not partial then
-        return { success = false, error = T(_("Could not create EPUB download: %1"), tostring(temp_err)) }
-    end
-    local file, err = io.open(partial, "wb")
-    if not file then
-        os.remove(partial)
-        return { success = false, error = T(_("Could not create EPUB download: %1"), tostring(err)) }
-    end
-    local request = {
-        url = download_link,
-        stream = true,
-        download_timeout = true,
-        headers = { ["Accept"] = "application/epub+zip" },
-        sink = function(chunk)
-            return file:write(chunk)
-        end,
-        reset_sink = function()
-            file:close()
-            file = assert(io.open(partial, "wb"))
-        end,
-    }
-    if download_progress then download_progress(_("Downloading the EPUB from AO3…")) end
-    local ok, result = pcall(Http.request, request, Session)
-    local close_ok, closed, close_err = pcall(file.close, file)
-    if not ok or not result.success or not close_ok or not closed then
-        os.remove(partial)
-        return {
-            success = false,
-            error = ok and (result.error or tostring(close_err)) or _("EPUB download failed. Please try again later."),
-            status = ok and result.status or nil,
-            retry_later = not ok or result.retry_later,
-            response_headers = ok and result.response_headers or nil,
-        }
-    end
-    local check = io.open(partial, "rb")
-    local signature = check and check:read(4)
-    if check then check:close() end
-    local reader
-    local valid, is_epub = pcall(function()
-        if signature ~= "PK\003\004" then return false end
-        reader = require("ffi/archiver").Reader:new()
-        if not reader:open(partial) then return false end
-        for _ in reader:iterate() do
-        end
-        return reader.entries["META-INF/container.xml"]
-            and reader.entries.mimetype
-            and reader:extractToMemory("mimetype") == "application/epub+zip"
-    end)
-    if reader then pcall(function()
-        reader:close()
-    end) end
-    if not valid or not is_epub then
-        os.remove(partial)
-        return {
-            success = false,
-            retry_later = true,
-            error = _(
-                "AO3 did not return an EPUB file. It may be unavailable or require login. Please try again later."
-            ),
-        }
-    end
-    if staging then return { success = true, staged = partial } end
-    if occupied() then
-        os.remove(partial)
-        return {
-            success = false,
-            error = _("The destination became occupied during the download. Please retry to choose a new filename."),
-        }
-    end
-    if before_commit then
-        local checked, allowed, reason = pcall(before_commit)
-        if not checked or not allowed then
-            os.remove(partial)
-            return {
-                success = false,
-                error = checked and (reason or _("The work changed during download.")) or tostring(allowed),
-            }
-        end
-    end
-    local renamed, rename_err = os.rename(partial, filepath)
-    if not renamed then
-        os.remove(partial)
-        return { success = false, error = T(_("Could not save EPUB: %1"), tostring(rename_err)) }
-    end
-    return { success = true, filepath = filepath }
-end
-
--- A metadata table opts into HTML fallback; URL-only callers retain native behavior.
 function AO3LibClient:downloadEpub(source, filepath, allow_replace, before_commit, staging)
-    if type(source) ~= "table" then
-        return downloadNative(self, source, filepath, allow_replace, before_commit, staging)
-    end
-    local native = downloadNative(self, source.epub_link, filepath, allow_replace, before_commit, staging)
-    if native.success or not Config:readSetting("html_download_fallback", false) or not source.html_link then
-        return native
-    end
-    if download_progress then download_progress(_("Downloading the HTML from AO3…")) end
-    local partial, temp_err = staging
-    if not partial then
-        partial, temp_err = require("ao3lib.core.tempfile").reserve(filepath .. ".ao3-")
-    end
-    if not partial then
-        return { success = false, error = T(_("Could not create EPUB download: %1"), tostring(temp_err)) }
-    end
-    local fetch_failure
-    local function fetch(url, is_image)
-        assert(type(url) == "string" and url:match("^https?://"), _("Invalid HTML or image URL"))
-        local chunks, size = {}, 0
-        local result = Http.request({
-            url = url,
-            download_timeout = not is_image,
-            sink = function(chunk)
-                if chunk then
-                    size = size + #chunk
-                    assert(size <= 16 * 1024 * 1024, _("HTML or image exceeds 16 MiB"))
-                    chunks[#chunks + 1] = chunk
-                end
-                return 1
-            end,
-        }, Session)
-        if not result.success and not is_image then fetch_failure = result end
-        assert(result.success, result.error or _("HTML download failed"))
-        return table.concat(chunks)
-    end
-    local ok, err = pcall(function()
-        if allow_replace == false then
-            local lfs = require("libs/libkoreader-lfs")
-            assert(
-                not (lfs.symlinkattributes or lfs.attributes)(filepath, "mode"),
-                _("The destination is already occupied.")
-            )
-        end
-        return require("ao3lib.library.html_epub").convert(
-            fetch(source.html_link),
-            partial,
-            source.id,
-            fetch,
-            source.html_link,
-            download_progress
-        )
-    end)
-    if not ok then
-        os.remove(partial)
-        if type(err) ~= "string" and require("ao3lib.ao3.background").isCancelled(err) then error(err, 0) end
-        local failure = fetch_failure or {}
-        failure.success = false
-        failure.error = T(_("HTML fallback failed: %1"), tostring(err))
-        return failure
-    end
-    local missing_images = tonumber(err) or 0
-    if staging then return { success = true, staged = partial, missing_images = missing_images } end
-    local allowed, reason = true
-    if allow_replace == false then
-        local lfs = require("libs/libkoreader-lfs")
-        allowed = not (lfs.symlinkattributes or lfs.attributes)(filepath, "mode")
-        reason = _("The destination became occupied during download.")
-    end
-    if allowed and before_commit then
-        local checked, value, why = pcall(before_commit)
-        allowed = checked and value
-        reason = checked and why or tostring(value)
-    end
-    if not allowed then
-        os.remove(partial)
-        return { success = false, error = reason or _("The work changed during download.") }
-    end
-    local renamed, why = os.rename(partial, filepath)
-    if not renamed then
-        os.remove(partial)
-        return { success = false, error = T(_("Could not save EPUB: %1"), tostring(why)) }
-    end
-    return { success = true, filepath = filepath, missing_images = missing_images }
+    return require("ao3lib.ao3.download").epub(source, filepath, allow_replace, before_commit, staging)
 end
 
 function AO3LibClient:searchByParameters(parameters, page_no)
@@ -1660,69 +1467,41 @@ for name, operation in pairs(AO3LibClient) do
         if not Session.inWorker() and Background.available() then
             assert(coroutine.running(), "AO3 request requires a network continuation")
             local args = { n = select("#", ...), ... }
-            local staged, reservation
+            local download
             if name == "downloadEpub" then
-                local err
-                reservation, err = require("ao3lib.core.tempfile").reserve(args[3] .. ".ao3-")
-                if not reservation then
-                    return { success = false, error = T(_("Could not create EPUB download: %1"), tostring(err)) }
-                end
-                staged = reservation .. ".part"
+                local failure
+                download, failure = require("ao3lib.library.download_file").reserveWorker(args[3], args[4], args[5])
+                if not download then return failure end
             end
             local cookies = Session.loadCookies()
             local packet, err = Background.await(function(progress)
                 Session.beginWorker(cookies)
-                if staged then download_progress = progress end
                 local result
-                if staged then
-                    result = operation(args[1], args[2], args[3], args[4], nil, staged)
+                if download then
+                    result =
+                        require("ao3lib.ao3.download").epub(args[2], args[3], args[4], nil, download.path, progress)
                 else
                     result = operation(unpack(args, 1, args.n))
                 end
                 return { result = result, cookies = Session.changedCookies() }
             end, {
-                progress = staged ~= nil,
-                text = (name:match("^get") or name:match("^search") or staged)
+                progress = download ~= nil,
+                text = (name:match("^get") or name:match("^search") or download)
                         and _("Loading from AO3…\n\nTap or press Back to cancel.")
                     or _(
                         "Contacting AO3…\n\nTap or press Back to stop waiting. An account action may already have completed; check before trying again."
                     ),
-                cleanup = staged and function()
-                    os.remove(staged)
-                    os.remove(reservation)
-                end or nil,
+                cleanup = download and download.cleanup,
             })
             if not packet then
                 return { success = false, unexpected_response = true, error = err or _("AO3 request failed.") }
             end
             if packet.cookies and not Background.isDetached() then Session.saveCookies(packet.cookies) end
             local result = packet.result
-            if staged and result and result.success then
-                local allowed, reason = true
-                if args[4] == false then
-                    local lfs = require("libs/libkoreader-lfs")
-                    allowed = not (lfs.symlinkattributes or lfs.attributes)(args[3], "mode")
-                    reason = _("The destination became occupied during download.")
-                end
-                if allowed and args[5] then
-                    local checked, ok, why = pcall(args[5])
-                    allowed = checked and ok
-                    reason = checked and why or tostring(ok)
-                end
-                if not allowed then
-                    os.remove(staged)
-                    return { success = false, error = reason or _("The work changed during download.") }
-                end
-                local renamed, why = os.rename(staged, args[3])
-                if not renamed then
-                    return { success = false, error = T(_("Could not save EPUB: %1"), tostring(why)) }
-                end
-                result.filepath = args[3]
-                result.staged = nil
-            end
             if type(result) ~= "table" then
                 return { success = false, error = _("AO3 returned an unexpected response.") }
             end
+            if download and result.success then result = download.commit(result) end
             local payload = payloads[name]
             if result.success and payload and type(result[payload]) ~= "table" then
                 return { success = false, unexpected_response = true, error = _("AO3 returned incomplete data.") }
