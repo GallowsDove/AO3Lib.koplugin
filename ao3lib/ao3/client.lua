@@ -120,6 +120,15 @@ function AO3LibClient:requestAO3Token()
     end
 end
 
+local function requireToken(client, message)
+    local result = client:requestAO3Token()
+    if result.success then return result end
+    return {
+        success = false,
+        error = T(message or "Failed to retrieve AO3 token: %1", result.error or "unknown error"),
+    }
+end
+
 function AO3LibClient:startLoggedInSession(username, password, remember_me)
     local homepage_url = getAO3URL()
 
@@ -132,14 +141,8 @@ function AO3LibClient:startLoggedInSession(username, password, remember_me)
         }
     end
 
-    local ao3_token = self:requestAO3Token()
-
-    if not ao3_token.success then
-        return {
-            success = false,
-            error = T("Failed to retrieve AO3 token: %1", ao3_token.error or "unknown error"),
-        }
-    end
+    local ao3_token = requireToken(self)
+    if not ao3_token.success then return ao3_token end
 
     local request_result = Http.postForm(HTTPQueryHandler, homepage_url .. "/users/login", {
         ["authenticity_token"] = ao3_token.token,
@@ -181,14 +184,8 @@ end
 
 function AO3LibClient:endLoggedInSession()
     logger.dbg("AO3Lib.koplugin: Ending logged-in AO3 session...")
-    local authenticity_token = self:requestAO3Token()
-
-    if not authenticity_token.success then
-        return {
-            success = false,
-            error = T("Failed to retrieve AO3 token for logout: %1", authenticity_token.error or "unknown error"),
-        }
-    end
+    local authenticity_token = requireToken(self, "Failed to retrieve AO3 token for logout: %1")
+    if not authenticity_token.success then return authenticity_token end
 
     local logout_url = T("%1/users/logout", getAO3URL())
 
@@ -282,6 +279,30 @@ function AO3LibClient:GetSessionStatus()
     logger.dbg("AO3Lib.koplugin: Checking AO3 session status...")
     local status = fetchSessionPage()
     return status
+end
+
+local function requireLogin(status, message, silent)
+    if not status.success or status.logged_in then return status end
+    return { success = false, auth_required = not silent, error = message }
+end
+
+local function checkedLogin(client, message)
+    local status = client:GetSessionStatus()
+    if not status.success then
+        return {
+            success = false,
+            error = T("Failed to check login status: %1", status.error or "unknown error"),
+        }
+    end
+    return requireLogin(status, message)
+end
+
+local function authenticatedForm(client, message, token_error)
+    local status = checkedLogin(client, message)
+    if not status.success then return status end
+    local token = requireToken(client, token_error)
+    if not token.success then return token end
+    return status, token.token
 end
 
 function AO3LibClient:getWorkMetadata(work_id)
@@ -490,8 +511,8 @@ local function tagPath(tag_name)
 end
 
 local function favoriteTags(status,root,silent)
+    status=requireLogin(status,'Please sign in to view favorite tags.',silent)
     if not status.success then return status end
-    if not status.logged_in then return {success=false,auth_required=not silent,error='Please sign in to view favorite tags.'} end
     local tags=require('ao3lib.ao3.favorite_tags').list(root,
         function(value) return encodeHelper:parseFromHTML(value) end)
     if not tags then return {success=false,error='AO3 returned an unexpected favorite-tags page.'} end
@@ -506,9 +527,8 @@ end
 function AO3LibClient:getFavoriteTagState(name)
     local path=tagPath(name)
     if not path then return {success=false,error='Invalid tag name.'} end
-    local status=self:GetSessionStatus()
+    local status=requireLogin(self:GetSessionStatus(),'Please sign in to manage favorite tags.')
     if not status.success then return status end
-    if not status.logged_in then return {success=false,auth_required=true,error='Please sign in to manage favorite tags.'} end
     local result,root=Http.getHTML(HTTPQueryHandler,getAO3URL()..path)
     if not result.success then return result end
 
@@ -546,8 +566,8 @@ function AO3LibClient:setFavoriteTag(name,want_favorite)
 end
 
 local function mutedUsers(status,silent)
+    status=requireLogin(status,'Please sign in to manage muted users.',silent)
     if not status.success then return status end
-    if not status.logged_in then return {success=false,auth_required=not silent,error='Please sign in to manage muted users.'} end
     local username=status.username
     if not username or not username:match('^[%w_%-]+$') then return {success=false,error='Invalid account name.'} end
     local all,page,seen={},1,{}
@@ -810,16 +830,9 @@ end
 
 function AO3LibClient:getWorksFromAccountHistory(marked_for_later, page_no)
 
-    local login_status = self:GetSessionStatus()
-
+    local login_status = requireLogin(self:GetSessionStatus(),
+        T("User is not logged in. Please log in to access " .. (marked_for_later and "marked for later list." or "account history.")))
     if not login_status.success then return login_status end
-    if not login_status.logged_in then
-        return {
-            success = false,
-            auth_required = true,
-            error = T("User is not logged in. Please log in to access " .. (marked_for_later and "marked for later list." or "account history.")),
-        }
-    end
 
     local username = login_status.username
 
@@ -1110,32 +1123,9 @@ end
 
 function AO3LibClient:kudosWork(work_id)
     logger.dbg("AO3Lib.koplugin: Sending kudos to work. Work ID: " .. tostring(work_id))
-    local login_status = self:GetSessionStatus()
-    if not login_status.success then
-        return {
-            success = false,
-            error = T("Failed to check login status: %1", login_status.error or "unknown error"),
-        }
-    end
-
-    if not login_status.logged_in then
-        return {
-            success = false,
-            auth_required = true,
-            error = T("User must be logged in to kudos works."),
-        }
-    end
-
-    local authenticity_token_request = self:requestAO3Token()
-
-    if not authenticity_token_request.success then
-        return {
-            success = false,
-            error = T("Failed to retrieve AO3 token for kudos: %1", authenticity_token_request.error or "unknown error"),
-        }
-    end
-
-    local authenticity_token = authenticity_token_request.token
+    local login_status, authenticity_token = authenticatedForm(self, T("User must be logged in to kudos works."),
+        "Failed to retrieve AO3 token for kudos: %1")
+    if not login_status.success then return login_status end
 
     local kudos_url = T("%1/kudos.js", getAO3URL())
 
@@ -1217,9 +1207,8 @@ function AO3LibClient:commentOnWork(content, work_id, chapter_id, parent_id)
     if not path then return {success=false,error="Invalid comment target."} end
     if type(content)~="string" or not content:find("%S") then return {success=false,error="Comment content cannot be empty."} end
     if #content:gsub("[\128-\191]", "")>10000 then return {success=false,error="Comment exceeds 10,000 characters."} end
-    local status=self:GetSessionStatus()
+    local status=requireLogin(self:GetSessionStatus(),"Please sign in to comment.")
     if not status.success then return status end
-    if not status.logged_in then return {success=false,auth_required=true,error="Please sign in to comment."} end
 
     -- Using the dedicated new form makes accepted posts redirect to /comments/ID,
     -- including moderated posts. A redirect to login is never treated as success.
@@ -1249,32 +1238,9 @@ end
 
 function AO3LibClient:markForLaterWork(work_id, later_or_read)
     logger.dbg("AO3Lib.koplugin: Marking work. Work ID: " .. tostring(work_id))
-    local login_status = self:GetSessionStatus()
-    if not login_status.success then
-        return {
-            success = false,
-            error = T("Failed to check login status: %1", login_status.error or "unknown error"),
-        }
-    end
-
-    if not login_status.logged_in then
-        return {
-            success = false,
-            auth_required = true,
-            error = T("User must be logged in to mark work."),
-        }
-    end
-
-    local authenticity_token_request = self:requestAO3Token()
-
-    if not authenticity_token_request.success then
-        return {
-            success = false,
-            error = T("Failed to retrieve AO3 token for marking work: %1", authenticity_token_request.error or "unknown error"),
-        }
-    end
-
-    local authenticity_token = authenticity_token_request.token
+    local login_status, authenticity_token = authenticatedForm(self, T("User must be logged in to mark work."),
+        "Failed to retrieve AO3 token for marking work: %1")
+    if not login_status.success then return login_status end
 
     -- Mark As Read True, Mark For Later False
     local kudos_url = T("%1/works/%2/%3", getAO3URL(), work_id, later_or_read and "mark_as_read" or "mark_for_later")
@@ -1304,31 +1270,8 @@ function AO3LibClient:setSubscription(kind, target_id, subscription_id)
         return {success=false,error="Invalid subscription ID."}
     end
 
-    local login_status = self:GetSessionStatus()
-    if not login_status.success then
-        return {
-            success = false,
-            error = T("Failed to check login status: %1", login_status.error or "unknown error"),
-        }
-    end
-
-    if not login_status.logged_in then
-        return {
-            success = false,
-            auth_required = true,
-            error = T("User must be logged in to subscribe."),
-        }
-    end
-
-    local token_request = self:requestAO3Token()
-    if not token_request.success then
-        return {
-            success = false,
-            error = T("Failed to retrieve AO3 token: %1", token_request.error or "unknown error"),
-        }
-    end
-
-    local authenticity_token = token_request.token
+    local login_status, authenticity_token = authenticatedForm(self, T("User must be logged in to subscribe."))
+    if not login_status.success then return login_status end
 
     local url
     local form
@@ -1401,9 +1344,8 @@ function AO3LibClient:getSubscriptionTarget(kind, value)
     local parser=require("ao3lib.ao3.subscriptions")
     local path=parser.target(kind,value)
     if not path then return {success=false,error="Invalid subscription target."} end
-    local status=self:GetSessionStatus()
+    local status=requireLogin(self:GetSessionStatus(),"Please sign in to manage subscriptions.")
     if not status.success then return status end
-    if not status.logged_in then return {success=false,auth_required=true,error="Please sign in to manage subscriptions."} end
     local result,root=Http.getHTML(HTTPQueryHandler,getAO3URL()..path)
     if not result.success then return result end
     local target=parser.form(root,kind)
@@ -1415,9 +1357,8 @@ end
 function AO3LibClient:getSubscriptions(page_no, kind)
     local filters={Work="works",Series="series",User="users"}
     if kind and not filters[kind] then return {success=false,error="Invalid subscription filter."} end
-    local status=self:GetSessionStatus()
+    local status=requireLogin(self:GetSessionStatus(),"Please sign in to view subscriptions.")
     if not status.success then return status end
-    if not status.logged_in then return {success=false,auth_required=true,error="Please sign in to view subscriptions."} end
     local page=math.max(1,math.floor(tonumber(page_no) or 1))
     local url=getAO3URL().."/users/"..encodeHelper:urlEncode(status.username).."/subscriptions?page="..page
     if kind then url=url.."&type="..filters[kind] end
@@ -1449,21 +1390,8 @@ function AO3LibClient:getSeriesBookmarks(id,page) return getBookmarkEntries('ser
 function AO3LibClient:getUsersWorkBookmark(work_id)
     logger.dbg("AO3Lib.koplugin: Fetching bookmark for work. Work ID: " .. tostring(work_id))
 
-    local login_status = self:GetSessionStatus()
-    if not login_status.success then
-        return {
-            success = false,
-            error = T("Failed to check login status: %1", login_status.error or "unknown error"),
-        }
-    end
-
-    if not login_status.logged_in then
-        return {
-            success = false,
-            auth_required = true,
-            error = T("User must be logged in to fetch bookmarks."),
-        }
-    end
+    local login_status = checkedLogin(self, T("User must be logged in to fetch bookmarks."))
+    if not login_status.success then return login_status end
 
     local url = T("%1/works/%2/bookmarks", getAO3URL(), work_id)
 
@@ -1505,9 +1433,8 @@ end
 
 function AO3LibClient:getUsersSeriesBookmark(series_id)
     if not tostring(series_id or ''):match('^%d+$') then return {success=false,error='Invalid series ID.'} end
-    local status=self:GetSessionStatus()
+    local status=requireLogin(self:GetSessionStatus(),'Please sign in to manage bookmarks.')
     if not status.success then return status end
-    if not status.logged_in then return {success=false,auth_required=true,error='Please sign in to manage bookmarks.'} end
     local result,root=Http.getHTML(HTTPQueryHandler,getAO3URL()..'/series/'..series_id)
     if not result.success then return {success=false,error=result.error} end
 
@@ -1524,31 +1451,8 @@ end
 function AO3LibClient:updateBookmark(work_id, bookmark_id, notes, tags, collections, private, rec, kind)
     logger.dbg("AO3Lib.koplugin: Updating bookmark. Work ID: " .. tostring(work_id))
 
-    local login_status = self:GetSessionStatus()
-    if not login_status.success then
-        return {
-            success = false,
-            error = T("Failed to check login status: %1", login_status.error or "unknown error"),
-        }
-    end
-
-    if not login_status.logged_in then
-        return {
-            success = false,
-            auth_required = true,
-            error = T("User must be logged in to edit bookmarks."),
-        }
-    end
-
-    local token_request = self:requestAO3Token()
-    if not token_request.success then
-        return {
-            success = false,
-            error = T("Failed to retrieve AO3 token: %1", token_request.error or "unknown error"),
-        }
-    end
-
-    local authenticity_token = token_request.token
+    local login_status, authenticity_token = authenticatedForm(self, T("User must be logged in to edit bookmarks."))
+    if not login_status.success then return login_status end
 
     local url
     local form_data = {
@@ -1619,31 +1523,8 @@ end
 function AO3LibClient:deleteBookmark(bookmark_id)
     logger.dbg("AO3Lib.koplugin: Deleting bookmark. Bookmark ID: " .. tostring(bookmark_id))
 
-    local login_status = self:GetSessionStatus()
-    if not login_status.success then
-        return {
-            success = false,
-            error = T("Failed to check login status: %1", login_status.error or "unknown error"),
-        }
-    end
-
-    if not login_status.logged_in then
-        return {
-            success = false,
-            auth_required = true,
-            error = T("User must be logged in to delete bookmarks."),
-        }
-    end
-
-    local token_request = self:requestAO3Token()
-    if not token_request.success then
-        return {
-            success = false,
-            error = T("Failed to retrieve AO3 token: %1", token_request.error or "unknown error"),
-        }
-    end
-
-    local authenticity_token = token_request.token
+    local login_status, authenticity_token = authenticatedForm(self, T("User must be logged in to delete bookmarks."))
+    if not login_status.success then return login_status end
 
     local url = T("%1/bookmarks/%2", getAO3URL(), bookmark_id)
     local form_data = {
