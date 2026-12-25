@@ -1,6 +1,3 @@
-local https = require("ssl.https")
-local socketutil = require("socketutil")
-local url = require("socket.url")
 local logger = require("ao3lib.core.logger")
 local M = {}
 
@@ -36,6 +33,9 @@ end
 -- GET redirects are bounded. Mutating requests retain their redirect response
 -- for the caller to interpret, and are never replayed after a network failure.
 function M.request(request, handler, retries)
+    local https = require("ssl.https")
+    local socketutil = require("socketutil")
+    local url = require("socket.url")
     local target = request.url
     local method = request.method or "GET"
     local attempts = method == "GET" and not request.stream and math.max(1, math.min(retries or 1, 3)) or 1
@@ -118,17 +118,65 @@ function M.request(request, handler, retries)
                 unavailable.retry_later = true
                 return unavailable
             end
+            -- Buffered callers can use the validated body directly.
+            if not request.sink then
+                result.success = true
+                return result, body
+            end
             if not request.stream then
                 local ok, err = request.sink(body)
                 if not ok then return failure(status, headers, tostring(err or "Could not read AO3 response.")) end
+                request.sink(nil)
             end
-            if not request.stream then request.sink(nil) end
             result.success = true
             return result
         else
             return failure(status, headers, statusError(status, headers))
         end
     end
+end
+
+local function encodeField(str)
+    if str then
+        str = string.gsub(str, " ", "+")
+        str = str:gsub("([^%w%-%.%_%~%+])", function(c)
+            return string.format("%%%02X", string.byte(c))
+        end)
+    end
+    return str
+end
+
+local function encodeForm(params)
+    local form_parts = {}
+    for key, value in pairs(params) do
+        table.insert(form_parts, encodeField(key) .. "=" .. encodeField(value))
+    end
+    return table.concat(form_parts, "&")
+end
+
+function M.get(handler, url, options)
+    options = options or {}
+    return M.request({
+        url = url, method = "GET", headers = options.headers, cookies = options.cookies,
+    }, handler)
+end
+
+function M.getHTML(handler, url, options)
+    local result, body = M.get(handler, url, options)
+    if not result.success then return result end
+    return result, require("htmlparser").parse(body)
+end
+
+function M.postForm(handler, url, parameters, options)
+    options = options or {}
+    local form = encodeForm(parameters)
+    local headers = options.headers or handler.get_default_headers()
+    headers["Content-Type"] = headers["Content-Type"] or "application/x-www-form-urlencoded"
+    headers["Content-Length"] = tostring(#form)
+    return M.request({
+        url = url, method = "POST", headers = headers, cookies = options.cookies,
+        source = require("ltn12").source.string(form),
+    }, handler)
 end
 
 return M

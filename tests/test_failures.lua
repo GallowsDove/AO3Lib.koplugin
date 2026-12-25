@@ -6,7 +6,7 @@ local function enqueue(...) for _,r in ipairs({...}) do queue[#queue+1] = r end 
 local function response(status, body, headers) return {status=status,body=body or '',headers=headers or {}} end
 stub('ssl.https', {request=function(req)
     assert(req.redirect == false)
-    calls[#calls+1] = {url=req.url,method=req.method,body=req.source and req.source()}
+    calls[#calls+1] = {url=req.url,method=req.method,headers=req.headers,body=req.source and req.source()}
     local r = assert(table.remove(queue,1), 'unexpected request')
     if r.throw then error('TLS exception') end
     if r.body then assert(req.sink(r.body)) end
@@ -157,6 +157,23 @@ fails(Client:getUserData('Writer','Writer'),'destination')
 -- POST failures are never replayed, and intentional login 302s remain visible.
 local Http=require('ao3lib.ao3.http')
 local handler={get_default_headers=function() return {} end,getCookies=function() return '' end,setCookies=function() end}
+do
+    local url='https://archiveofourown.org/comments'
+    local headers={Referer=url..'/new'}
+    enqueue(response(302,'redirect',{location='/comments/42'}))
+    local result,body=Http.postForm(handler,url,{['comment[text]']='A & B'},{headers=headers})
+    local call=calls[#calls]
+    assert(result.success and result.status==302 and body=='redirect')
+    assert(call.method=='POST' and call.body=='comment%5Btext%5D=A+%26+B')
+    assert(call.headers.Referer==url..'/new' and call.headers['Content-Length']==tostring(#call.body))
+    assert(call.headers['Content-Type']=='application/x-www-form-urlencoded')
+    local count=parses
+    enqueue(response(200,'TOKEN'),response(404,'missing'))
+    local fetched,raw=Http.get(handler,url)
+    assert(fetched.success and raw=='TOKEN')
+    local missing,root=Http.getHTML(handler,url)
+    assert(missing.status==404 and not root and parses==count)
+end
 local data={}
 before=#calls
 enqueue({timeout=true})
