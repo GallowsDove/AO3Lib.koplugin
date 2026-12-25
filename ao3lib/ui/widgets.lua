@@ -1,5 +1,46 @@
 -- Shared presentation for AO3 menus and dialogs.
 local M={}
+
+-- Validate before prompting for Wi-Fi. A failed submission keeps the input for retry.
+function M.textInput(options)
+    local UI = require("ui/uimanager")
+    local _ = require("gettext")
+    local dialog, closed
+    local function close()
+        if closed then return end
+        closed = true
+        UI:close(dialog)
+    end
+    local function submit(value)
+        if closed then return end
+        if options.submit(value) ~= false then close() end
+    end
+    local run = options.wrap and options.wrap(submit) or submit
+    local function confirm()
+        local value = dialog:getInputText() or ""
+        if options.trim then value = require("util").trim(value) end
+        if options.validate and not options.validate(value) then return end
+        run(value)
+    end
+    dialog = require("ui/widget/inputdialog"):new{
+        title = options.title,
+        input = options.input or "",
+        input_type = "text",
+        buttons = {{
+            {text=_("Cancel"), id="close", callback=close},
+            {text=options.confirm_text or _("Enter"), is_enter_default=true, callback=confirm},
+        }},
+    }
+    local onCloseWidget = dialog.onCloseWidget
+    dialog.onCloseWidget = function(self, ...)
+        closed = true
+        if onCloseWidget then return onCloseWidget(self, ...) end
+    end
+    UI:show(dialog)
+    dialog:onShowKeyboard()
+    return dialog
+end
+
 function M.confirmDelete(title,onDelete,wrap)
     local UI=require('ui/uimanager')
     local translate=require('gettext')

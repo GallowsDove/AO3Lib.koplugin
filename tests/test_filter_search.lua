@@ -305,3 +305,66 @@ assert(#empty==1 and empty[1].text==new_search)
 local sorted=require('ao3lib.ui.saved_searches').sorted({z={title='Same'},a={title='Same'}})
 assert(sorted[1].key=='a' and sorted[2].key=='z','Equal titles need a deterministic tie-breaker')
 print('PASS: one work-search interface; direct include/exclude tags; global filters; persisted legacy migration; editable migrated tags; bookmarks; submitted criteria survive Wi-Fi and edits')
+
+-- Picker rows, summaries, blacklist conflicts and exclusions share the same AO3 IDs.
+local warning='Creator Chose Not To Use Archive Warnings'
+Filter.filter={rating=13,warnings={14},exclude_categories={'22'}}
+Filter:WorkTagsSubmenu()
+local tags=widget.item_table
+assert(tags[2].text_func()=='Rating: Explicit')
+assert(tags[3].text_func()=='Warnings: '..warning and tags[4].text_func()=='Categories: -F/M')
+settings.tag_blacklist={{type='Warning',name='Creator Choose Not To Use Archive Warnings'}}
+assert(#require('ao3lib.library.blacklist').conflicts(Filter.filter)==1)
+settings.tag_blacklist={}
+tags[3].callback()
+local choice=widget.item_table[1]
+assert(choice.text_func()=='✓ '..warning)
+choice.callback()
+assert(choice.text_func()=='× '..warning and tags[3].text_func()=='Warnings: -'..warning)
+Filter:executeSearch();table.remove(jobs,1)()
+assert(requests[#requests]['work_search[excluded_tag_names]']==warning..',F/M')
+choice.callback()
+assert(tags[3].text_func()=='Warnings: Any')
+widget:onReturn()
+tags[2].callback()
+widget.item_table[1].callback()
+assert(not Filter.filter.rating and tags[2].text_func()=='Rating: Any')
+
+-- Failed searches retain the query. A successful retry uses the selected tag type.
+local dismissed={}
+UI.close=function(_,dialog) dismissed[dialog]=true end
+tags[6].callback()
+widget.item_table[1].callback()
+local search=shown[#shown]
+local attempts=0
+fanfic.searchForTags=function(_,query,kind)
+    assert(kind=='Relationship' and query=='A/B')
+    attempts=attempts+1
+    return attempts>1,{{name=query}}
+end
+search.buttons[1][2].callback()
+assert(attempts==0 and not dismissed[search])
+search.input='A/B'
+search.buttons[1][2].callback()
+assert(attempts==1 and not dismissed[search] and search.input=='A/B')
+search.buttons[1][2].callback()
+assert(dismissed[search] and widget.title=='Select relationship tags')
+widget.item_table[1].callback()
+assert(tags[6].text_func()=='Relationships: A/B')
+widget.item_table[1].callback()
+assert(tags[6].text_func()=='Relationships: -A/B')
+
+Filter.filter={sort_by='comments_count'}
+Filter:WorkOrderSubmenu()
+local sort=widget.item_table[1]
+assert(sort.text_func()=='Sort By: Comments' and Filter.filter.sort_by=='comments_count')
+sort.callback()
+widget.item_table[8].callback()
+assert(sort.text_func()=='Sort By: Comments' and Filter.filter.sort_by=='comment_count')
+Filter:WorkInfoSubmenu()
+local completion=widget.item_table[2]
+assert(completion.text_func()=='Completion status: All works')
+completion.callback()
+widget.item_table[3].callback()
+assert(Filter.filter.completion_status=='F' and completion.text_func()=='Completion status: Works in progress only')
+print('PASS: shared AO3 definitions, filter summaries, search retry and selector values')

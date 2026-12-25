@@ -253,45 +253,17 @@ end
 function FanficBookmarkDialog:collectionSearchWidget()
     self:onCloseKeyboard()
 
-    local inputDialog
-    inputDialog = InputDialog:new({
-        title = "Search for Collections",
-        input = "",
-        input_type = "text",
-        buttons = {
-            {
-                {
-                    text = _("Cancel"),
-                    callback = function()
-                        UIManager:close(inputDialog)
-                    end,
-                },
-                {
-                    text = _("Search"),
-                    is_enter_default = true,
-                    callback = Network.wrap(function()
-                        local value = inputDialog:getInputText()
-                        if value == "" then
-                            return
-                        end
-
-                        local collections_result = self.search_collections_callback(value)
-
-                        if collections_result then
-                            self:collectionSearchSelectionWidget(
-                                "Select collections to add",
-                                collections_result
-                            )
-                            inputDialog:onCloseKeyboard()
-                            UIManager:close(inputDialog)
-                        end
-                    end),
-                },
-            },
-        },
-    })
-    UIManager:show(inputDialog)
-    inputDialog:onShowKeyboard()
+    require("ao3lib.ui.widgets").textInput{
+        title = _("Search for Collections"),
+        confirm_text = _("Search"),
+        validate = function(value) return value ~= "" end,
+        wrap = Network.wrap,
+        submit = function(value)
+            local results = self.search_collections_callback(value)
+            if not results then return false end
+            self:collectionSearchSelectionWidget(_("Select collections to add"), results)
+        end,
+    }
 end
 
 function FanficBookmarkDialog:collectionSearchSelectionWidget(title, collection_results)

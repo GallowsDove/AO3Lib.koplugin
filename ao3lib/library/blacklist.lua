@@ -1,18 +1,10 @@
 -- Global online-browsing exclusions. Saved filters and local library data are untouched.
 local Config=require('ao3lib.core.config')
+local Taxonomy=require('ao3lib.ao3.taxonomy')
 local M={}
 local fields={Fandom='fandoms',Character='characters',Relationship='relationships',Freeform='tags',
     Rating='rating',Category='category',Warning='warnings'}
-M.options={
-    Rating={{id='9',name='Not Rated'},{id='10',name='General Audiences'},
-        {id='11',name='Teen and Up Audiences'},{id='12',name='Mature'},{id='13',name='Explicit'}},
-    Category={{id='116',name='F/F'},{id='22',name='F/M'},{id='21',name='Gen'},
-        {id='23',name='M/M'},{id='2246',name='Multi'},{id='24',name='Other'}},
-    Warning={{id='14',name='Creator Chose Not To Use Archive Warnings'},
-        {id='17',name='Graphic Depictions Of Violence'},{id='18',name='Major Character Death'},
-        {id='16',name='No Archive Warnings Apply'},{id='19',name='Rape/Non-Con'},
-        {id='20',name='Underage Sex'}},
-}
+M.options=Taxonomy.options
 local function normalized(value)
     local name=tostring(value or ''):gsub('%s+',' '):match('^%s*(.-)%s*$'):lower()
     if name=='creator choose not to use archive warnings' then name='creator chose not to use archive warnings' end
@@ -49,9 +41,8 @@ function M.conflicts(filter)
         local values=filter[field]
         if type(values)~='table' then values=values and {values} or {} end
         for _,id in ipairs(values) do
-            for _,option in ipairs(M.options[kind]) do
-                if tostring(id)==option.id then included[normalized(option.name)]=true end
-            end
+            local name=Taxonomy.name(kind,id)
+            if name then included[normalized(name)]=true end
         end
     end
     for _,entry in ipairs(M.entries()) do

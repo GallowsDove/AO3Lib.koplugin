@@ -5,22 +5,13 @@ local ButtonDialog = require("ui/widget/buttondialog")
 local InfoMessage = require("ui/widget/infomessage")
 local Config = require("ao3lib.core.config")
 local UIManager = require("ui/uimanager")
-local util = require("util")
-local logger = require("ao3lib.core.logger")
+local Taxonomy = require("ao3lib.ao3.taxonomy")
+local Widgets = require("ao3lib.ui.widgets")
 local _ = require("gettext")
 
-local function contains(tableValue, value, comparisonFunction)
-    logger.dbg(tableValue)
-    if comparisonFunction == nil then
-        comparisonFunction = function(v1, v2)
-            return v1 == v2
-        end
-    end
-
-    for _, v in pairs(tableValue) do
-        if comparisonFunction(v, value) then
-            return true
-        end
+local function contains(values, value)
+    for _, item in ipairs(values) do
+        if item == value then return true end
     end
     return false
 end
@@ -43,85 +34,68 @@ function CustomFilterMenu:goBack()
     self.menuWidget:updateItems(1)
 end
 
-function CustomFilterMenu:checkboxWidget(title, options, settingValue)
-    local excludeSettingValue = "exclude_" .. settingValue -- Corrected typo
-    logger.dbg("exclude setting value:" .. excludeSettingValue)
-    if self.filter[settingValue] == nil then
-        self.filter[settingValue] = {}
-    end
-    if self.filter[excludeSettingValue] == nil then
-        self.filter[excludeSettingValue] = {}
-    end
-    self.menuWidget.lock_return = true
-    local menu_items = {}
-    for __, option in pairs(options) do
-        table.insert(menu_items, {
-            text_func = function()
-                local show_checked = contains(self.filter[settingValue], option.value)
-                local show_crossed = contains(self.filter[excludeSettingValue], option.value)
-                if show_checked then
-                    return "✓ " .. option.text
-                elseif show_crossed then
-                    return "× " .. option.text
-                else
-                    return option.text
-                end
-            end,
-            callback = function()
-                if contains(self.filter[settingValue], option.value) then
-                    removeValue(self.filter[settingValue], option.value)
-                    table.insert(self.filter[excludeSettingValue], option.value)
-                elseif contains(self.filter[excludeSettingValue], option.value) then
-                    removeValue(self.filter[excludeSettingValue], option.value)
-                else
-                    table.insert(self.filter[settingValue], option.value)
-                end
-                self.menuWidget:updateItems()
-            end,
-        })
-    end
+-- Fixed choices, search results and favorites all cycle through include, exclude and clear.
+local function toggleRow(self, setting, value, label, refresh)
+    local included = self.filter[setting]
+    local excluded = self.filter["exclude_" .. setting]
+    return {
+        text_func = function()
+            if contains(included, value) then return "✓ " .. label end
+            if contains(excluded, value) then return "× " .. label end
+            return label
+        end,
+        callback = function()
+            if contains(included, value) then
+                removeValue(included, value)
+                table.insert(excluded, value)
+            elseif contains(excluded, value) then
+                removeValue(excluded, value)
+            else
+                table.insert(included, value)
+            end
+            local paths = self.menuWidget.paths
+            if refresh and paths and paths[#paths] then paths[#paths].items = refresh() end
+            self.menuWidget:updateItems()
+        end,
+    }
+end
 
-    self.menuWidget:GoDownInMenu(title, menu_items, "Tap to add to add to filter, and again for exclude filter")
+local function prepareTags(self, setting)
+    self.menuWidget.lock_return = true
+    local excluded = "exclude_" .. setting
+    self.filter[setting] = self.filter[setting] or {}
+    self.filter[excluded] = self.filter[excluded] or {}
+    return excluded
+end
+
+function CustomFilterMenu:checkboxWidget(title, kind, setting)
+    local excluded = prepareTags(self, setting)
+    -- Older saved filters may contain numeric IDs.
+    for _, values in ipairs({self.filter[setting], self.filter[excluded]}) do
+        for i, id in ipairs(values) do values[i] = tostring(id) end
+    end
+    local rows = {}
+    for _, option in ipairs(Taxonomy.options[kind]) do
+        rows[#rows+1] = toggleRow(self, setting, option.id, option.name)
+    end
+    self.menuWidget:GoDownInMenu(title, rows, _("Tap to include, tap again to exclude"))
 end
 
 function CustomFilterMenu:textboxWidget(title, setting)
-    local inputDialog
-    inputDialog = InputDialog:new({
+    Widgets.textInput{
         title = title,
-        input = self.filter[setting] or "",
-        input_type = "text",
-        buttons = {
-            {
-                {
-                    text = _("Cancel"),
-                    callback = function()
-                        UIManager:close(inputDialog)
-                    end,
-                },
-                {
-                    text = _("Enter"),
-                    is_enter_default = true,
-                    callback = function()
-                        local value = inputDialog:getInputText()
-                        if value == "" then
-                            value = nil
-                        end
-                        self.filter[setting] = value
-                        self.menuWidget:updateItems()
-                        UIManager:close(inputDialog)
-                    end,
-                },
-            },
-        },
-    })
-    UIManager:show(inputDialog)
-    inputDialog:onShowKeyboard()
+        input = self.filter[setting],
+        submit = function(value)
+            self.filter[setting] = value ~= "" and value or nil
+            self.menuWidget:updateItems()
+        end,
+    }
 end
 
 function CustomFilterMenu:selectionWidget(title, options, setting)
     self.menuWidget.lock_return = true
     local menu_items = {}
-    for __, option in pairs(options) do
+    for __, option in ipairs(options) do
         table.insert(menu_items, {
             text = option.text,
             callback = function()
@@ -134,16 +108,8 @@ function CustomFilterMenu:selectionWidget(title, options, setting)
     self.menuWidget:GoDownInMenu(title, menu_items, "Select option to filter by")
 end
 
-function CustomFilterMenu:tagSelectionWidget(title, tagCatagoryForSearch, settingValue)
-    self.menuWidget.lock_return = true
-    local excludeSettingValue = "exclude_" .. settingValue
-
-    if self.filter[settingValue] == nil then
-        self.filter[settingValue] = {}
-    end
-    if self.filter[excludeSettingValue] == nil then
-        self.filter[excludeSettingValue] = {}
-    end
+function CustomFilterMenu:tagSelectionWidget(title, kind, settingValue)
+    local excludeSettingValue = prepareTags(self, settingValue)
 
     local function refresh()
         local menu_items = {}
@@ -152,26 +118,24 @@ function CustomFilterMenu:tagSelectionWidget(title, tagCatagoryForSearch, settin
                 text="Enter tag by name",
                 callback=function()
                     local dialog
-                    dialog=InputDialog:new{title=title,input="",input_type="text",buttons={{
-                        {text=_("Cancel"),callback=function() UIManager:close(dialog) end},
-                        {text=_("Exclude"),callback=function()
-                            local value=(dialog:getInputText() or ""):match("^%s*(.-)%s*$")
-                            if value~="" then
-                                removeValue(self.filter[settingValue],value)
-                                if not contains(self.filter[excludeSettingValue],value) then table.insert(self.filter[excludeSettingValue],value) end
-                            end
-                            self.menuWidget.item_table=refresh();self.menuWidget:updateItems();UIManager:close(dialog)
-                        end},
-                        {text=_("Add"),callback=function()
-                            local value=(dialog:getInputText() or ""):match("^%s*(.-)%s*$")
-                            if value~="" then
-                                removeValue(self.filter[excludeSettingValue],value)
-                                if not contains(self.filter[settingValue],value) then table.insert(self.filter[settingValue],value) end
-                            end
-                            self.menuWidget.item_table=refresh();self.menuWidget:updateItems();UIManager:close(dialog)
-                        end},
+                    local function add(destination, opposite)
+                        local value = (dialog:getInputText() or ""):match("^%s*(.-)%s*$")
+                        if value ~= "" then
+                            removeValue(self.filter[opposite], value)
+                            local tags = self.filter[destination]
+                            if not contains(tags, value) then table.insert(tags, value) end
+                        end
+                        self.menuWidget.item_table = refresh()
+                        self.menuWidget:updateItems()
+                        UIManager:close(dialog)
+                    end
+                    dialog = InputDialog:new{title=title, input="", input_type="text", buttons={{
+                        {text=_("Cancel"), callback=function() UIManager:close(dialog) end},
+                        {text=_("Exclude"), callback=function() add(excludeSettingValue, settingValue) end},
+                        {text=_("Add"), callback=function() add(settingValue, excludeSettingValue) end},
                     }}}
-                    UIManager:show(dialog);dialog:onShowKeyboard()
+                    UIManager:show(dialog)
+                    dialog:onShowKeyboard()
                 end,
             })
         end
@@ -179,44 +143,17 @@ function CustomFilterMenu:tagSelectionWidget(title, tagCatagoryForSearch, settin
         table.insert(menu_items, {
             text = "\u{f002} Search for tags to add to filter",
             callback = function()
-                local inputDialog
-                inputDialog = InputDialog:new({
+                Widgets.textInput{
                     title = title,
-                    input = "",
-                    input_type = "text",
-                    buttons = {
-                        {
-                            {
-                                text = _("Cancel"),
-                                callback = function()
-                                    UIManager:close(inputDialog)
-                                end,
-                            },
-                            {
-                                text = _("Search"),
-                                is_enter_default = true,
-                                callback = Network.wrap(function()
-                                    local value = inputDialog:getInputText()
-                                    if value == "" then
-                                        return
-                                    end
-                                    local success, tagSearchResults = self.fanfic:searchForTags(value, tagCatagoryForSearch)
-                                    if success then
-                                        self:tagSearchSelectionWidget(
-                                            "Tap on character tags to add to filter",
-                                            tagSearchResults,
-                                            settingValue,
-                                            refresh
-                                        )
-                                        UIManager:close(inputDialog)
-                                    end
-                                end),
-                            },
-                        },
-                    },
-                })
-                UIManager:show(inputDialog)
-                inputDialog:onShowKeyboard()
+                    confirm_text = _("Search"),
+                    validate = function(value) return value ~= "" end,
+                    wrap = Network.wrap,
+                    submit = function(value)
+                        local success, results = self.fanfic:searchForTags(value, kind)
+                        if not success then return false end
+                        self:tagSearchSelectionWidget(title, results, settingValue, refresh, kind)
+                    end,
+                }
             end,
         })
 
@@ -226,25 +163,8 @@ function CustomFilterMenu:tagSelectionWidget(title, tagCatagoryForSearch, settin
                 if not result.success then UIManager:show(InfoMessage:new{text=result.error});return end
                 require('ao3lib.ao3.favorite_cache').remember(result)
                 local rows={}
-                for __,tag in ipairs(result.tags) do
-                    local name=tag.name
-                    rows[#rows+1]={text_func=function()
-                        if contains(self.filter[settingValue],name) then return '✓ '..name end
-                        if contains(self.filter[excludeSettingValue],name) then return '× '..name end
-                        return name
-                    end,callback=function()
-                        if contains(self.filter[settingValue],name) then
-                            removeValue(self.filter[settingValue],name)
-                            table.insert(self.filter[excludeSettingValue],name)
-                        elseif contains(self.filter[excludeSettingValue],name) then
-                            removeValue(self.filter[excludeSettingValue],name)
-                        else
-                            table.insert(self.filter[settingValue],name)
-                        end
-                        local paths=self.menuWidget.paths
-                        if paths and paths[#paths] then paths[#paths].items=refresh() end
-                        self.menuWidget:updateItems()
-                    end}
+                for _, tag in ipairs(result.tags) do
+                    rows[#rows+1] = toggleRow(self, settingValue, tag.name, tag.name, refresh)
                 end
                 if #rows==0 then rows[1]={text=_("No favorite tags on AO3."),enabled=false} end
                 self.menuWidget:GoDownInMenu(_("AO3 favorite tags"),rows,_("All favorite tag types"))
@@ -290,44 +210,16 @@ function CustomFilterMenu:tagSelectionWidget(title, tagCatagoryForSearch, settin
     self.menuWidget:GoDownInMenu(title, refresh())
 end
 
-function CustomFilterMenu:tagSearchSelectionWidget(title, tagSearchResults, settingValue, refreshCallback)
-    local menu_items = {}
-    local excludeSettingValue = "exclude_" .. settingValue
-
-    for __, tag in pairs(tagSearchResults) do
-        table.insert(menu_items, {
-            hold_callback = function()
-                local kinds={fandom_names='Fandom',characters='Character',relationships='Relationship',additional_tags='Freeform'}
-                require('ao3lib.ui.tag_actions').show(self.fanfic,kinds[settingValue],tag.name)
-            end,
-            text_func = function()
-                local show_checked = contains(self.filter[settingValue], tag.name)
-                local show_cross = contains(self.filter[excludeSettingValue], tag.name)
-                if show_checked then
-                    return "✓ " .. tag.name
-                elseif show_cross then
-                    return "× " .. tag.name
-                else
-                    return tag.name
-                end
-            end,
-            callback = function()
-                if contains(self.filter[settingValue], tag.name) then
-                    removeValue(self.filter[settingValue], tag.name)
-                    table.insert(self.filter[excludeSettingValue], tag.name)
-                elseif contains(self.filter[excludeSettingValue], tag.name) then
-                    removeValue(self.filter[excludeSettingValue], tag.name)
-                else
-                    table.insert(self.filter[settingValue], tag.name)
-                end
-                local paths=self.menuWidget.paths
-                if paths and paths[#paths] then paths[#paths].items=refreshCallback() end
-                self.menuWidget:updateItems()
-            end,
-        })
+function CustomFilterMenu:tagSearchSelectionWidget(title, results, setting, refresh, kind)
+    local rows = {}
+    for _, tag in ipairs(results) do
+        local row = toggleRow(self, setting, tag.name, tag.name, refresh)
+        row.hold_callback = function()
+            require("ao3lib.ui.tag_actions").show(self.fanfic, kind, tag.name)
+        end
+        rows[#rows+1] = row
     end
-
-    self.menuWidget:GoDownInMenu(title, menu_items, "Tap tag to add to filter, again for exclude filter")
+    self.menuWidget:GoDownInMenu(title, rows, _("Tap to include, tap again to exclude"))
 end
 
 function CustomFilterMenu:filterMenuRows()
@@ -389,455 +281,153 @@ function CustomFilterMenu:OverwriteFilter(filter,key)
     self.menuWidget:updateMenuBack(1,nil,self.refreshSearchRows(),nil)
 end
 
-function CustomFilterMenu:SaveFilters(source,on_saved)
-    local dialog
-    dialog=InputDialog:new{title=source and _("Name the duplicate filter") or _("Enter title to save filter under"),
-        input=source and source.title or "",input_type="text",buttons={{
-        {text=_("Cancel"),callback=function() UIManager:close(dialog) end},
-        {text=_("Save"),is_enter_default=true,callback=function()
-            local title=util.trim(dialog:getInputText() or "")
-            if title=="" then return end
-            local filters=require("ao3lib.ui.saved_searches").saved(Config)
-            local used=filters[title]
-            for _,item in pairs(filters) do
-                if type(item)=="table" and item.title==title then used=true;break end
+function CustomFilterMenu:SaveFilters(source, on_saved)
+    Widgets.textInput{
+        title = source and _("Name the duplicate filter") or _("Enter title to save filter under"),
+        input = source and source.title,
+        confirm_text = _("Save"),
+        trim = true,
+        submit = function(title)
+            if title == "" then return false end
+            local filters = require("ao3lib.ui.saved_searches").saved(Config)
+            local used = filters[title]
+            for _, item in pairs(filters) do
+                if type(item) == "table" and item.title == title then used = true; break end
             end
             if used then
-                UIManager:show(InfoMessage:new{text='Title "'..title..'" is already being used, enter different title'});return
+                UIManager:show(InfoMessage:new{text='Title "'..title..'" is already being used, enter different title'})
+                return false
             end
-            local saved={title=title,parameters=deepcopy(source and source.parameters or self.filter)}
-            local original=source or self.current_filter
-            if original then saved.icon=original.icon end
-            filters[title]=saved;Config:saveSetting("saved_filters",filters)
+            local saved = {title=title, parameters=deepcopy(source and source.parameters or self.filter)}
+            local original = source or self.current_filter
+            if original then saved.icon = original.icon end
+            filters[title] = saved
+            Config:saveSetting("saved_filters", filters)
             UIManager:show(InfoMessage:new{text='Filter "'..title..'" has been saved'})
-            UIManager:close(dialog)
             if on_saved then on_saved()
-            else self.menuWidget:updateMenuBack(1,nil,self.refreshSearchRows(),nil) end
-        end},
-    }}}
-    UIManager:show(dialog);dialog:onShowKeyboard()
+            else self.menuWidget:updateMenuBack(1, nil, self.refreshSearchRows(), nil) end
+        end,
+    }
+end
+
+local function filterRow(label, summary, callback)
+    return {
+        text_func = function() return label .. ": " .. (summary() or _("Any")) end,
+        callback = callback,
+    }
+end
+
+local function tagRow(self, label, setting, callback, kind)
+    return filterRow(label, function()
+        local names = {}
+        local function append(values, prefix)
+            for _, value in ipairs(values or {}) do
+                local name = kind and Taxonomy.name(kind, value) or value
+                names[#names+1] = prefix .. name
+            end
+        end
+        append(self.filter[setting], "")
+        append(self.filter["exclude_" .. setting], "-")
+        if #names > 0 then return table.concat(names, ", ") end
+    end, callback)
+end
+
+local function choiceRow(self, label, setting, title, options, default)
+    return filterRow(label, function()
+        local value = self.filter[setting] or default
+        if value ~= nil then value = tostring(value) end
+        for _, option in ipairs(options) do
+            if option.value == value or (option.alias and option.alias == value) then return option.text end
+        end
+    end, function() self:selectionWidget(title, options, setting) end)
+end
+
+local function inputRow(self, label, setting, title, default)
+    return filterRow(label, function() return self.filter[setting] or default end,
+        function() self:textboxWidget(title, setting) end)
 end
 
 function CustomFilterMenu:WorkTagsSubmenu()
-    local menu_items = {
-        {
-            text_func = function()
-                local fandomStrings = {}
-
-                if self.filter.fandom_names then
-                    for __, fandom in pairs(self.filter.fandom_names) do
-                        table.insert(fandomStrings, fandom)
-                    end
-                end
-
-                if self.filter.exclude_fandom_names then
-                    for __, fandom in pairs(self.filter.exclude_fandom_names) do
-                        table.insert(fandomStrings, "-" .. fandom)
-                    end
-                end
-                return "Fandoms: " .. ((#fandomStrings > 0) and table.concat(fandomStrings, ", ") or "Any")
-            end,
-            callback = function()
-                self:selectedFandoms()
-            end,
-        },
-        {
-            text_func = function()
-                local key_to_rating = {
-                    ["9"] = "not rated",
-                    ["10"] = "general audiences",
-                    ["11"] = "teen and up audiences",
-                    ["12"] = "mature",
-                    ["13"] = "explicit",
-                }
-
-                return "Rating: " .. (key_to_rating[self.filter.rating] or "Any")
-            end,
-            callback = function()
-                self:selectRating()
-            end,
-        },
-        {
-            text_func = function()
-                local key_to_warnings = {
-                    ["14"] = "Creator Choose Not To Use Archive Warnings",
-                    ["17"] = "Graphic Depictions Of Violence",
-                    ["18"] = "Major Character Death",
-                    ["16"] = "No Archive Warnings Apply",
-                    ["19"] = "Rape/Non-Con",
-                    ["20"] = "Underage Sex",
-                }
-                local warningStrings = {}
-                if self.filter.warnings then
-                    for __, warning in pairs(self.filter.warnings) do
-                        table.insert(warningStrings, key_to_warnings[warning] or "")
-                    end
-                end
-
-                if self.filter.exclude_warnings then
-                    for __, warning in pairs(self.filter.exclude_warnings) do
-                        table.insert(warningStrings, ("-" .. key_to_warnings[warning]) or "")
-                    end
-                end
-                return "Warnings: " .. ((#warningStrings > 0) and table.concat(warningStrings, ", ") or "Any")
-            end,
-
-            callback = function()
-                self:selectWarnings()
-            end,
-        },
-        {
-            text_func = function()
-                local key_to_catagory = {
-                    ["116"] = "F/F",
-                    ["22"] = "F/M",
-                    ["21"] = "Gen",
-                    ["23"] = "M/M",
-                    ["2246"] = "Multi",
-                    ["24"] = "Other",
-                }
-
-                local catagoryStrings = {}
-
-                if self.filter.categories then
-                    for __, catagory in pairs(self.filter.categories) do
-                        table.insert(catagoryStrings, key_to_catagory[catagory])
-                    end
-                end
-
-                if self.filter.exclude_categories then
-                    for __, catagory in pairs(self.filter.exclude_categories) do
-                        table.insert(catagoryStrings, "-" .. key_to_catagory[catagory])
-                    end
-                end
-                logger.dbg(catagoryStrings)
-                return "Catagories: " .. ((#catagoryStrings > 0) and table.concat(catagoryStrings, ", ") or "Any")
-            end,
-            callback = function()
-                self:selectCatagories()
-            end,
-        },
-        {
-            text_func = function()
-                local characterStrings = {}
-
-                if self.filter.characters then
-                    for __, character in pairs(self.filter.characters) do
-                        table.insert(characterStrings, character)
-                    end
-                end
-
-                if self.filter.exclude_characters then
-                    for __, character in pairs(self.filter.exclude_characters) do
-                        table.insert(characterStrings, "-" .. character)
-                    end
-                end
-                logger.dbg(characterStrings)
-                return "Characters: " .. ((#characterStrings > 0) and table.concat(characterStrings, ", ") or "Any")
-            end,
-            callback = function()
-                self:selectCharacters()
-            end,
-        },
-        {
-            text_func = function()
-                local relationshipStrings = {}
-
-                if self.filter.relationships then
-                    for __, relationship in pairs(self.filter.relationships) do
-                        table.insert(relationshipStrings, relationship)
-                    end
-                end
-
-                if self.filter.exclude_relationships then
-                    for __, relationship in pairs(self.filter.exclude_relationships) do
-                        table.insert(relationshipStrings, "-" .. relationship)
-                    end
-                end
-                return "Relationships: "
-                    .. ((#relationshipStrings > 0) and table.concat(relationshipStrings, ", ") or "Any")
-            end,
-            callback = function()
-                self:selectRelationships()
-            end,
-        },
-        {
-            text_func = function()
-                local freemformStrings = {}
-
-                if self.filter.additional_tags then
-                    for __, tag in pairs(self.filter.additional_tags) do
-                        table.insert(freemformStrings, tag)
-                    end
-                end
-
-                if self.filter.exclude_additional_tags then
-                    for __, tag in pairs(self.filter.exclude_additional_tags) do
-                        table.insert(freemformStrings, "-" .. tag)
-                    end
-                end
-                return "Additional Tags: "
-                    .. ((#freemformStrings > 0) and table.concat(freemformStrings, ", ") or "Any")
-            end,
-            callback = function()
-                self:selectAdditionalTags()
-            end,
-        },
-    }
-    self.menuWidget:GoDownInMenu("Create filter: Work Tags", menu_items)
+    local function optionRow(label, setting, title, kind)
+        return tagRow(self, label, setting, function() self:checkboxWidget(title, kind, setting) end, kind)
+    end
+    local ratings = {{text=_("Any")}}
+    for _, option in ipairs(Taxonomy.options.Rating) do
+        ratings[#ratings+1] = {text=option.name, value=option.id}
+    end
+    self.menuWidget:GoDownInMenu(_("Create filter: Work Tags"), {
+        tagRow(self, _("Fandoms"), "fandom_names", function() self:selectedFandoms() end),
+        choiceRow(self, _("Rating"), "rating", _("Select Rating"), ratings),
+        optionRow(_("Warnings"), "warnings", _("Select warnings"), "Warning"),
+        optionRow(_("Categories"), "categories", _("Select categories"), "Category"),
+        tagRow(self, _("Characters"), "characters", function()
+            self:tagSelectionWidget(_("Select character tags"), "Character", "characters")
+        end),
+        tagRow(self, _("Relationships"), "relationships", function()
+            self:tagSelectionWidget(_("Select relationship tags"), "Relationship", "relationships")
+        end),
+        tagRow(self, _("Additional Tags"), "additional_tags", function() self:selectAdditionalTags() end),
+    })
 end
 
 function CustomFilterMenu:WorkInfoSubmenu()
-    local menu_items = {
-        {
-            text_func = function() return _("Title: ") .. (self.filter.work_title or _("Any")) end,
-            callback = function() self:textboxWidget(_("Work title"), "work_title") end,
-        },
-        {
-            text_func = function()
-                local key_to_completion = {
-                    ["T"] = "Complete works only",
-                    ["F"] = "Works in progress only",
-                }
-
-                return "Completion status: " .. (key_to_completion[self.filter.completion_status] or "All works")
-            end,
-            callback = function()
-                self:selectCompletionStatus()
-            end,
-        },
-        {
-            text_func = function()
-                local key_to_crossovers = {
-                    ["F"] = "Exclude crossovers",
-                    ["T"] = "Only crossovers",
-                }
-
-                return "Crossovers: " .. (key_to_crossovers[self.filter.crossovers] or "Include crossovers")
-            end,
-            callback = function()
-                self:selectCrossovers()
-            end,
-        },
-        {
-            text_func = function()
-                return "Single Chapter: " .. (self.filter.single_chapter and "Single chapter works only" or "All works")
-            end,
-            callback = function()
-                self:selectSingleChapter()
-            end,
-        },
-        {
-            text_func = function()
-                return "Word Count: " .. (self.filter.word_count or "Any")
-            end,
-            callback = function()
-                self:selectWordCount()
-            end,
-        },
-        {
-            text_func = function()
-                return "Language: " .. (self.filter.language_id or "Any")
-            end,
-            callback = function()
-                self:selectLanguage()
-            end,
-        },
-        {
-            text_func = function()
-                return "Date Updated from: " .. (self.filter.date_from or "Any")
-            end,
-            callback = function()
-                self:selectDateFrom()
-            end,
-        },
-        {
-            text_func = function()
-                return "Date Updated to: " .. (self.filter.date_to or "Any")
-            end,
-            callback = function()
-                self:selectDateTo()
-            end,
-        },
-    }
-    self.menuWidget:GoDownInMenu("Create filter: Work Info", menu_items)
+    local function dateRow(label, setting)
+        return filterRow(label, function() return self.filter[setting] end,
+            function() self:showDatePicker(setting) end)
+    end
+    self.menuWidget:GoDownInMenu(_("Create filter: Work Info"), {
+        inputRow(self, _("Title"), "work_title", _("Work title")),
+        choiceRow(self, _("Completion status"), "completion_status", _("Select completion status"), {
+            {text=_("All works")},
+            {text=_("Complete works only"), value="T"},
+            {text=_("Works in progress only"), value="F"},
+        }),
+        choiceRow(self, _("Crossovers"), "crossovers", _("Select crossover filter"), {
+            {text=_("Include crossovers")},
+            {text=_("Exclude crossovers"), value="F"},
+            {text=_("Only crossovers"), value="T"},
+        }),
+        choiceRow(self, _("Single Chapter"), "single_chapter", _("Select chapter count filter"), {
+            {text=_("All works")},
+            {text=_("Single chapter works only"), value="1"},
+        }),
+        filterRow(_("Word Count"), function() return self.filter.word_count end, function() self:selectWordCount() end),
+        inputRow(self, _("Language"), "language_id", _("Enter language ID (e.g. en for English, es for Spanish)")),
+        dateRow(_("Date Updated from"), "date_from"),
+        dateRow(_("Date Updated to"), "date_to"),
+    })
 end
 
 function CustomFilterMenu:WorkStatSubmenu()
-    local menu_items = {
-        {
-            text_func = function()
-                return "Hits: " .. (self.filter.hits or "any amount")
-            end,
-            callback = function()
-                self:selectHits()
-            end,
-        },
-        {
-            text_func = function()
-                return "Kudos: " .. (self.filter.kudos or "any amount")
-            end,
-            callback = function()
-                self:selectKudos()
-            end,
-        },
-        {
-            text_func = function()
-                return "Comments: " .. (self.filter.comments or "any amount")
-            end,
-            callback = function()
-                self:selectComments()
-            end,
-        },
-        {
-            text_func = function()
-                return "Bookmarks: " .. (self.filter.bookmarks or "any amount")
-            end,
-            callback = function()
-                self:selectBookmarks()
-            end,
-        },
-    }
-    self.menuWidget:GoDownInMenu("Create filter: Work Stats", menu_items)
+    local function rangeRow(label, setting)
+        return inputRow(self, label, setting, label .. " " .. _("(amount or <amount or >amount or min-max)"), _("any amount"))
+    end
+    self.menuWidget:GoDownInMenu(_("Create filter: Work Stats"), {
+        rangeRow(_("Hits"), "hits"),
+        rangeRow(_("Kudos"), "kudos"),
+        rangeRow(_("Comments"), "comments"),
+        rangeRow(_("Bookmarks"), "bookmarks"),
+    })
 end
 
 function CustomFilterMenu:WorkOrderSubmenu()
-    local menu_items = {
-        {
-            text_func = function()
-                local key_to_sort = {
-                    ["authors_to_sort_on"] = "Author",
-                    ["title_to_sort_on"] = "Title",
-                    ["created_at"] = "Date Posted",
-                    ["revised_at"] = "Date Updated",
-                    ["word_count"] = "Word Count",
-                    ["hits"] = "Hits",
-                    ["kudos_count"] = "Kudos",
-                    ["comments_count"] = "Comments",
-                    ["bookmarks_count"] = "Bookmarks",
-                }
-
-                return "Sort By: " .. (key_to_sort[self.filter.sort_by] or "Date Updated")
-            end,
-            callback = function()
-                self:selectSortBy()
-            end,
-        },
-        {
-            text_func = function()
-                local key_to_direction = {
-                    ["asc"] = "Ascending",
-                    ["desc"] = "Descending",
-                }
-
-                return "Sort by: " .. (key_to_direction[self.filter.sort_direction] or "Descending")
-            end,
-            callback = function()
-                self:selectSortDirection()
-            end,
-        },
-    }
-    self.menuWidget:GoDownInMenu("Create filter: Search Order", menu_items)
-end
-
-function CustomFilterMenu:selectCompletionStatus()
-    local title = "Select Completion Status"
-
-    local options = {
-        {
-            text = "All works",
-            value = nil,
-        },
-        {
-            text = "Complete works only",
-            value = "T",
-        },
-        {
-            text = "Works in progress only",
-            value = "F",
-        },
-    }
-
-    local setting = "completion_status"
-
-    self:selectionWidget(title, options, setting)
-end
-
-function CustomFilterMenu:selectCrossovers()
-    local title = "Select Crossover filter"
-
-    local options = {
-        {
-            text = "Include crossovers",
-            value = nil,
-        },
-        {
-            text = "Exclude crossovers",
-            value = "F",
-        },
-        {
-            text = "Only crossovers",
-            value = "T",
-        },
-    }
-
-    local setting = "crossovers"
-
-    self:selectionWidget(title, options, setting)
-end
-
-function CustomFilterMenu:selectSingleChapter()
-    local title = "Select chapter count filter"
-
-    local options = {
-        {
-            text = "All works",
-            value = nil,
-        },
-        {
-            text = "Single chapter works only",
-            value = "1",
-        },
-    }
-
-    local setting = "single_chapter"
-
-    self:selectionWidget(title, options, setting)
-end
-
-function CustomFilterMenu:selectRating()
-    local title = "Select Rating"
-
-    local options = {
-        {
-            text = "Any",
-            value = nil,
-        },
-        {
-            text = "Not Rated",
-            value = "9",
-        },
-        {
-            text = "General Audiences",
-            value = "10",
-        },
-        {
-            text = "Teen and Up Audiences",
-            value = "11",
-        },
-        {
-            text = "Mature",
-            value = "12",
-        },
-        {
-            text = "Explicit",
-            value = "13",
-        },
-    }
-
-    local setting = "rating"
-
-    self:selectionWidget(title, options, setting)
+    self.menuWidget:GoDownInMenu(_("Create filter: Search Order"), {
+        choiceRow(self, _("Sort By"), "sort_by", _("Select value to sort by"), {
+            {text=_("Author"), value="authors_to_sort_on"},
+            {text=_("Title"), value="title_to_sort_on"},
+            {text=_("Date Posted"), value="created_at"},
+            {text=_("Date Updated"), value="revised_at"},
+            {text=_("Word Count"), value="word_count"},
+            {text=_("Hits"), value="hits"},
+            {text=_("Kudos"), value="kudos_count"},
+            {text=_("Comments"), value="comment_count", alias="comments_count"},
+            {text=_("Bookmarks"), value="bookmarks_count"},
+        }, "revised_at"),
+        choiceRow(self, _("Sort direction"), "sort_direction", _("Select sort direction"), {
+            {text=_("Ascending"), value="asc"},
+            {text=_("Descending"), value="desc"},
+        }, "desc"),
+    })
 end
 
 function CustomFilterMenu:selectWordCount()
@@ -876,20 +466,6 @@ function CustomFilterMenu:selectWordCount()
     UIManager:show(dialog)
 end
 
-function CustomFilterMenu:selectLanguage()
-    local title = "Enter language id (eg en for English, es for Spanish)"
-    local setting = "language_id"
-    self:textboxWidget(title, setting)
-end
-
-function CustomFilterMenu:selectDateFrom()
-    self:showDatePicker("date_from")
-end
-
-function CustomFilterMenu:selectDateTo()
-    self:showDatePicker("date_to")
-end
-
 function CustomFilterMenu:showDatePicker(setting)
     local DateTimeWidget=require("ui/widget/datetimewidget")
     local today=os.date("*t")
@@ -911,168 +487,11 @@ function CustomFilterMenu:showDatePicker(setting)
 end
 
 function CustomFilterMenu:selectedFandoms()
-    self:tagSelectionWidget(_("Select fandoms"),"Fandom","fandom_names")
-end
-
-function CustomFilterMenu:selectWarnings()
-    local title = "Select warnings"
-    local menu_items = {
-        {
-            text = "Creator Choose Not To Use Archive Warnings",
-            value = "14",
-        },
-        {
-            text = "Graphic Depictions Of Violence",
-            value = "17",
-        },
-        {
-            text = "Major Character Death",
-            value = "18",
-        },
-        {
-            text = "No Archive Warnings Apply",
-            value = "16",
-        },
-        {
-            text = "Rape/Non-Con",
-            value = "19",
-        },
-        {
-            text = "Underage Sex",
-            value = "20",
-        },
-    }
-
-    local setting = "warnings"
-    self:checkboxWidget(title, menu_items, setting)
-end
-
-function CustomFilterMenu:selectCatagories()
-    local title = "Select catagories"
-    local options = {
-        {
-            text = "F/F",
-            value = "116",
-        },
-        {
-            text = "F/M",
-            value = "22",
-        },
-        {
-            text = "Gen",
-            value = "21",
-        },
-        {
-            text = "M/M",
-            value = "23",
-        },
-        {
-            text = "Multi",
-            value = "2246",
-        },
-        {
-            text = "Other",
-            value = "24",
-        },
-    }
-    local setting = "categories"
-    self:checkboxWidget(title, options, setting)
-end
-
-function CustomFilterMenu:selectCharacters()
-    self:tagSelectionWidget("Select character tags", "Character", "characters")
-end
-
-function CustomFilterMenu:selectRelationships()
-    self:tagSelectionWidget("Select Relationship tags", "Relationship", "relationships")
+    self:tagSelectionWidget(_("Select fandoms"), "Fandom", "fandom_names")
 end
 
 function CustomFilterMenu:selectAdditionalTags()
-    self:tagSelectionWidget("Select Additional tags", "Freeform", "additional_tags")
-end
-
-function CustomFilterMenu:selectHits()
-    local title = "Enter Hits Range (amount or <amount or >amount or min-max)"
-    local setting = "hits"
-    self:textboxWidget(title, setting)
-end
-
-function CustomFilterMenu:selectKudos()
-    local title = "Enter Kudos Range (amount or <amount or >amount or min-max)"
-    local setting = "kudos"
-    self:textboxWidget(title, setting)
-end
-
-function CustomFilterMenu:selectComments()
-    local title = "Enter Comment Count Range (amount or <amount or >amount or min-max)"
-    local setting = "comments"
-    self:textboxWidget(title, setting)
-end
-
-function CustomFilterMenu:selectBookmarks()
-    local title = "Enter Bookmark Count Range (amount or <amount or >amount or min-max)"
-    local setting = "bookmarks"
-    self:textboxWidget(title, setting)
-end
-
-function CustomFilterMenu:selectSortBy()
-    local title = "Select value to sort by"
-    local options = {
-        {
-            text = "Author",
-            value = "authors_to_sort_on",
-        },
-        {
-            text = "Title",
-            value = "title_to_sort_on",
-        },
-        {
-            text = "Date posted",
-            value = "created_at",
-        },
-        {
-            text = "Date Updated",
-            value = "revised_at",
-        },
-        {
-            text = "Word Count",
-            value = "word_count",
-        },
-        {
-            text = "Hits",
-            value = "hits",
-        },
-        {
-            text = "Kudos",
-            value = "kudos_count",
-        },
-        {
-            text = "Comments",
-            value = "comment_count",
-        },
-        {
-            text = "Bookmarks",
-            value = "bookmarks_count",
-        },
-    }
-    local setting = "sort_by"
-    self:selectionWidget(title, options, setting)
-end
-
-function CustomFilterMenu:selectSortDirection()
-    local title = "Select sort direction"
-    local options = {
-        {
-            text = "Ascending",
-            value = "asc",
-        },
-        {
-            text = "Descending",
-            value = "desc",
-        },
-    }
-    local setting = "sort_direction"
-    self:selectionWidget(title, options, setting)
+    self:tagSelectionWidget(_("Select additional tags"), "Freeform", "additional_tags")
 end
 
 -- Execute the search with the crafted filter
@@ -1105,11 +524,14 @@ function CustomFilterMenu:executeSearch(submitted,conflict_confirmed,disable_bla
         for _,field in ipairs({"exclude_fandom_names","exclude_characters","exclude_relationships","exclude_additional_tags"}) do
             for _,value in ipairs(f[field] or {}) do excluded[#excluded+1]=value end
         end
-        local warning_names={ ["14"]="Creator Chose Not To Use Archive Warnings",["17"]="Graphic Depictions Of Violence",
-            ["18"]="Major Character Death",["16"]="No Archive Warnings Apply",["19"]="Rape/Non-Con",["20"]="Underage Sex" }
-        local category_names={ ["116"]="F/F",["22"]="F/M",["21"]="Gen",["23"]="M/M",["2246"]="Multi",["24"]="Other" }
-        for _,value in ipairs(f.exclude_warnings or {}) do if warning_names[tostring(value)] then excluded[#excluded+1]=warning_names[tostring(value)] end end
-        for _,value in ipairs(f.exclude_categories or {}) do if category_names[tostring(value)] then excluded[#excluded+1]=category_names[tostring(value)] end end
+        local function excludeOptions(kind, values)
+            for _, id in ipairs(values or {}) do
+                local name = Taxonomy.name(kind, id)
+                if name then excluded[#excluded+1] = name end
+            end
+        end
+        excludeOptions("Warning", f.exclude_warnings)
+        excludeOptions("Category", f.exclude_categories)
         if not disable_blacklist then excluded=require('ao3lib.library.blacklist').exclusions(excluded) end
         local parameters={
             ["work_search[title]"]=f.work_title,
