@@ -3,7 +3,9 @@ local M = {}
 
 function M.shallowCopy(value)
     local result = {}
-    for key, item in pairs(value or {}) do result[key] = item end
+    for key, item in pairs(value or {}) do
+        result[key] = item
+    end
     return result
 end
 

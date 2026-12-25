@@ -1,4 +1,3 @@
-
 local logger = require("ao3lib.core.logger")
 local FFIUtil = require("ffi/util")
 local T = FFIUtil.template
@@ -64,12 +63,12 @@ end
 
 function encodeHelper:parseFromHTML(str)
     return encodeHelper:parseToCodepoints(
-                    str
-                        :gsub("<br%s*/?>", "\n") -- Replace <br> tags with new lines
-                        :gsub("</p>", "\n\n") -- Add double new lines for paragraph breaks
-                        :gsub("<[^>]+>", "") -- Remove other HTML tags
-                        :gsub("^%s*(.-)%s*$", "%1") -- Trim whitespace
-                )
+        str
+            :gsub("<br%s*/?>", "\n") -- Replace <br> tags with new lines
+            :gsub("</p>", "\n\n") -- Add double new lines for paragraph breaks
+            :gsub("<[^>]+>", "") -- Remove other HTML tags
+            :gsub("^%s*(.-)%s*$", "%1") -- Trim whitespace
+    )
 end
 
 local function pageQuery(parameters)
@@ -93,7 +92,8 @@ function AO3LibClient:requestAO3Token()
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error or T("Failed to request AO3 token. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T("Failed to request AO3 token. Status: %1", request_result.status or "unknown error"),
         }
     end
 
@@ -137,7 +137,8 @@ function AO3LibClient:startLoggedInSession(username, password, remember_me)
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error or T("Failed to access AO3 homepage. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T("Failed to access AO3 homepage. Status: %1", request_result.status or "unknown error"),
         }
     end
 
@@ -159,14 +160,16 @@ function AO3LibClient:startLoggedInSession(username, password, remember_me)
         }
     end
 
-    local redirect_url = require("socket.url").absolute(homepage_url, request_result.response_headers["location"] or homepage_url)
+    local redirect_url =
+        require("socket.url").absolute(homepage_url, request_result.response_headers["location"] or homepage_url)
 
     local request_result, body_content = Http.get(HTTPQueryHandler, redirect_url)
 
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error or T("Failed to complete login redirect. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T("Failed to complete login redirect. Status: %1", request_result.status or "unknown error"),
         }
     end
 
@@ -197,16 +200,19 @@ function AO3LibClient:endLoggedInSession()
     if not request_result.success or request_result.status ~= 302 then
         return {
             success = false,
-            error = request_result.error or T("Failed to perform logout request. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T("Failed to perform logout request. Status: %1", request_result.status or "unknown error"),
         }
     end
 
-    local redirect_url = require("socket.url").absolute(getAO3URL(), request_result.response_headers["location"] or getAO3URL())
+    local redirect_url =
+        require("socket.url").absolute(getAO3URL(), request_result.response_headers["location"] or getAO3URL())
     local request_result, body_content = Http.get(HTTPQueryHandler, redirect_url)
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error or T("Failed to complete logout redirect. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T("Failed to complete logout redirect. Status: %1", request_result.status or "unknown error"),
         }
     end
 
@@ -226,14 +232,12 @@ local function fetchSessionPage()
     local homepage_url = getAO3URL()
     local request_result, root = Http.getHTML(HTTPQueryHandler, homepage_url)
 
-    if not request_result.success then
-        return request_result
-    end
+    if not request_result.success then return request_result end
 
     if not root:select("#main")[1] then
         return { success = false, error = "AO3 returned an unexpected session page. Please try again later." }
     end
-    local is_logged_in = #root:select('body.logged-in') > 0
+    local is_logged_in = #root:select("body.logged-in") > 0
 
     if is_logged_in then
         local usernames_select = root:select('a[href^="/users/"]')
@@ -241,12 +245,10 @@ local function fetchSessionPage()
         -- Filter out any links that do not match the expected "/users/username" pattern
         for index = #usernames_select, 1, -1 do
             local href = usernames_select[index].attributes and usernames_select[index].attributes.href
-            if not href or not href:match('^/users/[^/]+$') then
-                table.remove(usernames_select, index)
-            end
+            if not href or not href:match("^/users/[^/]+$") then table.remove(usernames_select, index) end
         end
 
-        if  #usernames_select == 0 then
+        if #usernames_select == 0 then
             return {
                 session_exists = true,
                 success = false,
@@ -262,7 +264,8 @@ local function fetchSessionPage()
             logged_in = true,
             username = username,
             success = true,
-        }, root
+        },
+            root
     elseif #root:select("body.logged-out") > 0 then
         return {
             session_exists = true,
@@ -270,9 +273,12 @@ local function fetchSessionPage()
             username = nil,
             success = true,
         }
-
     end
-    return {success=false, unexpected_response=true, error="AO3 returned an unexpected session page. Please try again later."}
+    return {
+        success = false,
+        unexpected_response = true,
+        error = "AO3 returned an unexpected session page. Please try again later.",
+    }
 end
 
 function AO3LibClient:GetSessionStatus()
@@ -314,20 +320,21 @@ function AO3LibClient:getWorkMetadata(work_id)
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error or T("Failed to fetch work metadata. Status: %1", request_result.status or "unknown error");
-            status = request_result.status, retry_later = request_result.retry_later,
+            error = request_result.error
+                or T("Failed to fetch work metadata. Status: %1", request_result.status or "unknown error"),
+            status = request_result.status,
+            retry_later = request_result.retry_later,
             response_headers = request_result.response_headers,
         }
     end
 
-    local work_metadata = AO3WebParser:parseWorkPage(html_root);
+    local work_metadata = AO3WebParser:parseWorkPage(html_root)
     work_metadata.id = work_id
 
     return {
         success = true,
         work_metadata = work_metadata,
     }
-
 end
 
 local function downloadNative(self, download_link, filepath, allow_replace, before_commit, staging)
@@ -339,31 +346,49 @@ local function downloadNative(self, download_link, filepath, allow_replace, befo
         local lfs = require("libs/libkoreader-lfs")
         return (lfs.symlinkattributes or lfs.attributes)(filepath, "mode") ~= nil
     end
-    if occupied() then return {success=false, error="The destination is already occupied. Please retry the download to choose a new filename."} end
+    if occupied() then
+        return {
+            success = false,
+            error = "The destination is already occupied. Please retry the download to choose a new filename.",
+        }
+    end
     -- Write beside the destination, then rename only a complete ZIP download.
     -- A 503 page or interrupted update must never truncate an existing book.
-    local partial, temp_err=staging
-    if not partial then partial,temp_err=require('ao3lib.core.tempfile').reserve(filepath..'.ao3-') end
-    if not partial then return {success=false,error='Could not create EPUB download: '..tostring(temp_err)} end
+    local partial, temp_err = staging
+    if not partial then
+        partial, temp_err = require("ao3lib.core.tempfile").reserve(filepath .. ".ao3-")
+    end
+    if not partial then return { success = false, error = "Could not create EPUB download: " .. tostring(temp_err) } end
     local file, err = io.open(partial, "wb")
-    if not file then os.remove(partial);return { success = false, error = "Could not create EPUB download: " .. tostring(err) } end
+    if not file then
+        os.remove(partial)
+        return { success = false, error = "Could not create EPUB download: " .. tostring(err) }
+    end
     local request = {
-        url = download_link, stream = true, download_timeout = true,
+        url = download_link,
+        stream = true,
+        download_timeout = true,
         headers = { ["Accept"] = "application/epub+zip" },
-        sink = function(chunk) return file:write(chunk) end,
+        sink = function(chunk)
+            return file:write(chunk)
+        end,
         reset_sink = function()
             file:close()
             file = assert(io.open(partial, "wb"))
         end,
     }
-    if HTTPQueryHandler.progress then HTTPQueryHandler.progress('Downloading the EPUB from AO3…') end
+    if HTTPQueryHandler.progress then HTTPQueryHandler.progress("Downloading the EPUB from AO3…") end
     local ok, result = pcall(HTTPQueryHandler.performHTTPRequest, HTTPQueryHandler, request)
     local close_ok, closed, close_err = pcall(file.close, file)
     if not ok or not result.success or not close_ok or not closed then
         os.remove(partial)
-        return { success = false, error = ok and (result.error or tostring(close_err)) or "EPUB download failed. Please try again later.",
-            status = ok and result.status or nil, retry_later = not ok or result.retry_later,
-            response_headers = ok and result.response_headers or nil }
+        return {
+            success = false,
+            error = ok and (result.error or tostring(close_err)) or "EPUB download failed. Please try again later.",
+            status = ok and result.status or nil,
+            retry_later = not ok or result.retry_later,
+            response_headers = ok and result.response_headers or nil,
+        }
     end
     local check = io.open(partial, "rb")
     local signature = check and check:read(4)
@@ -373,25 +398,39 @@ local function downloadNative(self, download_link, filepath, allow_replace, befo
         if signature ~= "PK\003\004" then return false end
         reader = require("ffi/archiver").Reader:new()
         if not reader:open(partial) then return false end
-        for _ in reader:iterate() do end
-        return reader.entries["META-INF/container.xml"] and reader.entries.mimetype
+        for _ in reader:iterate() do
+        end
+        return reader.entries["META-INF/container.xml"]
+            and reader.entries.mimetype
             and reader:extractToMemory("mimetype") == "application/epub+zip"
     end)
-    if reader then pcall(function() reader:close() end) end
+    if reader then pcall(function()
+        reader:close()
+    end) end
     if not valid or not is_epub then
         os.remove(partial)
-        return { success = false, retry_later = true, error = "AO3 did not return an EPUB file. It may be unavailable or require login. Please try again later." }
+        return {
+            success = false,
+            retry_later = true,
+            error = "AO3 did not return an EPUB file. It may be unavailable or require login. Please try again later.",
+        }
     end
-    if staging then return {success=true,staged=partial} end
+    if staging then return { success = true, staged = partial } end
     if occupied() then
         os.remove(partial)
-        return {success=false, error="The destination became occupied during the download. Please retry to choose a new filename."}
+        return {
+            success = false,
+            error = "The destination became occupied during the download. Please retry to choose a new filename.",
+        }
     end
     if before_commit then
         local checked, allowed, reason = pcall(before_commit)
         if not checked or not allowed then
             os.remove(partial)
-            return {success=false, error=checked and (reason or "The work changed during download.") or tostring(allowed)}
+            return {
+                success = false,
+                error = checked and (reason or "The work changed during download.") or tostring(allowed),
+            }
         end
     end
     local renamed, rename_err = os.rename(partial, filepath)
@@ -408,57 +447,83 @@ function AO3LibClient:downloadEpub(source, filepath, allow_replace, before_commi
         return downloadNative(self, source, filepath, allow_replace, before_commit, staging)
     end
     local native = downloadNative(self, source.epub_link, filepath, allow_replace, before_commit, staging)
-    if native.success or not Config:readSetting("html_download_fallback", false) or not source.html_link then return native end
-    if HTTPQueryHandler.progress then HTTPQueryHandler.progress('Downloading the HTML from AO3…') end
-    local partial, temp_err=staging
-    if not partial then partial,temp_err=require('ao3lib.core.tempfile').reserve(filepath..'.ao3-') end
-    if not partial then return {success=false,error='Could not create EPUB download: '..tostring(temp_err)} end
+    if native.success or not Config:readSetting("html_download_fallback", false) or not source.html_link then
+        return native
+    end
+    if HTTPQueryHandler.progress then HTTPQueryHandler.progress("Downloading the HTML from AO3…") end
+    local partial, temp_err = staging
+    if not partial then
+        partial, temp_err = require("ao3lib.core.tempfile").reserve(filepath .. ".ao3-")
+    end
+    if not partial then return { success = false, error = "Could not create EPUB download: " .. tostring(temp_err) } end
     local fetch_failure
-    local function fetch(url,is_image)
-        assert(type(url)=="string" and url:match("^https?://"), "Invalid HTML or image URL")
+    local function fetch(url, is_image)
+        assert(type(url) == "string" and url:match("^https?://"), "Invalid HTML or image URL")
         local chunks, size = {}, 0
-        local result = HTTPQueryHandler:performHTTPRequest{url=url, download_timeout=not is_image, sink=function(chunk)
-            if chunk then
-                size=size+#chunk; assert(size<=16*1024*1024, "HTML or image exceeds 16 MiB")
-                chunks[#chunks+1]=chunk
-            end
-            return 1
-        end}
-        if not result.success and not is_image then fetch_failure=result end
+        local result = HTTPQueryHandler:performHTTPRequest({
+            url = url,
+            download_timeout = not is_image,
+            sink = function(chunk)
+                if chunk then
+                    size = size + #chunk
+                    assert(size <= 16 * 1024 * 1024, "HTML or image exceeds 16 MiB")
+                    chunks[#chunks + 1] = chunk
+                end
+                return 1
+            end,
+        })
+        if not result.success and not is_image then fetch_failure = result end
         assert(result.success, result.error or "HTML download failed")
         return table.concat(chunks)
     end
     local ok, err = pcall(function()
-        if allow_replace==false then
-            local lfs=require("libs/libkoreader-lfs")
-            assert(not (lfs.symlinkattributes or lfs.attributes)(filepath,"mode"), "The destination is already occupied.")
+        if allow_replace == false then
+            local lfs = require("libs/libkoreader-lfs")
+            assert(
+                not (lfs.symlinkattributes or lfs.attributes)(filepath, "mode"),
+                "The destination is already occupied."
+            )
         end
-        return require("ao3lib.library.html_epub").convert(fetch(source.html_link), partial, source.id, fetch, source.html_link,HTTPQueryHandler.progress)
+        return require("ao3lib.library.html_epub").convert(
+            fetch(source.html_link),
+            partial,
+            source.id,
+            fetch,
+            source.html_link,
+            HTTPQueryHandler.progress
+        )
     end)
     if not ok then
         os.remove(partial)
-        if type(err)~='string' and require('ao3lib.ao3.background').isCancelled(err) then error(err,0) end
-        local failure=fetch_failure or {}
-        failure.success=false
-        failure.error="HTML fallback failed: "..tostring(err)
+        if type(err) ~= "string" and require("ao3lib.ao3.background").isCancelled(err) then error(err, 0) end
+        local failure = fetch_failure or {}
+        failure.success = false
+        failure.error = "HTML fallback failed: " .. tostring(err)
         return failure
     end
-    local missing_images=tonumber(err) or 0
-    if staging then return {success=true,staged=partial,missing_images=missing_images} end
+    local missing_images = tonumber(err) or 0
+    if staging then return { success = true, staged = partial, missing_images = missing_images } end
     local allowed, reason = true
-    if allow_replace==false then
-        local lfs=require("libs/libkoreader-lfs")
-        allowed=not (lfs.symlinkattributes or lfs.attributes)(filepath,"mode")
-        reason="The destination became occupied during download."
+    if allow_replace == false then
+        local lfs = require("libs/libkoreader-lfs")
+        allowed = not (lfs.symlinkattributes or lfs.attributes)(filepath, "mode")
+        reason = "The destination became occupied during download."
     end
     if allowed and before_commit then
-        local checked, value, why=pcall(before_commit)
-        allowed=checked and value; reason=checked and why or tostring(value)
+        local checked, value, why = pcall(before_commit)
+        allowed = checked and value
+        reason = checked and why or tostring(value)
     end
-    if not allowed then os.remove(partial); return {success=false,error=reason or "The work changed during download."} end
-    local renamed, why=os.rename(partial,filepath)
-    if not renamed then os.remove(partial); return {success=false,error="Could not save EPUB: "..tostring(why)} end
-    return {success=true,filepath=filepath,missing_images=missing_images}
+    if not allowed then
+        os.remove(partial)
+        return { success = false, error = reason or "The work changed during download." }
+    end
+    local renamed, why = os.rename(partial, filepath)
+    if not renamed then
+        os.remove(partial)
+        return { success = false, error = "Could not save EPUB: " .. tostring(why) }
+    end
+    return { success = true, filepath = filepath, missing_images = missing_images }
 end
 
 function AO3LibClient:searchByParameters(parameters, page_no)
@@ -473,7 +538,10 @@ function AO3LibClient:searchByParameters(parameters, page_no)
         elseif type(value) == "table" then
             -- Handle nested parameters (e.g., include_work_search[character_ids][])
             for _, subValue in ipairs(value) do
-                table.insert(query, string.format("%s=%s", encodeHelper:urlEncode(key), encodeHelper:urlEncode(subValue))) -- Encode [] as %5B%5D
+                table.insert(
+                    query,
+                    string.format("%s=%s", encodeHelper:urlEncode(key), encodeHelper:urlEncode(subValue))
+                ) -- Encode [] as %5B%5D
             end
         else
             table.insert(query, string.format("%s=%s", encodeHelper:urlEncode(key), encodeHelper:urlEncode(value)))
@@ -484,8 +552,7 @@ function AO3LibClient:searchByParameters(parameters, page_no)
 
     -- Construct the full URL
     local global_search = parameters.tag_id == nil or parameters.tag_id == ""
-    local url = global_search
-        and string.format("%s/works/search?commit=Search&%s", getAO3URL(), queryString)
+    local url = global_search and string.format("%s/works/search?commit=Search&%s", getAO3URL(), queryString)
         or string.format("%s/works?commit=Sort+and+Filter&%s", getAO3URL(), queryString)
 
     local response_result, root = Http.getHTML(HTTPQueryHandler, url)
@@ -493,7 +560,7 @@ function AO3LibClient:searchByParameters(parameters, page_no)
     if not response_result.success then
         return {
             success = false,
-            error = response_result.error or "AO3 search request failed."
+            error = response_result.error or "AO3 search request failed.",
         }
     end
 
@@ -511,130 +578,173 @@ local function tagPath(tag_name)
     return "/tags/" .. encodeHelper:urlEncode(escaped) .. "/works"
 end
 
-local function favoriteTags(status,root,silent)
-    status=requireLogin(status,'Please sign in to view favorite tags.',silent)
+local function favoriteTags(status, root, silent)
+    status = requireLogin(status, "Please sign in to view favorite tags.", silent)
     if not status.success then return status end
-    local tags=require('ao3lib.ao3.favorite_tags').list(root,
-        function(value) return encodeHelper:parseFromHTML(value) end)
-    if not tags then return {success=false,error='AO3 returned an unexpected favorite-tags page.'} end
-    return {success=true,tags=tags,username=status.username}
+    local tags = require("ao3lib.ao3.favorite_tags").list(root, function(value)
+        return encodeHelper:parseFromHTML(value)
+    end)
+    if not tags then return { success = false, error = "AO3 returned an unexpected favorite-tags page." } end
+    return { success = true, tags = tags, username = status.username }
 end
 
 function AO3LibClient:getFavoriteTags(silent)
-    local status,root=fetchSessionPage()
-    return favoriteTags(status,root,silent)
+    local status, root = fetchSessionPage()
+    return favoriteTags(status, root, silent)
 end
 
 function AO3LibClient:getFavoriteTagState(name)
-    local path=tagPath(name)
-    if not path then return {success=false,error='Invalid tag name.'} end
-    local status=requireLogin(self:GetSessionStatus(),'Please sign in to manage favorite tags.')
+    local path = tagPath(name)
+    if not path then return { success = false, error = "Invalid tag name." } end
+    local status = requireLogin(self:GetSessionStatus(), "Please sign in to manage favorite tags.")
     if not status.success then return status end
-    local result,root=Http.getHTML(HTTPQueryHandler,getAO3URL()..path)
+    local result, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. path)
     if not result.success then return result end
 
-    if root:select('body.logged-out')[1] then return {success=false,auth_required=true,error='Please sign in to manage favorite tags.'} end
-    local form=require('ao3lib.ao3.favorite_tags').form(root,status.username)
-    if not form then return {success=false,error='AO3 did not provide a favorite form for this tag. Only canonical tags can be favorited.'} end
-    form.success=true;form.username=status.username
+    if root:select("body.logged-out")[1] then
+        return { success = false, auth_required = true, error = "Please sign in to manage favorite tags." }
+    end
+    local form = require("ao3lib.ao3.favorite_tags").form(root, status.username)
+    if not form then
+        return {
+            success = false,
+            error = "AO3 did not provide a favorite form for this tag. Only canonical tags can be favorited.",
+        }
+    end
+    form.success = true
+    form.username = status.username
     return form
 end
 
-function AO3LibClient:setFavoriteTag(name,want_favorite)
-    local state=self:getFavoriteTagState(name)
+function AO3LibClient:setFavoriteTag(name, want_favorite)
+    local state = self:getFavoriteTagState(name)
     if not state.success then return state end
-    if (state.favorite_id~=nil)==want_favorite then return {success=true,favorited=want_favorite} end
-    local token=self:requestAO3Token()
+    if (state.favorite_id ~= nil) == want_favorite then return { success = true, favorited = want_favorite } end
+    local token = self:requestAO3Token()
     if not token.success then return token end
-    local data={authenticity_token=token.token}
-    if want_favorite then data['favorite_tag[tag_id]']=state.tag_id else data._method='delete' end
+    local data = { authenticity_token = token.token }
+    if want_favorite then
+        data["favorite_tag[tag_id]"] = state.tag_id
+    else
+        data._method = "delete"
+    end
 
-    local headers=HTTPQueryHandler:get_default_headers()
-    headers['Content-Type']='application/x-www-form-urlencoded; charset=UTF-8'
-    headers.Accept='application/json, text/javascript, */*; q=0.01'
-    headers['X-Requested-With']='XMLHttpRequest';headers['X-CSRF-Token']=token.token
-    local result,body=Http.postForm(HTTPQueryHandler,getAO3URL()..state.action,data,{headers=headers})
+    local headers = HTTPQueryHandler:get_default_headers()
+    headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
+    headers.Accept = "application/json, text/javascript, */*; q=0.01"
+    headers["X-Requested-With"] = "XMLHttpRequest"
+    headers["X-CSRF-Token"] = token.token
+    local result, body = Http.postForm(HTTPQueryHandler, getAO3URL() .. state.action, data, { headers = headers })
     if not result.success then
-        if result.status==422 then return {success=false,error='AO3 rejected the favorite. Check that the tag is canonical and the account has fewer than 20 favorites.'} end
+        if result.status == 422 then
+            return {
+                success = false,
+                error = "AO3 rejected the favorite. Check that the tag is canonical and the account has fewer than 20 favorites.",
+            }
+        end
         return result
     end
-    local decoded=require('dkjson').decode(body)
-    if type(decoded)~='table' or (want_favorite and (result.status~=201 or not decoded.item_id))
-            or (not want_favorite and (result.status~=200 or not decoded.item_success_message)) then
-        return {success=false,error='AO3 returned an unexpected response. Check your favorites before retrying.'}
+    local decoded = require("dkjson").decode(body)
+    if
+        type(decoded) ~= "table"
+        or (want_favorite and (result.status ~= 201 or not decoded.item_id))
+        or (not want_favorite and (result.status ~= 200 or not decoded.item_success_message))
+    then
+        return { success = false, error = "AO3 returned an unexpected response. Check your favorites before retrying." }
     end
-    return {success=true,favorited=want_favorite}
+    return { success = true, favorited = want_favorite }
 end
 
-local function mutedUsers(status,silent)
-    status=requireLogin(status,'Please sign in to manage muted users.',silent)
+local function mutedUsers(status, silent)
+    status = requireLogin(status, "Please sign in to manage muted users.", silent)
     if not status.success then return status end
-    local username=status.username
-    if not username or not username:match('^[%w_%-]+$') then return {success=false,error='Invalid account name.'} end
-    local all,page,seen={},1,{}
+    local username = status.username
+    if not username or not username:match("^[%w_%-]+$") then
+        return { success = false, error = "Invalid account name." }
+    end
+    local all, page, seen = {}, 1, {}
     repeat
-        if seen[page] or page>200 then return {success=false,error='AO3 returned invalid mute-list pagination.'} end
-        seen[page]=true
-        local result,root=Http.getHTML(HTTPQueryHandler,getAO3URL()..'/users/'..username..'/muted/users?page='..page)
+        if seen[page] or page > 200 then
+            return { success = false, error = "AO3 returned invalid mute-list pagination." }
+        end
+        seen[page] = true
+        local result, root =
+            Http.getHTML(HTTPQueryHandler, getAO3URL() .. "/users/" .. username .. "/muted/users?page=" .. page)
         if not result.success then return result end
-        local entries,next_page=require('ao3lib.ao3.muted_users').page(root,username)
-        if not entries then return {success=false,error='AO3 returned an unexpected muted-users page.'} end
-        for _,entry in ipairs(entries) do all[#all+1]=entry end
-        page=next_page
+        local entries, next_page = require("ao3lib.ao3.muted_users").page(root, username)
+        if not entries then return { success = false, error = "AO3 returned an unexpected muted-users page." } end
+        for _, entry in ipairs(entries) do
+            all[#all + 1] = entry
+        end
+        page = next_page
     until not page
-    return {success=true,users=all,username=username}
+    return { success = true, users = all, username = username }
 end
 
 function AO3LibClient:getMutedUsers(silent)
-    return mutedUsers(self:GetSessionStatus(),silent)
+    return mutedUsers(self:GetSessionStatus(), silent)
 end
 
 -- Keep the parsed homepage inside the worker. Either list may fail independently.
 function AO3LibClient:getAccountHighlights()
-    local status,root=fetchSessionPage()
-    if not status.success or not status.logged_in then return {success=false,error=status.error or 'Not signed in.'} end
-    local tags_ok,favorites=pcall(favoriteTags,status,root,true)
-    local users_ok,mutes=pcall(mutedUsers,status,true)
-    return {success=true,favorites=tags_ok and favorites or nil,mutes=users_ok and mutes or nil}
+    local status, root = fetchSessionPage()
+    if not status.success or not status.logged_in then
+        return { success = false, error = status.error or "Not signed in." }
+    end
+    local tags_ok, favorites = pcall(favoriteTags, status, root, true)
+    local users_ok, mutes = pcall(mutedUsers, status, true)
+    return { success = true, favorites = tags_ok and favorites or nil, mutes = users_ok and mutes or nil }
 end
 
-function AO3LibClient:setMutedUser(name,want_muted)
-    if type(name)~='string' or not name:match('^[%w_%-]+$') then return {success=false,error='Invalid AO3 username.'} end
-    local list=self:getMutedUsers()
+function AO3LibClient:setMutedUser(name, want_muted)
+    if type(name) ~= "string" or not name:match("^[%w_%-]+$") then
+        return { success = false, error = "Invalid AO3 username." }
+    end
+    local list = self:getMutedUsers()
     if not list.success then return list end
     local existing
-    for _,entry in ipairs(list.users) do if entry.name:lower()==name:lower() then existing=entry;break end end
-    if (existing~=nil)==want_muted then return list end
-    local base='/users/'..list.username..'/muted/users'
-    local confirm=want_muted and (base..'/confirm_mute?muted_id='..encodeHelper:urlEncode(name)) or (base..'/'..existing.id..'/confirm_unmute')
-    local response,root=Http.getHTML(HTTPQueryHandler,getAO3URL()..confirm)
+    for _, entry in ipairs(list.users) do
+        if entry.name:lower() == name:lower() then
+            existing = entry
+            break
+        end
+    end
+    if (existing ~= nil) == want_muted then return list end
+    local base = "/users/" .. list.username .. "/muted/users"
+    local confirm = want_muted and (base .. "/confirm_mute?muted_id=" .. encodeHelper:urlEncode(name))
+        or (base .. "/" .. existing.id .. "/confirm_unmute")
+    local response, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. confirm)
     if not response.success then return response end
-    local action=require('ao3lib.ao3.muted_users').confirm(root,base,not want_muted)
-    if not action then return {success=false,error='AO3 did not provide the expected mute confirmation.'} end
-    local token=self:requestAO3Token()
+    local action = require("ao3lib.ao3.muted_users").confirm(root, base, not want_muted)
+    if not action then return { success = false, error = "AO3 did not provide the expected mute confirmation." } end
+    local token = self:requestAO3Token()
     if not token.success then return token end
-    local fields={authenticity_token=token.token}
-    if not want_muted then fields._method='delete' end
+    local fields = { authenticity_token = token.token }
+    if not want_muted then fields._method = "delete" end
 
-    local headers=HTTPQueryHandler:get_default_headers()
-    headers['Content-Type']='application/x-www-form-urlencoded; charset=UTF-8'
-    response=Http.postForm(HTTPQueryHandler,getAO3URL()..action,fields,{headers=headers})
+    local headers = HTTPQueryHandler:get_default_headers()
+    headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
+    response = Http.postForm(HTTPQueryHandler, getAO3URL() .. action, fields, { headers = headers })
     if not response.success then return response end
-    local updated=self:getMutedUsers()
+    local updated = self:getMutedUsers()
     if not updated.success then return updated end
-    local found=false
-    for _,entry in ipairs(updated.users) do if entry.name:lower()==name:lower() then found=true end end
-    if found~=want_muted then return {success=false,error='AO3 did not confirm the mute change.'} end
+    local found = false
+    for _, entry in ipairs(updated.users) do
+        if entry.name:lower() == name:lower() then found = true end
+    end
+    if found ~= want_muted then return { success = false, error = "AO3 did not confirm the mute change." } end
     return updated
 end
 
 function AO3LibClient:searchByTag(tag_name, sort_by, page_no)
     local page = page_no or 1
-    logger.dbg("AO3Lib.koplugin: Executing work search by tag: " .. tostring(tag_name) .. ", page no: " .. tostring(page_no))
+    logger.dbg(
+        "AO3Lib.koplugin: Executing work search by tag: " .. tostring(tag_name) .. ", page no: " .. tostring(page_no)
+    )
     local sort_column = sort_by or "revised_at"
 
     local path = tagPath(tag_name)
-    if not path then return {success=false, error="Invalid tag name."} end
+    if not path then return { success = false, error = "Invalid tag name." } end
     local url = getAO3URL() .. path .. T("?page=%1&work_search[sort_column]=%2", page, sort_column)
 
     local request_result, root = Http.getHTML(HTTPQueryHandler, url)
@@ -642,7 +752,8 @@ function AO3LibClient:searchByTag(tag_name, sort_by, page_no)
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error or T("Search request failed. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T("Search request failed. Status: %1", request_result.status or "unknown error"),
         }
     end
 
@@ -652,9 +763,11 @@ function AO3LibClient:searchByTag(tag_name, sort_by, page_no)
     -- pagination controls to detect the end, even when the last batch is full.
     local current = root:select("ol.pagination .current")[1]
     local shown_page = current and tonumber(current:getcontent())
-    if (shown_page and shown_page ~= page)
-            or (page > 1 and not shown_page and #root:select("ol.pagination") == 0 and #works > 0) then
-        return {success = false, error = "AO3 returned a different tag results page."}
+    if
+        (shown_page and shown_page ~= page)
+        or (page > 1 and not shown_page and #root:select("ol.pagination") == 0 and #works > 0)
+    then
+        return { success = false, error = "AO3 returned a different tag results page." }
     end
     works.last_page = #root:select("ol.pagination li.next a") == 0
 
@@ -665,11 +778,16 @@ function AO3LibClient:searchByTag(tag_name, sort_by, page_no)
 end
 
 function AO3LibClient:searchForTags(search_query, tag_type)
-    logger.dbg("AO3Lib.koplugin: Executing tag search for query: " .. tostring(search_query) .. ", tag type: " .. tostring(tag_type))
+    logger.dbg(
+        "AO3Lib.koplugin: Executing tag search for query: "
+            .. tostring(search_query)
+            .. ", tag type: "
+            .. tostring(tag_type)
+    )
     if not search_query or search_query == "" then
         return {
             success = false,
-            error = "Tag search query cannot be empty"
+            error = "Tag search query cannot be empty",
         }
     end
 
@@ -689,7 +807,8 @@ function AO3LibClient:searchForTags(search_query, tag_type)
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error or T("HTTP tag search request failed. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T("HTTP tag search request failed. Status: %1", request_result.status or "unknown error"),
         }
     end
 
@@ -699,11 +818,12 @@ function AO3LibClient:searchForTags(search_query, tag_type)
         success = true,
         result_tags = fandoms,
     }
-
 end
 
 function AO3LibClient:getWorksFromSeries(series_id, page_no)
-    logger.dbg("AO3Lib.koplugin: Fetching works from series ID: " .. tostring(series_id) .. ", page no: " .. tostring(page_no))
+    logger.dbg(
+        "AO3Lib.koplugin: Fetching works from series ID: " .. tostring(series_id) .. ", page no: " .. tostring(page_no)
+    )
     page_no = page_no or 1
     local url = T("%1/series/%2?page=%3", getAO3URL(), series_id, page_no)
 
@@ -712,12 +832,13 @@ function AO3LibClient:getWorksFromSeries(series_id, page_no)
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error or T("Failed to fetch series works. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T("Failed to fetch series works. Status: %1", request_result.status or "unknown error"),
         }
     end
 
     local works = AO3WebParser:parseWorkSearchResults(root)
-    if page_no==1 then works.series_info=AO3WebParser:parseSeriesDetails(root,series_id) end
+    if page_no == 1 then works.series_info = AO3WebParser:parseSeriesDetails(root, series_id) end
 
     return {
         success = true,
@@ -726,7 +847,12 @@ function AO3LibClient:getWorksFromSeries(series_id, page_no)
 end
 
 function AO3LibClient:getWorksFromCollection(collection_id, page_no)
-    logger.dbg("AO3Lib.koplugin: Fetching works from collection ID: " .. tostring(collection_id) .. ", page no: " .. tostring(page_no))
+    logger.dbg(
+        "AO3Lib.koplugin: Fetching works from collection ID: "
+            .. tostring(collection_id)
+            .. ", page no: "
+            .. tostring(page_no)
+    )
     page_no = page_no or 1
     local url = T("%1/collections/%2/works?page=%3", getAO3URL(), collection_id, page_no)
 
@@ -735,7 +861,8 @@ function AO3LibClient:getWorksFromCollection(collection_id, page_no)
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error or T("Failed to fetch collection works. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T("Failed to fetch collection works. Status: %1", request_result.status or "unknown error"),
         }
     end
 
@@ -747,41 +874,50 @@ function AO3LibClient:getWorksFromCollection(collection_id, page_no)
     }
 end
 
-function AO3LibClient:getBookmarksFromCollection(collection_id,page_no)
-    if not tostring(collection_id or ''):match('^[%w_%-]+$') then return {success=false,error='Invalid collection ID.'} end
-    page_no=tonumber(page_no) or 1
-    if page_no<1 or page_no%1~=0 then return {success=false,error='Invalid page.'} end
-    local result,root=Http.getHTML(HTTPQueryHandler,getAO3URL()..'/collections/'..collection_id..'/bookmarks?page='..page_no)
-    if not result.success then return {success=false,error=result.error} end
-    return {success=true,works=AO3WebParser:parseUserBookmarks(root)}
+function AO3LibClient:getBookmarksFromCollection(collection_id, page_no)
+    if not tostring(collection_id or ""):match("^[%w_%-]+$") then
+        return { success = false, error = "Invalid collection ID." }
+    end
+    page_no = tonumber(page_no) or 1
+    if page_no < 1 or page_no % 1 ~= 0 then return { success = false, error = "Invalid page." } end
+    local result, root =
+        Http.getHTML(HTTPQueryHandler, getAO3URL() .. "/collections/" .. collection_id .. "/bookmarks?page=" .. page_no)
+    if not result.success then return { success = false, error = result.error } end
+    return { success = true, works = AO3WebParser:parseUserBookmarks(root) }
 end
 
 function AO3LibClient:getCollectionInfo(collection_id)
-    if not tostring(collection_id or ''):match('^[%w_%-]+$') then return {success=false,error='Invalid collection ID.'} end
-    local response,root=Http.getHTML(HTTPQueryHandler,getAO3URL()..'/collections/'..collection_id)
-    if not response.success then return {success=false,error=response.error} end
-
-    local header=root:select('div.primary.header.module')[1]
-    local heading=header and header:select('h2.heading')[1]
-    if not heading then return {success=false,error='AO3 returned an unexpected collection page.'} end
-    local info={id=collection_id,title=encodeHelper:parseFromHTML(heading:getcontent())}
-    local description=header:select('blockquote.userstuff')[1]
-    if description then
-        info.summary=encodeHelper:parseFromHTML(description:getcontent():gsub('<[bB][rR]%s*/?>','\n'):gsub('</[pP]%s*>','\n\n'))
+    if not tostring(collection_id or ""):match("^[%w_%-]+$") then
+        return { success = false, error = "Invalid collection ID." }
     end
-    local status=header:select('p.type')[1]
-    if status then info.type=encodeHelper:parseFromHTML(status:getcontent()) end
-    for _,link in ipairs(root:select('#dashboard a')) do
-        local href=(link.attributes or {}).href or ''
-        local name=href:match('^/collections/[^/]+/(works)[/?#]?')
-            or href:match('^/collections/[^/]+/(bookmarks)[/?#]?')
+    local response, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. "/collections/" .. collection_id)
+    if not response.success then return { success = false, error = response.error } end
+
+    local header = root:select("div.primary.header.module")[1]
+    local heading = header and header:select("h2.heading")[1]
+    if not heading then return { success = false, error = "AO3 returned an unexpected collection page." } end
+    local info = { id = collection_id, title = encodeHelper:parseFromHTML(heading:getcontent()) }
+    local description = header:select("blockquote.userstuff")[1]
+    if description then
+        info.summary = encodeHelper:parseFromHTML(
+            description:getcontent():gsub("<[bB][rR]%s*/?>", "\n"):gsub("</[pP]%s*>", "\n\n")
+        )
+    end
+    local status = header:select("p.type")[1]
+    if status then info.type = encodeHelper:parseFromHTML(status:getcontent()) end
+    for _, link in ipairs(root:select("#dashboard a")) do
+        local href = (link.attributes or {}).href or ""
+        local name = href:match("^/collections/[^/]+/(works)[/?#]?")
+            or href:match("^/collections/[^/]+/(bookmarks)[/?#]?")
         if name then
-            local text=encodeHelper:parseFromHTML(link:getcontent())
-            local count=text:match('%(([%d,]+)%)')
-            if count then info[name=='works' and 'work_count' or 'bookmark_count']=tonumber((count:gsub(',',''))) end
+            local text = encodeHelper:parseFromHTML(link:getcontent())
+            local count = text:match("%(([%d,]+)%)")
+            if count then
+                info[name == "works" and "work_count" or "bookmark_count"] = tonumber((count:gsub(",", "")))
+            end
         end
     end
-    return {success=true,collection=info}
+    return { success = true, collection = info }
 end
 
 function AO3LibClient:getWorksFromUserPage(username, pseud, catagory, fandom_id, page_no)
@@ -794,8 +930,16 @@ function AO3LibClient:getWorksFromUserPage(username, pseud, catagory, fandom_id,
 
     page_no = page_no or 1
 
-    logger.dbg("AO3Lib.koplugin: Fetching works from user page. Username: " .. tostring(username) .. ", category: " .. tostring(catagory) .. (fandom_id and (", fandom ID: " .. tostring(fandom_id)) or "") .. ", page no: " .. tostring(page_no))
-    local parameters = {["fandom_id"] = fandom_id, ["page"] = page_no}
+    logger.dbg(
+        "AO3Lib.koplugin: Fetching works from user page. Username: "
+            .. tostring(username)
+            .. ", category: "
+            .. tostring(catagory)
+            .. (fandom_id and (", fandom ID: " .. tostring(fandom_id)) or "")
+            .. ", page no: "
+            .. tostring(page_no)
+    )
+    local parameters = { ["fandom_id"] = fandom_id, ["page"] = page_no }
 
     url = url .. "?" .. pageQuery(parameters)
 
@@ -804,7 +948,8 @@ function AO3LibClient:getWorksFromUserPage(username, pseud, catagory, fandom_id,
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error or T("Failed to fetch user works. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T("Failed to fetch user works. Status: %1", request_result.status or "unknown error"),
         }
     end
 
@@ -813,20 +958,23 @@ function AO3LibClient:getWorksFromUserPage(username, pseud, catagory, fandom_id,
     if catagory == "bookmarks" then
         works = AO3WebParser:parseUserBookmarks(root)
     else
-         works = AO3WebParser:parseWorkSearchResults(root)
+        works = AO3WebParser:parseWorkSearchResults(root)
     end
 
     return {
         success = true,
         works = works,
     }
-
 end
 
 function AO3LibClient:getWorksFromAccountHistory(marked_for_later, page_no)
-
-    local login_status = requireLogin(self:GetSessionStatus(),
-        T("User is not logged in. Please log in to access " .. (marked_for_later and "marked for later list." or "account history.")))
+    local login_status = requireLogin(
+        self:GetSessionStatus(),
+        T(
+            "User is not logged in. Please log in to access "
+                .. (marked_for_later and "marked for later list." or "account history.")
+        )
+    )
     if not login_status.success then return login_status end
 
     local username = login_status.username
@@ -837,8 +985,13 @@ function AO3LibClient:getWorksFromAccountHistory(marked_for_later, page_no)
 
     page_no = page_no or 1
 
-    logger.dbg("AO3Lib.koplugin: Fetching works from account history page. Username: " .. tostring(username) .. ", page no: " .. tostring(page_no))
-    local parameters = {["show"] = marked_for_later and "to-read" or "",["page"] = page_no}
+    logger.dbg(
+        "AO3Lib.koplugin: Fetching works from account history page. Username: "
+            .. tostring(username)
+            .. ", page no: "
+            .. tostring(page_no)
+    )
+    local parameters = { ["show"] = marked_for_later and "to-read" or "", ["page"] = page_no }
 
     url = url .. "?" .. pageQuery(parameters)
 
@@ -847,7 +1000,8 @@ function AO3LibClient:getWorksFromAccountHistory(marked_for_later, page_no)
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error or T("Failed to fetch account history. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T("Failed to fetch account history. Status: %1", request_result.status or "unknown error"),
         }
     end
 
@@ -859,43 +1013,50 @@ function AO3LibClient:getWorksFromAccountHistory(marked_for_later, page_no)
         success = true,
         works = works,
     }
-
 end
 
-local function listingPagination(root,page_no,label)
+local function listingPagination(root, page_no, label)
     local total_items
-    for _,selector in ipairs({'#main > h2','#main > h3'}) do
-        for _,heading in ipairs(root:select(selector)) do
-            local text=encodeHelper:parseFromHTML(heading:getcontent())
-            local count=text:match('of%s+([%d,]+)%s+'..label) or text:match('([%d,]+)%s+'..label)
-            if count then total_items=tonumber((count:gsub(',','')));break end
+    for _, selector in ipairs({ "#main > h2", "#main > h3" }) do
+        for _, heading in ipairs(root:select(selector)) do
+            local text = encodeHelper:parseFromHTML(heading:getcontent())
+            local count = text:match("of%s+([%d,]+)%s+" .. label) or text:match("([%d,]+)%s+" .. label)
+            if count then
+                total_items = tonumber((count:gsub(",", "")))
+                break
+            end
         end
         if total_items then break end
     end
 
-    local total_pages,next_page=page_no,nil
-    for _,selector in ipairs({'ol.pagination a','div.pagination a'}) do
-        for _,link in ipairs(root:select(selector)) do
-            local n=tonumber(((link.attributes or {}).href or ''):match('[?&]page=(%d+)'))
-            if n and n>total_pages then total_pages=n end
+    local total_pages, next_page = page_no, nil
+    for _, selector in ipairs({ "ol.pagination a", "div.pagination a" }) do
+        for _, link in ipairs(root:select(selector)) do
+            local n = tonumber(((link.attributes or {}).href or ""):match("[?&]page=(%d+)"))
+            if n and n > total_pages then total_pages = n end
         end
     end
-    for _,selector in ipairs({'ol.pagination li.next a','div.pagination a.next','a[rel="next"]'}) do
-        for _,link in ipairs(root:select(selector)) do
-            local n=tonumber(((link.attributes or {}).href or ''):match('[?&]page=(%d+)'))
-            if n and n>page_no then next_page=n;break end
+    for _, selector in ipairs({ "ol.pagination li.next a", "div.pagination a.next", 'a[rel="next"]' }) do
+        for _, link in ipairs(root:select(selector)) do
+            local n = tonumber(((link.attributes or {}).href or ""):match("[?&]page=(%d+)"))
+            if n and n > page_no then
+                next_page = n
+                break
+            end
         end
         if next_page then break end
     end
-    if not next_page and total_pages>page_no then next_page=page_no+1 end
-    if next_page and total_pages<=page_no then total_pages=nil end
+    if not next_page and total_pages > page_no then next_page = page_no + 1 end
+    if next_page and total_pages <= page_no then total_pages = nil end
 
-    return total_items,total_pages,next_page
+    return total_items, total_pages, next_page
 end
 
 function AO3LibClient:getUserSeries(username, pseud, page_no)
     page_no = page_no or 1
-    logger.dbg("AO3Lib.koplugin: Fetching series for user: " .. tostring(username) .. ", page no: " .. tostring(page_no))
+    logger.dbg(
+        "AO3Lib.koplugin: Fetching series for user: " .. tostring(username) .. ", page no: " .. tostring(page_no)
+    )
     local url = T("%1/users/%2/pseuds/%3/series?page=%4", getAO3URL(), username, pseud, page_no)
 
     local request_result, root = Http.getHTML(HTTPQueryHandler, url)
@@ -903,23 +1064,28 @@ function AO3LibClient:getUserSeries(username, pseud, page_no)
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error or T("Failed to fetch user series. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T("Failed to fetch user series. Status: %1", request_result.status or "unknown error"),
         }
     end
 
     local series = AO3WebParser:parseUserSeriesPage(root)
-    local total_items,total_pages,next_page=listingPagination(root,page_no,'[Ss]eries')
+    local total_items, total_pages, next_page = listingPagination(root, page_no, "[Ss]eries")
 
     return {
         success = true,
         series = series,
-        next_page=next_page,total_pages=total_pages,total_items=total_items,
+        next_page = next_page,
+        total_pages = total_pages,
+        total_items = total_items,
     }
 end
 
 function AO3LibClient:getUserCollections(username, page_no)
     page_no = page_no or 1
-    logger.dbg("AO3Lib.koplugin: Fetching collections for user: " .. tostring(username) .. ", page no: " .. tostring(page_no))
+    logger.dbg(
+        "AO3Lib.koplugin: Fetching collections for user: " .. tostring(username) .. ", page no: " .. tostring(page_no)
+    )
     local url = T("%1/users/%2/collections?page=%3", getAO3URL(), username, page_no)
 
     local request_result, root = Http.getHTML(HTTPQueryHandler, url)
@@ -927,22 +1093,25 @@ function AO3LibClient:getUserCollections(username, page_no)
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error or T("Failed to fetch user collections. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T("Failed to fetch user collections. Status: %1", request_result.status or "unknown error"),
         }
     end
 
     local collections = AO3WebParser:parseUserCollectionsPage(root)
-    local total_items,total_pages,next_page=listingPagination(root,page_no,'[Cc]ollections')
+    local total_items, total_pages, next_page = listingPagination(root, page_no, "[Cc]ollections")
 
     return {
         success = true,
         collections = collections,
-        total_items=total_items,total_pages=total_pages,next_page=next_page,
+        total_items = total_items,
+        total_pages = total_pages,
+        next_page = next_page,
     }
 end
 
 function AO3LibClient:getUserData(username, pseud)
-    local url = T("%1/users/%2/pseuds/%3", getAO3URL(),username, pseud)
+    local url = T("%1/users/%2/pseuds/%3", getAO3URL(), username, pseud)
 
     local request_result, root = Http.getHTML(HTTPQueryHandler, url)
 
@@ -956,7 +1125,8 @@ function AO3LibClient:getUserData(username, pseud)
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error or T("Failed to fetch user data. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T("Failed to fetch user data. Status: %1", request_result.status or "unknown error"),
         }
     end
 
@@ -967,7 +1137,6 @@ function AO3LibClient:getUserData(username, pseud)
         success = true,
         user_data = user_data,
     }
-
 end
 
 function AO3LibClient:getUserPseuds(username)
@@ -985,7 +1154,8 @@ function AO3LibClient:getUserPseuds(username)
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error or T("Failed to fetch user pseuds. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T("Failed to fetch user pseuds. Status: %1", request_result.status or "unknown error"),
         }
     end
 
@@ -1012,7 +1182,8 @@ function AO3LibClient:getAccountPseudID(username)
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error or T("Failed to fetch accound pseud ID. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T("Failed to fetch accound pseud ID. Status: %1", request_result.status or "unknown error"),
         }
     end
 
@@ -1032,11 +1203,16 @@ function AO3LibClient:getAccountPseudID(username)
 end
 
 function AO3LibClient:searchForUsers(search_query, page_no)
-    logger.dbg("AO3Lib.koplugin: Executing user search for query: " .. tostring(search_query) .. ", page no: " .. tostring(page_no))
+    logger.dbg(
+        "AO3Lib.koplugin: Executing user search for query: "
+            .. tostring(search_query)
+            .. ", page no: "
+            .. tostring(page_no)
+    )
     if not search_query or search_query == "" then
         return {
             success = false,
-            error = "User search query cannot be empty"
+            error = "User search query cannot be empty",
         }
     end
 
@@ -1044,19 +1220,16 @@ function AO3LibClient:searchForUsers(search_query, page_no)
 
     local encoded_query = encodeHelper:urlEncode(search_query)
 
-    local url = string.format(
-        "%s/people/search?people_search%%5Bquery%%5D=%s&page=%d",
-        getAO3URL(),
-        encoded_query,
-        page_no
-    )
+    local url =
+        string.format("%s/people/search?people_search%%5Bquery%%5D=%s&page=%d", getAO3URL(), encoded_query, page_no)
 
     local request_result, html_root = Http.getHTML(HTTPQueryHandler, url)
 
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error or T("HTTP user search request failed. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T("HTTP user search request failed. Status: %1", request_result.status or "unknown error"),
         }
     end
 
@@ -1070,20 +1243,16 @@ end
 
 function AO3LibClient:searchForCollections(search_query)
     logger.dbg("AO3Lib.koplugin: Executing collection search for query: " .. tostring(search_query))
-    if (not search_query or search_query == "") then
+    if not search_query or search_query == "" then
         return {
             success = false,
-            error = "Collection search query cannot be empty"
+            error = "Collection search query cannot be empty",
         }
     end
 
     local encoded_query = encodeHelper:urlEncode(search_query)
 
-    local url = string.format(
-        "%s/autocomplete/collection_title?term=%s",
-        getAO3URL(),
-        encoded_query
-    )
+    local url = string.format("%s/autocomplete/collection_title?term=%s", getAO3URL(), encoded_query)
 
     local headers = HTTPQueryHandler:get_default_headers()
     headers["Accept"] = "application/json, text/javascript, */*; q=0.01"
@@ -1095,7 +1264,8 @@ function AO3LibClient:searchForCollections(search_query)
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error or T("HTTP collection search request failed. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T("HTTP collection search request failed. Status: %1", request_result.status or "unknown error"),
         }
     end
 
@@ -1113,13 +1283,15 @@ function AO3LibClient:searchForCollections(search_query)
         success = true,
         collections = collection_results,
     }
-
 end
 
 function AO3LibClient:kudosWork(work_id)
     logger.dbg("AO3Lib.koplugin: Sending kudos to work. Work ID: " .. tostring(work_id))
-    local login_status, authenticity_token = authenticatedForm(self, T("User must be logged in to kudos works."),
-        "Failed to retrieve AO3 token for kudos: %1")
+    local login_status, authenticity_token = authenticatedForm(
+        self,
+        T("User must be logged in to kudos works."),
+        "Failed to retrieve AO3 token for kudos: %1"
+    )
     if not login_status.success then return login_status end
 
     local kudos_url = T("%1/kudos.js", getAO3URL())
@@ -1130,11 +1302,9 @@ function AO3LibClient:kudosWork(work_id)
         ["kudo[commentable_type]"] = "Work",
     })
 
-    if request_result.success and request_result.status == 201 then
-        return {
-            success = true,
-        }
-    end
+    if request_result.success and request_result.status == 201 then return {
+        success = true,
+    } end
 
     if request_result.status == 422 then
         return {
@@ -1150,91 +1320,133 @@ function AO3LibClient:kudosWork(work_id)
 end
 
 function AO3LibClient:getHiddenTags(work_id, kind)
-    if not tostring(work_id):match("^%d+$") or (kind~="warnings" and kind~="freeforms") then
-        return {success=false,error="Invalid tag request."}
+    if not tostring(work_id):match("^%d+$") or (kind ~= "warnings" and kind ~= "freeforms") then
+        return { success = false, error = "Invalid tag request." }
     end
 
-    local headers=HTTPQueryHandler:get_default_headers()
-    headers.Accept="text/javascript"
+    local headers = HTTPQueryHandler:get_default_headers()
+    headers.Accept = "text/javascript"
     -- Rails protects JavaScript GET responses from non-XHR requests too.
-    headers["X-Requested-With"]="XMLHttpRequest"
-    local url=getAO3URL().."/tags/show_hidden.js?creation_type=Work&creation_id="..work_id.."&tag_type="..kind
-    local result,body=Http.get(HTTPQueryHandler,url,{headers=headers})
+    headers["X-Requested-With"] = "XMLHttpRequest"
+    local url = getAO3URL() .. "/tags/show_hidden.js?creation_type=Work&creation_id=" .. work_id .. "&tag_type=" .. kind
+    local result, body = Http.get(HTTPQueryHandler, url, { headers = headers })
     if not result.success then return result end
-    local fragment=require("ao3lib.ao3.hidden_tags").fragment(body,tostring(work_id),kind)
-    if not fragment then return {success=false,error="AO3 did not return the hidden tags. Please try again later."} end
-    local links=htmlparser.parse(fragment):select("li."..kind.." a.tag")
-    local tags={}
-    for _,link in ipairs(links) do tags[#tags+1]=encodeHelper:parseFromHTML(link:getcontent()) end
-    if #tags==0 and fragment:find("%S") then return {success=false,error="AO3 returned unexpected tag data. Please try again later."} end
-    return {success=true,tags=tags}
+    local fragment = require("ao3lib.ao3.hidden_tags").fragment(body, tostring(work_id), kind)
+    if not fragment then
+        return { success = false, error = "AO3 did not return the hidden tags. Please try again later." }
+    end
+    local links = htmlparser.parse(fragment):select("li." .. kind .. " a.tag")
+    local tags = {}
+    for _, link in ipairs(links) do
+        tags[#tags + 1] = encodeHelper:parseFromHTML(link:getcontent())
+    end
+    if #tags == 0 and fragment:find("%S") then
+        return { success = false, error = "AO3 returned unexpected tag data. Please try again later." }
+    end
+    return { success = true, tags = tags }
 end
 
 function AO3LibClient:getComments(work_id, chapter_id, page_no, thread_id)
-    local Parser=require("ao3lib.ao3.comments")
-    local path=Parser.path(work_id,chapter_id)
+    local Parser = require("ao3lib.ao3.comments")
+    local path = Parser.path(work_id, chapter_id)
     if thread_id then
-        if not tostring(thread_id):match("^%d+$") then return {success=false,error="Invalid comment ID."} end
-        path="/comments/"..thread_id
+        if not tostring(thread_id):match("^%d+$") then return { success = false, error = "Invalid comment ID." } end
+        path = "/comments/" .. thread_id
     end
-    if not path then return {success=false,error="Invalid work or chapter ID."} end
-    local page=math.max(1,math.floor(tonumber(page_no) or 1))
-    local result,root=Http.getHTML(HTTPQueryHandler,getAO3URL()..path.."?show_comments=true&page="..page,{cookies={view_adult="true"}})
+    if not path then return { success = false, error = "Invalid work or chapter ID." } end
+    local page = math.max(1, math.floor(tonumber(page_no) or 1))
+    local result, root = Http.getHTML(
+        HTTPQueryHandler,
+        getAO3URL() .. path .. "?show_comments=true&page=" .. page,
+        { cookies = { view_adult = "true" } }
+    )
     if not result.success then return result end
 
-    local parsed=Parser.list(root,function(value) return encodeHelper:parseFromHTML(value) end,page,thread_id)
+    local parsed = Parser.list(root, function(value)
+        return encodeHelper:parseFromHTML(value)
+    end, page, thread_id)
     if parsed then return parsed end
     -- Header login forms also appear on public pages. Only an explicit login
     -- form in the main content establishes that this request needs a session.
     if root:select("body.logged-out")[1] then
-        for _,form in ipairs(root:select("#main form")) do
-            if form.attributes and form.attributes.action=="/users/login" then
-                return {success=false,auth_required=true,error="Please sign in to read these comments."}
+        for _, form in ipairs(root:select("#main form")) do
+            if form.attributes and form.attributes.action == "/users/login" then
+                return { success = false, auth_required = true, error = "Please sign in to read these comments." }
             end
         end
     end
-    return {success=false,error="AO3 returned an unexpected comments page. Please try again later."}
+    return { success = false, error = "AO3 returned an unexpected comments page. Please try again later." }
 end
 
 function AO3LibClient:commentOnWork(content, work_id, chapter_id, parent_id)
-    local Parser=require("ao3lib.ao3.comments")
-    local path=Parser.path(work_id,chapter_id,parent_id)
-    if not path then return {success=false,error="Invalid comment target."} end
-    if type(content)~="string" or not content:find("%S") then return {success=false,error="Comment content cannot be empty."} end
-    if #content:gsub("[\128-\191]", "")>10000 then return {success=false,error="Comment exceeds 10,000 characters."} end
-    local status=requireLogin(self:GetSessionStatus(),"Please sign in to comment.")
+    local Parser = require("ao3lib.ao3.comments")
+    local path = Parser.path(work_id, chapter_id, parent_id)
+    if not path then return { success = false, error = "Invalid comment target." } end
+    if type(content) ~= "string" or not content:find("%S") then
+        return { success = false, error = "Comment content cannot be empty." }
+    end
+    if #content:gsub("[\128-\191]", "") > 10000 then
+        return { success = false, error = "Comment exceeds 10,000 characters." }
+    end
+    local status = requireLogin(self:GetSessionStatus(), "Please sign in to comment.")
     if not status.success then return status end
 
     -- Using the dedicated new form makes accepted posts redirect to /comments/ID,
     -- including moderated posts. A redirect to login is never treated as success.
-    local form_url=getAO3URL()..path.."/new"
-    local fetched,root=Http.getHTML(HTTPQueryHandler,form_url,{cookies={view_adult="true"}})
+    local form_url = getAO3URL() .. path .. "/new"
+    local fetched, root = Http.getHTML(HTTPQueryHandler, form_url, { cookies = { view_adult = "true" } })
     if not fetched.success then return fetched end
 
-    local form=Parser.form(root,parent_id or chapter_id or work_id,path)
-    if not form then return {success=false,error="AO3 did not provide a comment form. Commenting may be disabled or unavailable."} end
-    local data={
-        authenticity_token=form.token,["comment[pseud_id]"]=form.pseud_id,
-        ["comment[comment_content]"]=content,controller_name="comments",commit="Comment",
-    }
-    local headers=HTTPQueryHandler:get_default_headers()
-
-    headers.Referer=form_url
-    local posted=Http.postForm(HTTPQueryHandler,getAO3URL()..path,data,{headers=headers,cookies={view_adult="true"}})
-    local location=posted.response_headers and posted.response_headers.location
-    local absolute=location and require("socket.url").absolute(getAO3URL(),location)
-    local id=absolute and absolute:match("^"..getAO3URL():gsub("(%W)","%%%1").."/comments/(%d+)$")
-    if posted.success and (posted.status==302 or posted.status==303) and id then return {success=true,comment_id=id} end
-    if not posted.success then
-        return {success=false,submission_uncertain=true,error=(posted.error or "Could not confirm the comment.").." Check comments before trying again; it may already have been posted."}
+    local form = Parser.form(root, parent_id or chapter_id or work_id, path)
+    if not form then
+        return {
+            success = false,
+            error = "AO3 did not provide a comment form. Commenting may be disabled or unavailable.",
+        }
     end
-    return {success=false,error="AO3 did not confirm the comment. Your text has been kept. Check comments before trying again."}
+    local data = {
+        authenticity_token = form.token,
+        ["comment[pseud_id]"] = form.pseud_id,
+        ["comment[comment_content]"] = content,
+        controller_name = "comments",
+        commit = "Comment",
+    }
+    local headers = HTTPQueryHandler:get_default_headers()
+
+    headers.Referer = form_url
+    local posted = Http.postForm(
+        HTTPQueryHandler,
+        getAO3URL() .. path,
+        data,
+        { headers = headers, cookies = { view_adult = "true" } }
+    )
+    local location = posted.response_headers and posted.response_headers.location
+    local absolute = location and require("socket.url").absolute(getAO3URL(), location)
+    local id = absolute and absolute:match("^" .. getAO3URL():gsub("(%W)", "%%%1") .. "/comments/(%d+)$")
+    if posted.success and (posted.status == 302 or posted.status == 303) and id then
+        return { success = true, comment_id = id }
+    end
+    if not posted.success then
+        return {
+            success = false,
+            submission_uncertain = true,
+            error = (posted.error or "Could not confirm the comment.")
+                .. " Check comments before trying again; it may already have been posted.",
+        }
+    end
+    return {
+        success = false,
+        error = "AO3 did not confirm the comment. Your text has been kept. Check comments before trying again.",
+    }
 end
 
 function AO3LibClient:markForLaterWork(work_id, later_or_read)
     logger.dbg("AO3Lib.koplugin: Marking work. Work ID: " .. tostring(work_id))
-    local login_status, authenticity_token = authenticatedForm(self, T("User must be logged in to mark work."),
-        "Failed to retrieve AO3 token for marking work: %1")
+    local login_status, authenticity_token = authenticatedForm(
+        self,
+        T("User must be logged in to mark work."),
+        "Failed to retrieve AO3 token for marking work: %1"
+    )
     if not login_status.success then return login_status end
 
     -- Mark As Read True, Mark For Later False
@@ -1242,14 +1454,12 @@ function AO3LibClient:markForLaterWork(work_id, later_or_read)
 
     local request_result = Http.postForm(HTTPQueryHandler, kudos_url, {
         ["authenticity_token"] = authenticity_token,
-        ["_method"] = "patch"
+        ["_method"] = "patch",
     })
 
-    if request_result.success and request_result.status == 302 then
-        return {
-            success = true,
-        }
-    end
+    if request_result.success and request_result.status == 302 then return {
+        success = true,
+    } end
 
     return {
         success = false,
@@ -1258,11 +1468,14 @@ function AO3LibClient:markForLaterWork(work_id, later_or_read)
 end
 
 function AO3LibClient:setSubscription(kind, target_id, subscription_id)
-    if kind~="Work" and kind~="Series" and kind~="User" then
-        return {success=false,error="Invalid subscription type."}
+    if kind ~= "Work" and kind ~= "Series" and kind ~= "User" then
+        return { success = false, error = "Invalid subscription type." }
     end
-    if (not subscription_id and not tostring(target_id):match("^%d+$")) or (subscription_id and not tostring(subscription_id):match("^%d+$")) then
-        return {success=false,error="Invalid subscription ID."}
+    if
+        (not subscription_id and not tostring(target_id):match("^%d+$"))
+        or (subscription_id and not tostring(subscription_id):match("^%d+$"))
+    then
+        return { success = false, error = "Invalid subscription ID." }
     end
 
     local login_status, authenticity_token = authenticatedForm(self, T("User must be logged in to subscribe."))
@@ -1280,11 +1493,7 @@ function AO3LibClient:setSubscription(kind, target_id, subscription_id)
             ["subscription[subscribable_type]"] = kind,
         }
     else
-        url = T("%1/users/%2/subscriptions/%3",
-            getAO3URL(),
-            login_status.username,
-            subscription_id
-        )
+        url = T("%1/users/%2/subscriptions/%3", getAO3URL(), login_status.username, subscription_id)
 
         form = {
             ["authenticity_token"] = authenticity_token,
@@ -1318,10 +1527,13 @@ function AO3LibClient:setSubscription(kind, target_id, subscription_id)
     end
     if subscription_id and result.success and result.status == 200 then
         local decoded = require("dkjson").decode(response_text)
-        if type(decoded)=="table" and type(decoded.item_success_message)=="string" then
-            return {success=true}
+        if type(decoded) == "table" and type(decoded.item_success_message) == "string" then
+            return { success = true }
         end
-        return {success=false,error="AO3 returned an unexpected unsubscribe response. Please refresh subscriptions before trying again."}
+        return {
+            success = false,
+            error = "AO3 returned an unexpected unsubscribe response. Please refresh subscriptions before trying again.",
+        }
     end
 
     return {
@@ -1336,32 +1548,40 @@ function AO3LibClient:setWorkSubscription(work_id, subscription_id)
 end
 
 function AO3LibClient:getSubscriptionTarget(kind, value)
-    local parser=require("ao3lib.ao3.subscriptions")
-    local path=parser.target(kind,value)
-    if not path then return {success=false,error="Invalid subscription target."} end
-    local status=requireLogin(self:GetSessionStatus(),"Please sign in to manage subscriptions.")
+    local parser = require("ao3lib.ao3.subscriptions")
+    local path = parser.target(kind, value)
+    if not path then return { success = false, error = "Invalid subscription target." } end
+    local status = requireLogin(self:GetSessionStatus(), "Please sign in to manage subscriptions.")
     if not status.success then return status end
-    local result,root=Http.getHTML(HTTPQueryHandler,getAO3URL()..path)
+    local result, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. path)
     if not result.success then return result end
-    local target=parser.form(root,kind)
-    if not target then return {success=false,error="AO3 did not return a subscription form. This account or item may not support subscriptions."} end
-    target.success=true
+    local target = parser.form(root, kind)
+    if not target then
+        return {
+            success = false,
+            error = "AO3 did not return a subscription form. This account or item may not support subscriptions.",
+        }
+    end
+    target.success = true
     return target
 end
 
 function AO3LibClient:getSubscriptions(page_no, kind)
-    local filters={Work="works",Series="series",User="users"}
-    if kind and not filters[kind] then return {success=false,error="Invalid subscription filter."} end
-    local status=requireLogin(self:GetSessionStatus(),"Please sign in to view subscriptions.")
+    local filters = { Work = "works", Series = "series", User = "users" }
+    if kind and not filters[kind] then return { success = false, error = "Invalid subscription filter." } end
+    local status = requireLogin(self:GetSessionStatus(), "Please sign in to view subscriptions.")
     if not status.success then return status end
-    local page=math.max(1,math.floor(tonumber(page_no) or 1))
-    local url=getAO3URL().."/users/"..encodeHelper:urlEncode(status.username).."/subscriptions?page="..page
-    if kind then url=url.."&type="..filters[kind] end
-    local result,root=Http.getHTML(HTTPQueryHandler,url)
+    local page = math.max(1, math.floor(tonumber(page_no) or 1))
+    local url = getAO3URL() .. "/users/" .. encodeHelper:urlEncode(status.username) .. "/subscriptions?page=" .. page
+    if kind then url = url .. "&type=" .. filters[kind] end
+    local result, root = Http.getHTML(HTTPQueryHandler, url)
     if not result.success then return result end
-    return require("ao3lib.ao3.subscriptions").list(root,
-        function(value) return encodeHelper:parseFromHTML(value) end,page)
-        or {success=false,error="AO3 returned an unexpected subscriptions page. Please try again later."}
+    return require("ao3lib.ao3.subscriptions").list(root, function(value)
+        return encodeHelper:parseFromHTML(value)
+    end, page) or {
+        success = false,
+        error = "AO3 returned an unexpected subscriptions page. Please try again later.",
+    }
 end
 
 -- Subscription lists include deleted items, which can still be unsubscribed.
@@ -1369,18 +1589,26 @@ function AO3LibClient:deleteSubscription(subscription_id)
     return self:setSubscription("Work", nil, subscription_id)
 end
 
-local function getBookmarkEntries(kind,id,page)
-    if not tostring(id or ''):match('^%d+$') then return {success=false,error='Invalid '..kind..' ID.'} end
-    page=tonumber(page) or 1
-    if page<1 or page%1~=0 then return {success=false,error='Invalid page.'} end
-    local result,root=Http.getHTML(HTTPQueryHandler,getAO3URL()..'/'..(kind=='work' and 'works' or 'series')..'/'..id..'/bookmarks?page='..page)
-    if not result.success then return {success=false,error=result.error} end
-    local parsed=require('ao3lib.ao3.bookmark_entries').parse(root,
-        function(value) return encodeHelper:parseFromHTML(value) end,page)
-    return parsed or {success=false,error='AO3 returned an unexpected bookmark page.'}
+local function getBookmarkEntries(kind, id, page)
+    if not tostring(id or ""):match("^%d+$") then return { success = false, error = "Invalid " .. kind .. " ID." } end
+    page = tonumber(page) or 1
+    if page < 1 or page % 1 ~= 0 then return { success = false, error = "Invalid page." } end
+    local result, root = Http.getHTML(
+        HTTPQueryHandler,
+        getAO3URL() .. "/" .. (kind == "work" and "works" or "series") .. "/" .. id .. "/bookmarks?page=" .. page
+    )
+    if not result.success then return { success = false, error = result.error } end
+    local parsed = require("ao3lib.ao3.bookmark_entries").parse(root, function(value)
+        return encodeHelper:parseFromHTML(value)
+    end, page)
+    return parsed or { success = false, error = "AO3 returned an unexpected bookmark page." }
 end
-function AO3LibClient:getWorkBookmarks(id,page) return getBookmarkEntries('work',id,page) end
-function AO3LibClient:getSeriesBookmarks(id,page) return getBookmarkEntries('series',id,page) end
+function AO3LibClient:getWorkBookmarks(id, page)
+    return getBookmarkEntries("work", id, page)
+end
+function AO3LibClient:getSeriesBookmarks(id, page)
+    return getBookmarkEntries("series", id, page)
+end
 
 function AO3LibClient:getUsersWorkBookmark(work_id)
     logger.dbg("AO3Lib.koplugin: Fetching bookmark for work. Work ID: " .. tostring(work_id))
@@ -1400,7 +1628,11 @@ function AO3LibClient:getUsersWorkBookmark(work_id)
     end
 
     local bookmark_trigger_button = root:select("a.bookmark_form_trigger_for_" .. work_id)[1]
-    if not bookmark_trigger_button or not bookmark_trigger_button.attributes or not bookmark_trigger_button.attributes.href then
+    if
+        not bookmark_trigger_button
+        or not bookmark_trigger_button.attributes
+        or not bookmark_trigger_button.attributes.href
+    then
         return {
             success = false,
             error = T("Bookmark not found from this user for work ID: %1", work_id),
@@ -1422,25 +1654,25 @@ function AO3LibClient:getUsersWorkBookmark(work_id)
     return {
         success = true,
         bookmark_data = bookmark_data,
-        bookmark_id = bookmark_trigger_button.attributes["href"]:match("/bookmarks/(%d+)/edit")
+        bookmark_id = bookmark_trigger_button.attributes["href"]:match("/bookmarks/(%d+)/edit"),
     }
 end
 
 function AO3LibClient:getUsersSeriesBookmark(series_id)
-    if not tostring(series_id or ''):match('^%d+$') then return {success=false,error='Invalid series ID.'} end
-    local status=requireLogin(self:GetSessionStatus(),'Please sign in to manage bookmarks.')
+    if not tostring(series_id or ""):match("^%d+$") then return { success = false, error = "Invalid series ID." } end
+    local status = requireLogin(self:GetSessionStatus(), "Please sign in to manage bookmarks.")
     if not status.success then return status end
-    local result,root=Http.getHTML(HTTPQueryHandler,getAO3URL()..'/series/'..series_id)
-    if not result.success then return {success=false,error=result.error} end
+    local result, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. "/series/" .. series_id)
+    if not result.success then return { success = false, error = result.error } end
 
-    local form=root:select('#bookmark-form > form')[1]
-    local action=form and form.attributes and form.attributes.action or ''
-    local bookmark_id=action:match('^/bookmarks/(%d+)/?$')
-    local create_path='/series/'..series_id..'/bookmarks'
-    if not bookmark_id and action~=create_path and action~=create_path..'/' then
-        return {success=false,error='AO3 did not return a valid series bookmark form.'}
+    local form = root:select("#bookmark-form > form")[1]
+    local action = form and form.attributes and form.attributes.action or ""
+    local bookmark_id = action:match("^/bookmarks/(%d+)/?$")
+    local create_path = "/series/" .. series_id .. "/bookmarks"
+    if not bookmark_id and action ~= create_path and action ~= create_path .. "/" then
+        return { success = false, error = "AO3 did not return a valid series bookmark form." }
     end
-    return {success=true,bookmark_id=bookmark_id,bookmark_data=AO3WebParser:parseUsersWorkBookmark(root)}
+    return { success = true, bookmark_id = bookmark_id, bookmark_data = AO3WebParser:parseUsersWorkBookmark(root) }
 end
 
 function AO3LibClient:updateBookmark(work_id, bookmark_id, notes, tags, collections, private, rec, kind)
@@ -1464,7 +1696,7 @@ function AO3LibClient:updateBookmark(work_id, bookmark_id, notes, tags, collecti
         form_data["_method"] = "put"
         form_data["commit"] = "Update"
     else
-        url = T("%1/%2/%3/bookmarks", getAO3URL(), kind=='series' and 'series' or 'works', work_id)
+        url = T("%1/%2/%3/bookmarks", getAO3URL(), kind == "series" and "series" or "works", work_id)
         form_data["commit"] = "Create"
 
         local pseud_result = AO3LibClient:getAccountPseudID(login_status.username)
@@ -1472,7 +1704,7 @@ function AO3LibClient:updateBookmark(work_id, bookmark_id, notes, tags, collecti
         if not pseud_result.success then
             return {
                 success = false,
-                error = T("Error: %1", pseud_result.error)
+                error = T("Error: %1", pseud_result.error),
             }
         end
 
@@ -1486,7 +1718,6 @@ function AO3LibClient:updateBookmark(work_id, bookmark_id, notes, tags, collecti
     local result, body_content = Http.postForm(HTTPQueryHandler, url, form_data, { headers = headers })
 
     if result.success and (result.status == 302 or result.status == 200) then
-
         local root = htmlparser.parse(body_content)
 
         local errors = root:select("#error")
@@ -1505,7 +1736,9 @@ function AO3LibClient:updateBookmark(work_id, bookmark_id, notes, tags, collecti
 
         return {
             success = true,
-            bookmark_id = result.response_headers and result.response_headers["location"] and result.response_headers["location"]:match("/bookmarks/(%d+)")
+            bookmark_id = result.response_headers
+                and result.response_headers["location"]
+                and result.response_headers["location"]:match("/bookmarks/(%d+)"),
         }
     end
 
@@ -1524,7 +1757,7 @@ function AO3LibClient:deleteBookmark(bookmark_id)
     local url = T("%1/bookmarks/%2", getAO3URL(), bookmark_id)
     local form_data = {
         ["authenticity_token"] = authenticity_token,
-        ["_method"] = "delete"
+        ["_method"] = "delete",
     }
 
     local headers = HTTPQueryHandler:get_default_headers()
@@ -1533,11 +1766,9 @@ function AO3LibClient:deleteBookmark(bookmark_id)
 
     local result = Http.postForm(HTTPQueryHandler, url, form_data, { headers = headers })
 
-    if result.success and result.status == 302 then
-        return {
-            success = true,
-        }
-    end
+    if result.success and result.status == 302 then return {
+        success = true,
+    } end
 
     return {
         success = false,
@@ -1545,27 +1776,26 @@ function AO3LibClient:deleteBookmark(bookmark_id)
     }
 end
 
-
 -- AO3WebParser
 -- Counts are shared by searches, bookmarks and history. Keep an unknown
 -- count unknown rather than treating the loaded batch as the whole library.
 function AO3WebParser:parseWorkCount(root)
-    for _,selector in ipairs({"#main > h3","#main > h2"}) do
-        for _,heading in ipairs(root:select(selector)) do
-            local text=encodeHelper:parseFromHTML(heading:getcontent())
-            local count=text:match("([%d,]+)%s+Found")
+    for _, selector in ipairs({ "#main > h3", "#main > h2" }) do
+        for _, heading in ipairs(root:select(selector)) do
+            local text = encodeHelper:parseFromHTML(heading:getcontent())
+            local count = text:match("([%d,]+)%s+Found")
                 or text:match("of%s+([%d,]+)%s+[Ww]orks")
                 or text:match("of%s+([%d,]+)%s+[Bb]ookmarks")
                 or text:match("([%d,]+)%s+[Ww]orks")
                 or text:match("([%d,]+)%s+[Bb]ookmarks")
                 or text:match("History%s*%(([%d,]+)%)")
-            if count then return tonumber((count:gsub(",",""))) end
+            if count then return tonumber((count:gsub(",", ""))) end
         end
     end
 end
 
 function AO3WebParser:parseWorkSearchResults(root)
-    local works = {total=self:parseWorkCount(root)}
+    local works = { total = self:parseWorkCount(root) }
     local elements = root:select("li.work")
     local count = 1
 
@@ -1573,48 +1803,48 @@ function AO3WebParser:parseWorkSearchResults(root)
         local work = self:parseWorkElement(element)
         -- Keep unavailable entries in their AO3 result slots so numbered
         -- jumps and neighbouring result batches cannot shift their indices.
-        table.insert(works,count,work or {is_unavailable=true})
-        count=count+1
+        table.insert(works, count, work or { is_unavailable = true })
+        count = count + 1
     end
 
     return works
 end
 
 function AO3WebParser:parseUserBookmarks(root)
-    local bookmarks = {total=self:parseWorkCount(root)}
+    local bookmarks = { total = self:parseWorkCount(root) }
     local elements = root:select("li.bookmark")
 
     local count = 1
 
     for _, element in ipairs(elements) do
-        local user=element:select('div.user.module')[1]
-        local bookmark={}
+        local user = element:select("div.user.module")[1]
+        local bookmark = {}
         if user then
-            local byline=user:select('h5.byline a')[1]
-            local date=user:select('p.datetime')[1]
-            local notes=user:select('blockquote.notes')[1]
-            bookmark.bookmarker=byline and encodeHelper:parseFromHTML(byline:getcontent()) or nil
-            bookmark.date=date and encodeHelper:parseFromHTML(date:getcontent()) or nil
-            bookmark.notes=notes and encodeHelper:parseFromHTML(notes:getcontent()) or nil
-            bookmark.tags={}
-            for _,tag in ipairs(user:select('ul.tags a.tag')) do
-                local name=encodeHelper:parseFromHTML(tag:getcontent())
-                if name~='' then bookmark.tags[#bookmark.tags+1]=name end
+            local byline = user:select("h5.byline a")[1]
+            local date = user:select("p.datetime")[1]
+            local notes = user:select("blockquote.notes")[1]
+            bookmark.bookmarker = byline and encodeHelper:parseFromHTML(byline:getcontent()) or nil
+            bookmark.date = date and encodeHelper:parseFromHTML(date:getcontent()) or nil
+            bookmark.notes = notes and encodeHelper:parseFromHTML(notes:getcontent()) or nil
+            bookmark.tags = {}
+            for _, tag in ipairs(user:select("ul.tags a.tag")) do
+                local name = encodeHelper:parseFromHTML(tag:getcontent())
+                if name ~= "" then bookmark.tags[#bookmark.tags + 1] = name end
             end
-            bookmark.collections={}
-            for _,link in ipairs(user:select('ul.meta a')) do
-                local href=link.attributes and link.attributes.href or ''
-                if href:match('^/collections/') then
-                    local name=encodeHelper:parseFromHTML(link:getcontent())
-                    if name~='' then bookmark.collections[#bookmark.collections+1]=name end
+            bookmark.collections = {}
+            for _, link in ipairs(user:select("ul.meta a")) do
+                local href = link.attributes and link.attributes.href or ""
+                if href:match("^/collections/") then
+                    local name = encodeHelper:parseFromHTML(link:getcontent())
+                    if name ~= "" then bookmark.collections[#bookmark.collections + 1] = name end
                 end
             end
         end
-        local status=element:select('p.status span.private')[1] and 'private'
-            or element:select('p.status span.rec')[1] and 'rec'
-            or element:select('p.status span.hidden')[1] and 'hidden'
-            or element:select('p.status span.public')[1] and 'public'
-        bookmark.status=status
+        local status = element:select("p.status span.private")[1] and "private"
+            or element:select("p.status span.rec")[1] and "rec"
+            or element:select("p.status span.hidden")[1] and "hidden"
+            or element:select("p.status span.public")[1] and "public"
+        bookmark.status = status
         -- Check if bookmark is for deleted fic, if so, set title accordingly
         local deletedElement = element:select(".message")[1]
         if deletedElement and deletedElement:getcontent():find("This has been deleted, sorry!") then
@@ -1625,108 +1855,117 @@ function AO3WebParser:parseUserBookmarks(root)
             work.bookmark = bookmark
             table.insert(bookmarks, count, work)
             count = count + 1
-
         else
             local work = self:parseWorkElement(element)
-            if work then work.bookmark=bookmark end
-            table.insert(bookmarks,count,work or {is_unavailable=true})
-            count=count+1
+            if work then work.bookmark = bookmark end
+            table.insert(bookmarks, count, work or { is_unavailable = true })
+            count = count + 1
         end
     end
 
     return bookmarks
-
 end
 
 -- Logged-in preferences can replace warning tags with a reveal control.
 -- Respect that control before considering any symbol tooltip fallback.
 function AO3WebParser:parseTagLinks(links)
-    local values,hidden={},false
-    for _,link in ipairs(links) do
-        if require("ao3lib.ao3.hidden_tags").isReveal(link) then hidden=true
+    local values, hidden = {}, false
+    for _, link in ipairs(links) do
+        if require("ao3lib.ao3.hidden_tags").isReveal(link) then
+            hidden = true
         else
-            local value=encodeHelper:parseFromHTML(link:getcontent())
-            if value~="" then values[#values+1]=value end
+            local value = encodeHelper:parseFromHTML(link:getcontent())
+            if value ~= "" then values[#values + 1] = value end
         end
     end
-    if hidden then return {},true end
-    return values,false
+    if hidden then return {}, true end
+    return values, false
 end
 
 function AO3WebParser:parseArchiveWarnings(root, links)
-    local _,hidden=self:parseTagLinks(links)
-    if hidden then return {},true end
-    local out,seen={},{}
+    local _, hidden = self:parseTagLinks(links)
+    if hidden then return {}, true end
+    local out, seen = {}, {}
     local function add(value)
-        value=encodeHelper:parseFromHTML(value):gsub("%s+"," "):match("^%s*(.-)%s*$")
-        if value~="" and not seen[value] then out[#out+1]=value;seen[value]=true end
+        value = encodeHelper:parseFromHTML(value):gsub("%s+", " "):match("^%s*(.-)%s*$")
+        if value ~= "" and not seen[value] then
+            out[#out + 1] = value
+            seen[value] = true
+        end
     end
-    for _,link in ipairs(links) do
-        local href=link.attributes and link.attributes.href or ""
-        local label=encodeHelper:parseFromHTML(link:getcontent())
-        if not href:find("/tags/show_hidden",1,true) and label~="Show warnings" then add(label) end
+    for _, link in ipairs(links) do
+        local href = link.attributes and link.attributes.href or ""
+        local label = encodeHelper:parseFromHTML(link:getcontent())
+        if not href:find("/tags/show_hidden", 1, true) and label ~= "Show warnings" then add(label) end
     end
-    if #out==0 then
-        for _,symbol in ipairs(root:select(".required-tags .warnings")) do
-            local title=symbol.attributes and symbol.attributes.title
-            if title and title~="" then
-                for warning in title:gmatch("[^,]+") do add(warning) end
+    if #out == 0 then
+        for _, symbol in ipairs(root:select(".required-tags .warnings")) do
+            local title = symbol.attributes and symbol.attributes.title
+            if title and title ~= "" then
+                for warning in title:gmatch("[^,]+") do
+                    add(warning)
+                end
             end
         end
     end
-    return out,false
+    return out, false
 end
 
 local function linkedAuthor(link)
-    local href=(link.attributes or {}).href or ''
-    local username,pseud=href:match('/users/([%w_%-]+)/pseuds/([%w_%-]+)')
-    username=username or href:match('^/users/([%w_%-]+)/?$')
+    local href = (link.attributes or {}).href or ""
+    local username, pseud = href:match("/users/([%w_%-]+)/pseuds/([%w_%-]+)")
+    username = username or href:match("^/users/([%w_%-]+)/?$")
     if username then
-        return {name=encodeHelper:parseFromHTML(link:getcontent()),username=username,pseud=pseud or username}
+        return { name = encodeHelper:parseFromHTML(link:getcontent()), username = username, pseud = pseud or username }
     end
 end
 
-function AO3WebParser:parseSeriesDetails(root,id)
-    local heading=root:select('h2.heading')[1]
-    local meta=root:select('dl.series.meta')[1]
-    local info={id=id,title=heading and encodeHelper:parseFromHTML(heading:getcontent()) or nil}
+function AO3WebParser:parseSeriesDetails(root, id)
+    local heading = root:select("h2.heading")[1]
+    local meta = root:select("dl.series.meta")[1]
+    local info = { id = id, title = heading and encodeHelper:parseFromHTML(heading:getcontent()) or nil }
     if not meta then return info end
-    local labels=meta:select('dt')
-    local values=meta:select('dd')
-    for index,label in ipairs(labels) do
-        local name=encodeHelper:parseFromHTML(label:getcontent()):gsub('%s*:%s*$',''):lower()
-        local value=values[index]
+    local labels = meta:select("dt")
+    local values = meta:select("dd")
+    for index, label in ipairs(labels) do
+        local name = encodeHelper:parseFromHTML(label:getcontent()):gsub("%s*:%s*$", ""):lower()
+        local value = values[index]
         if value then
-            local text=encodeHelper:parseFromHTML(value:getcontent())
-            if name=='creator' or name=='creators' then
-                info.author=text
-                info.authors={}
-                for _,link in ipairs(value:select('a')) do
-                    local author=linkedAuthor(link)
-                    if author then info.authors[#info.authors+1]=author end
+            local text = encodeHelper:parseFromHTML(value:getcontent())
+            if name == "creator" or name == "creators" then
+                info.author = text
+                info.authors = {}
+                for _, link in ipairs(value:select("a")) do
+                    local author = linkedAuthor(link)
+                    if author then info.authors[#info.authors + 1] = author end
                 end
-            elseif name=='series begun' then info.begun=text
-            elseif name=='series updated' then info.updated=text
-            elseif name=='description' then info.summary=text
-            elseif name=='notes' then info.notes=text end
+            elseif name == "series begun" then
+                info.begun = text
+            elseif name == "series updated" then
+                info.updated = text
+            elseif name == "description" then
+                info.summary = text
+            elseif name == "notes" then
+                info.notes = text
+            end
         end
     end
-    local words=meta:select('dd.words')[1]
-    local count=meta:select('dd.works')[1]
-    info.words=words and encodeHelper:parseFromHTML(words:getcontent()) or nil
-    info.work_count=count and encodeHelper:parseFromHTML(count:getcontent()) or nil
+    local words = meta:select("dd.words")[1]
+    local count = meta:select("dd.works")[1]
+    info.words = words and encodeHelper:parseFromHTML(words:getcontent()) or nil
+    info.work_count = count and encodeHelper:parseFromHTML(count:getcontent()) or nil
     -- Completion has no class in AO3's series stats; read the nested pairs.
-    local stats=meta:select('dl.stats')[1]
+    local stats = meta:select("dl.stats")[1]
     if stats then
         -- AO3 omits the bookmarks row when there are no public bookmarks.
-        info.bookmarks='0'
-        local ds,vs=stats:select('dt'),stats:select('dd')
-        for index,label in ipairs(ds) do
-            local name=encodeHelper:parseFromHTML(label:getcontent()):gsub('%s*:%s*$',''):lower()
-            if name=='complete' and vs[index] then
-                info.complete=encodeHelper:parseFromHTML(vs[index]:getcontent())
-            elseif name=='bookmarks' and vs[index] then
-                info.bookmarks=encodeHelper:parseFromHTML(vs[index]:getcontent())
+        info.bookmarks = "0"
+        local ds, vs = stats:select("dt"), stats:select("dd")
+        for index, label in ipairs(ds) do
+            local name = encodeHelper:parseFromHTML(label:getcontent()):gsub("%s*:%s*$", ""):lower()
+            if name == "complete" and vs[index] then
+                info.complete = encodeHelper:parseFromHTML(vs[index]:getcontent())
+            elseif name == "bookmarks" and vs[index] then
+                info.bookmarks = encodeHelper:parseFromHTML(vs[index]:getcontent())
             end
         end
     end
@@ -1748,8 +1987,8 @@ function AO3WebParser:parseUserSeriesPage(root)
 
             local authorElement = element:select(".heading > a[rel='author']")[1]
             local author = authorElement and encodeHelper:parseToCodepoints(authorElement:getcontent()) or nil
-            local author_href=authorElement and authorElement.attributes and authorElement.attributes.href or ''
-            local author_username,author_pseud=author_href:match('^/users/([%w_%-]+)/pseuds/([%w_%-]+)')
+            local author_href = authorElement and authorElement.attributes and authorElement.attributes.href or ""
+            local author_username, author_pseud = author_href:match("^/users/([%w_%-]+)/pseuds/([%w_%-]+)")
 
             local dateElement = element:select(".datetime")[1]
 
@@ -1759,9 +1998,7 @@ function AO3WebParser:parseUserSeriesPage(root)
             local fandoms = {}
             for _, fandomElement in pairs(fandomElements) do
                 local content = fandomElement:getcontent()
-                if content then
-                    table.insert(fandoms, encodeHelper:parseToCodepoints(content))
-                end
+                if content then table.insert(fandoms, encodeHelper:parseToCodepoints(content)) end
             end
 
             local warnings = self:parseArchiveWarnings(element, element:select(".warnings > strong > a"))
@@ -1770,9 +2007,7 @@ function AO3WebParser:parseUserSeriesPage(root)
             local relationships = {}
             for _, relationshipElement in pairs(relationshipsElements) do
                 local content = relationshipElement:getcontent()
-                if content then
-                    table.insert(relationships, encodeHelper:parseToCodepoints(content))
-                end
+                if content then table.insert(relationships, encodeHelper:parseToCodepoints(content)) end
             end
 
             local charactersElements = element:select(".characters > a")
@@ -1780,9 +2015,7 @@ function AO3WebParser:parseUserSeriesPage(root)
 
             for _, characterElement in pairs(charactersElements) do
                 local content = characterElement:getcontent()
-                if content then
-                    table.insert(characters, encodeHelper:parseToCodepoints(content))
-                end
+                if content then table.insert(characters, encodeHelper:parseToCodepoints(content)) end
             end
 
             local otherTagsElements = element:select(".freeforms > a")
@@ -1790,23 +2023,25 @@ function AO3WebParser:parseUserSeriesPage(root)
 
             for _, otherTagElement in pairs(otherTagsElements) do
                 local content = otherTagElement:getcontent()
-                if content then
-                    table.insert(other_tags, encodeHelper:parseToCodepoints(content))
-                end
+                if content then table.insert(other_tags, encodeHelper:parseToCodepoints(content)) end
             end
 
             local summaryElement = element:select(".summary")[1]
             local summary = summaryElement and encodeHelper:parseFromHTML(summaryElement:getcontent())
 
             local wordCountElement = element:select("dd.words")[1]
-            logger.dbg(wordCountElement and wordCountElement:getcontent():gsub(",", "") or "No word count element found")
+            logger.dbg(
+                wordCountElement and wordCountElement:getcontent():gsub(",", "") or "No word count element found"
+            )
             local word_count = wordCountElement and tonumber(wordCountElement:getcontent():gsub(",", ""), 10) or 0
 
             local workCountElement = element:select("dd.works")[1]
             local work_count = workCountElement and tonumber(workCountElement:getcontent():gsub(",", ""), 10) or 0
 
             local bookmark_countElement = element:select("dd.bookmarks")[1]
-            local bookmark_count = bookmark_countElement and tonumber(bookmark_countElement:getcontent():gsub(",", ""), 10) or 0
+            local bookmark_count = bookmark_countElement
+                    and tonumber(bookmark_countElement:getcontent():gsub(",", ""), 10)
+                or 0
 
             local series = {
                 id = id,
@@ -1843,7 +2078,6 @@ function AO3WebParser:parseUserCollectionsPage(root)
     for _, element in ipairs(elements) do
         local titleElement = element:select(".heading > a:not([class])")[1]
         if titleElement then
-
             --works
             --bookmarked items
             --prompts
@@ -1854,17 +2088,17 @@ function AO3WebParser:parseUserCollectionsPage(root)
             local title = encodeHelper:parseFromHTML(titleElement:getcontent())
 
             local authorElements = element:select(".heading > a.owner")
-            local author_table,authors = {},{}
+            local author_table, authors = {}, {}
             for _, author in ipairs(authorElements) do
                 table.insert(author_table, encodeHelper:parseToCodepoints(author:getcontent()))
-                local account=linkedAuthor(author)
-                if account then authors[#authors+1]=account end
+                local account = linkedAuthor(author)
+                if account then authors[#authors + 1] = account end
             end
             authorElements = element:select(".heading > a.mod")
             for _, author in ipairs(authorElements) do
                 table.insert(author_table, encodeHelper:parseToCodepoints(author:getcontent()))
-                local account=linkedAuthor(author)
-                if account then authors[#authors+1]=account end
+                local account = linkedAuthor(author)
+                if account then authors[#authors + 1] = account end
             end
             local author = #author_table > 0 and table.concat(author_table, ", ") or nil
 
@@ -1877,28 +2111,33 @@ function AO3WebParser:parseUserCollectionsPage(root)
 
             for _, tagElement in pairs(tagElements) do
                 local content = tagElement:getcontent()
-                if content then
-                    table.insert(tags, encodeHelper:parseToCodepoints(content))
-                end
+                if content then table.insert(tags, encodeHelper:parseToCodepoints(content)) end
             end
 
             local typeElement = element:select("p.type")[1]
-            local type = typeElement and encodeHelper:parseFromHTML(typeElement:getcontent()):gsub("^%s*(.-)%s*$", "%1") or nil
+            local type = typeElement and encodeHelper:parseFromHTML(typeElement:getcontent()):gsub("^%s*(.-)%s*$", "%1")
+                or nil
 
             local summaryElement = element:select(".summary")[1]
-            local summary = summaryElement and encodeHelper:parseToCodepoints(summaryElement:getcontent()
-                :gsub("<br%s*/?>", "\n") -- Replace <br> tags with new lines
-                :gsub("</p>", "\n\n") -- Add double new lines for paragraph breaks
-                :gsub("<[^>]+>", "") -- Remove other HTML tags
-                :gsub("^%s*(.-)%s*$", "%1") -- Trim whitespace) or ""
-            ) or ''
+            local summary = summaryElement
+                    and encodeHelper:parseToCodepoints(
+                        summaryElement
+                            :getcontent()
+                            :gsub("<br%s*/?>", "\n") -- Replace <br> tags with new lines
+                            :gsub("</p>", "\n\n") -- Add double new lines for paragraph breaks
+                            :gsub("<[^>]+>", "") -- Remove other HTML tags
+                            :gsub("^%s*(.-)%s*$", "%1") -- Trim whitespace) or ""
+                    )
+                or ""
 
             local workCountElement = element:select("dd.works > a")[1]
             local work_count = workCountElement and tonumber(workCountElement:getcontent():gsub(",", ""), 10) or 0
-            local bookmarkCountElement=element:select('dd.bookmarks > a')[1]
-            local bookmark_count=bookmarkCountElement and tonumber((encodeHelper:parseFromHTML(bookmarkCountElement:getcontent()):gsub(',',''))) or nil
-            local subcollectionsElement=element:select('dd.collections > a')[1]
-            local promptElement=element:select('dd.prompts > a')[1]
+            local bookmarkCountElement = element:select("dd.bookmarks > a")[1]
+            local bookmark_count = bookmarkCountElement
+                    and tonumber((encodeHelper:parseFromHTML(bookmarkCountElement:getcontent()):gsub(",", "")))
+                or nil
+            local subcollectionsElement = element:select("dd.collections > a")[1]
+            local promptElement = element:select("dd.prompts > a")[1]
 
             local collection = {
                 id = id,
@@ -1911,8 +2150,12 @@ function AO3WebParser:parseUserCollectionsPage(root)
                 summary = summary,
                 work_count = work_count,
                 bookmark_count = bookmark_count,
-                subcollection_count=subcollectionsElement and tonumber((encodeHelper:parseFromHTML(subcollectionsElement:getcontent()):gsub(',',''))) or nil,
-                prompt_count=promptElement and tonumber((encodeHelper:parseFromHTML(promptElement:getcontent()):gsub(',',''))) or nil,
+                subcollection_count = subcollectionsElement
+                        and tonumber((encodeHelper:parseFromHTML(subcollectionsElement:getcontent()):gsub(",", "")))
+                    or nil,
+                prompt_count = promptElement
+                        and tonumber((encodeHelper:parseFromHTML(promptElement:getcontent()):gsub(",", "")))
+                    or nil,
             }
 
             table.insert(collection_list, count, collection)
@@ -1933,8 +2176,8 @@ function AO3WebParser:parseAccountHistory(root)
         local work = self:parseWorkElement(element)
         -- Keep unavailable entries in their AO3 result slots so numbered
         -- jumps and neighbouring result batches cannot shift their indices.
-        table.insert(works,count,work or {is_unavailable=true})
-        count=count+1
+        table.insert(works, count, work or { is_unavailable = true })
+        count = count + 1
     end
 
     works["total"] = self:parseWorkCount(root) or -1
@@ -1944,27 +2187,28 @@ end
 
 -- AO3 lists each membership separately: a work can belong to several series.
 function AO3WebParser:parseWorkSeries(root)
-    local rows=root:select("ul.series > li")
-    local positions=root:select("dd.series .position")
-    if #positions==0 then positions=root:select("dd.series") end
-    local out,seen={},{}
+    local rows = root:select("ul.series > li")
+    local positions = root:select("dd.series .position")
+    if #positions == 0 then positions = root:select("dd.series") end
+    local out, seen = {}, {}
     local function collect(items)
-        for _,row in ipairs(items) do
-            local plain=encodeHelper:parseFromHTML(row:getcontent())
-            local position=plain:match("^%s*Part%s+([%d%.]+)%s+of%s")
-            for _,link in ipairs(row:select("a")) do
-                local id=(link.attributes.href or ""):match("/series/(%d+)")
+        for _, row in ipairs(items) do
+            local plain = encodeHelper:parseFromHTML(row:getcontent())
+            local position = plain:match("^%s*Part%s+([%d%.]+)%s+of%s")
+            for _, link in ipairs(row:select("a")) do
+                local id = (link.attributes.href or ""):match("/series/(%d+)")
                 if id and not seen[id] then
-                    local title=encodeHelper:parseFromHTML(link:getcontent())
-                    if title~="" then
-                        seen[id]=true
-                        out[#out+1]={id=tonumber(id),title=title,position=position}
+                    local title = encodeHelper:parseFromHTML(link:getcontent())
+                    if title ~= "" then
+                        seen[id] = true
+                        out[#out + 1] = { id = tonumber(id), title = title, position = position }
                     end
                 end
             end
         end
     end
-    collect(rows);collect(positions)
+    collect(rows)
+    collect(positions)
     return out
 end
 
@@ -1996,11 +2240,13 @@ function AO3WebParser:parseWorkElement(element)
         local id = tonumber(href:match("/works/(%d+)")) -- Extract the numeric ID and convert to number
         local isRestricted = restrictedElement and true or false -- Set to true if restrictedElement exists, otherwise false
 
-        local tag_links={}
-        for _,tagset in ipairs(tagsElement or {}) do
-            for _,tag in ipairs(tagset:select("a")) do tag_links[#tag_links+1]=tag end
+        local tag_links = {}
+        for _, tagset in ipairs(tagsElement or {}) do
+            for _, tag in ipairs(tagset:select("a")) do
+                tag_links[#tag_links + 1] = tag
+            end
         end
-        local tags,tags_hidden=self:parseTagLinks(tag_links)
+        local tags, tags_hidden = self:parseTagLinks(tag_links)
 
         -- Extract and clean relationships
         local relationships = {}
@@ -2008,9 +2254,7 @@ function AO3WebParser:parseWorkElement(element)
             for __, relationshipset in ipairs(relationshipsElement) do
                 for _, relationship in ipairs(relationshipset:select("a")) do
                     local content = encodeHelper:parseToCodepoints(relationship:getcontent())
-                    if content then
-                        table.insert(relationships, content)
-                    end
+                    if content then table.insert(relationships, content) end
                 end
             end
         end
@@ -2021,23 +2265,20 @@ function AO3WebParser:parseWorkElement(element)
             for __, characterset in ipairs(charactersElement) do
                 for _, character in ipairs(characterset:select("a")) do
                     local content = encodeHelper:parseToCodepoints(character:getcontent())
-                    if content then
-                        table.insert(characters, content)
-                    end
+                    if content then table.insert(characters, content) end
                 end
             end
         end
 
-        local warnings,warnings_hidden = self:parseArchiveWarnings(element, element:select(".tags > .warnings strong > a"))
+        local warnings, warnings_hidden =
+            self:parseArchiveWarnings(element, element:select(".tags > .warnings strong > a"))
 
         -- Extract and clean fandoms
         local fandoms = {}
         if fandomsElement then
             for _, fandom in ipairs(fandomsElement:select("a")) do
                 local content = encodeHelper:parseToCodepoints(fandom:getcontent())
-                if content then
-                    table.insert(fandoms, content)
-                end
+                if content then table.insert(fandoms, content) end
             end
         end
 
@@ -2045,21 +2286,25 @@ function AO3WebParser:parseWorkElement(element)
         local date = dateElement and encodeHelper:parseToCodepoints(dateElement:getcontent()) or "N/A"
         local language = languageElement and encodeHelper:parseToCodepoints(languageElement:getcontent()) or "N/A"
         local words = wordsElement and encodeHelper:parseToCodepoints(wordsElement:getcontent()) or "N/A"
-        local chapters = chaptersElement and encodeHelper:parseToCodepoints(chaptersElement:getcontent():gsub("<[^>]+>", ""))
+        local chapters = chaptersElement
+                and encodeHelper:parseToCodepoints(chaptersElement:getcontent():gsub("<[^>]+>", ""))
             or "N/A"
         local hits = hitsElement and encodeHelper:parseToCodepoints(hitsElement:getcontent():gsub("<[^>]+>", "")) or "0"
-        local comments = commentsElement and encodeHelper:parseToCodepoints(commentsElement:getcontent():gsub("<[^>]+>", ""))
+        local comments = commentsElement
+                and encodeHelper:parseToCodepoints(commentsElement:getcontent():gsub("<[^>]+>", ""))
             or "0"
-        local kudos = kudosElement and encodeHelper:parseToCodepoints(kudosElement:getcontent():gsub("<[^>]+>", "")) or "0"
-        local bookmarks = bookmarksElement and encodeHelper:parseToCodepoints(bookmarksElement:getcontent():gsub("<[^>]+>", ""))
+        local kudos = kudosElement and encodeHelper:parseToCodepoints(kudosElement:getcontent():gsub("<[^>]+>", ""))
+            or "0"
+        local bookmarks = bookmarksElement
+                and encodeHelper:parseToCodepoints(bookmarksElement:getcontent():gsub("<[^>]+>", ""))
             or "0"
         local rating = ratingElement and ratingElement.attributes["title"] or "N/A"
         local category = categoryElement and categoryElement.attributes["title"] or "N/A"
         local iswip = iswipElement and iswipElement.attributes["title"] or "N/A"
         local author_table, author_accounts = {}, {}
         for _, author in ipairs(authorElements) do
-            local account=(author.attributes.href or ''):match('/users/([%w_%-]+)/')
-            if account then author_accounts[#author_accounts+1]=account end
+            local account = (author.attributes.href or ""):match("/users/([%w_%-]+)/")
+            if account then author_accounts[#author_accounts + 1] = account end
             table.insert(author_table, encodeHelper:parseToCodepoints(author:getcontent()))
         end
 
@@ -2071,17 +2316,18 @@ function AO3WebParser:parseWorkElement(element)
         end
 
         local gifted_to = #giftElements > 0 and table.concat(giftedTo_table, ", ") or nil
-        local tag_names=tags
+        local tag_names = tags
         local tags = #tags > 0 and table.concat(tags, ", ") or "N/A"
 
         -- Remove HTML formatting, replace <br> with new lines, and preserve paragraph formatting
-        local summary = summaryElement
-            and encodeHelper:parseFromHTML(summaryElement:getcontent())
+        local summary = summaryElement and encodeHelper:parseFromHTML(summaryElement:getcontent())
             or "No summary available"
 
         -- Remove leading and trailing whitespace from the title
         local title = titleElement
-            and encodeHelper:parseToCodepoints(titleElement:getcontent():gsub("<[^>]+>", ""):gsub("^%s*(.-)%s*$", "%1"))
+                and encodeHelper:parseToCodepoints(
+                    titleElement:getcontent():gsub("<[^>]+>", ""):gsub("^%s*(.-)%s*$", "%1")
+                )
             or "Unknown title" -- Trim whitespace and remove internal tags
 
         -- Create the work object
@@ -2123,7 +2369,7 @@ end
 
 function AO3WebParser:parseTagSearchResults(root)
     local fandom_elements = root:select("li > span > a.tag") -- Adjust the selector based on AO3's HTML structure
---
+    --
     local fandoms = {}
     for _, element in ipairs(fandom_elements) do
         -- Extract the fandom name
@@ -2185,14 +2431,13 @@ function AO3WebParser:parseWorkPage(root)
 
     -- Extract metadata values
     local title = titleElement
-        and encodeHelper:parseToCodepoints(titleElement:getcontent():gsub("<[^>]+>", ""):gsub("^%s*(.-)%s*$", "%1"))
+            and encodeHelper:parseToCodepoints(titleElement:getcontent():gsub("<[^>]+>", ""):gsub("^%s*(.-)%s*$", "%1"))
         or "Unknown title"
-
 
     local author_table, author_accounts = {}, {}
     for _, author in ipairs(authorElements) do
-        local account=(author.attributes.href or ''):match('/users/([%w_%-]+)/')
-        if account then author_accounts[#author_accounts+1]=account end
+        local account = (author.attributes.href or ""):match("/users/([%w_%-]+)/")
+        if account then author_accounts[#author_accounts + 1] = account end
         table.insert(author_table, encodeHelper:parseToCodepoints(author:getcontent()))
     end
 
@@ -2205,9 +2450,7 @@ function AO3WebParser:parseWorkPage(root)
 
     local gifted_to = giftElements and table.concat(giftedTo_table, ", ") or nil
 
-    local summary = summaryElement
-        and encodeHelper:parseFromHTML(summaryElement:getcontent())
-        or "No summary available"
+    local summary = summaryElement and encodeHelper:parseFromHTML(summaryElement:getcontent()) or "No summary available"
 
     local chapterData = {}
     if chapterIDElements then
@@ -2227,19 +2470,20 @@ function AO3WebParser:parseWorkPage(root)
             local content = chapter_title_element:getcontent()
             local chapter_title = string.match(content, "</a>:%s*(.+)") or ("Chapter " .. (#chapterData + 1))
             local chapter_id = string.match(content, "/chapters/(%d+)")
-            table.insert(chapterData, { id = chapter_id, #chapterData + 1, name = tostring(#chapterData + 1) .. ". " .. chapter_title })
+            table.insert(
+                chapterData,
+                { id = chapter_id, #chapterData + 1, name = tostring(#chapterData + 1) .. ". " .. chapter_title }
+            )
         end
     end
 
-    local tags,tags_hidden=self:parseTagLinks(tagsElement and tagsElement:select("a") or {})
+    local tags, tags_hidden = self:parseTagLinks(tagsElement and tagsElement:select("a") or {})
 
     local relationships = {}
     if relationshipsElement then
         for _, relationship in ipairs(relationshipsElement:select("li > a")) do
             local content = encodeHelper:parseToCodepoints(relationship:getcontent())
-            if content then
-                table.insert(relationships, content)
-            end
+            if content then table.insert(relationships, content) end
         end
     end
 
@@ -2247,35 +2491,41 @@ function AO3WebParser:parseWorkPage(root)
     if charactersElement then
         for _, character in ipairs(charactersElement:select("li > a")) do
             local content = encodeHelper:parseToCodepoints(character:getcontent())
-            if content then
-                table.insert(characters, content)
-            end
+            if content then table.insert(characters, content) end
         end
     end
 
-    local warnings,warnings_hidden = self:parseArchiveWarnings(root, root:select(".warning > ul a"))
+    local warnings, warnings_hidden = self:parseArchiveWarnings(root, root:select(".warning > ul a"))
 
     -- Extract additional metadata values
     local fandoms = {}
     if fandomElement then
         for _, fandom in ipairs(fandomElement:select("li > a")) do
             local content = encodeHelper:parseToCodepoints(fandom:getcontent())
-            if content then
-                table.insert(fandoms, content)
-            end
+            if content then table.insert(fandoms, content) end
         end
     end
 
-    local publishedDate = publishedElement and encodeHelper:parseToCodepoints(publishedElement:getcontent()) or "Unknown date"
+    local publishedDate = publishedElement and encodeHelper:parseToCodepoints(publishedElement:getcontent())
+        or "Unknown date"
     local updatedDate = updatedElement and encodeHelper:parseToCodepoints(updatedElement:getcontent()) or "Unknown date"
-    local chapters = chaptersElement and encodeHelper:parseToCodepoints(chaptersElement:getcontent():gsub("<[^>]+>", ""))
+    local chapters = chaptersElement
+            and encodeHelper:parseToCodepoints(chaptersElement:getcontent():gsub("<[^>]+>", ""))
         or "Unknown chapters"
-    local language = languageElement and encodeHelper:parseToCodepoints(languageElement:getcontent()) or "Unknown language"
+    local language = languageElement and encodeHelper:parseToCodepoints(languageElement:getcontent())
+        or "Unknown language"
 
     -- Extract logged in metadata values
-    local markedForLater = markedForLaterElement ~= nil and encodeHelper:parseToCodepoints(markedForLaterElement:getcontent()) == "Mark as Read"
-    local subscriptionID = subscriptionFormElement and subscriptionFormElement.attributes and subscriptionFormElement.attributes.id:match("edit_subscription_(%d+)") or false
-    local bookmarkID = bookmarkFormElement and bookmarkFormElement.attributes and bookmarkFormElement.attributes.action:match("/bookmarks/(%d+)") or false
+    local markedForLater = markedForLaterElement ~= nil
+        and encodeHelper:parseToCodepoints(markedForLaterElement:getcontent()) == "Mark as Read"
+    local subscriptionID = subscriptionFormElement
+            and subscriptionFormElement.attributes
+            and subscriptionFormElement.attributes.id:match("edit_subscription_(%d+)")
+        or false
+    local bookmarkID = bookmarkFormElement
+            and bookmarkFormElement.attributes
+            and bookmarkFormElement.attributes.action:match("/bookmarks/(%d+)")
+        or false
 
     local bookmarkContent = {}
 
@@ -2283,16 +2533,26 @@ function AO3WebParser:parseWorkPage(root)
     bookmarkContent.notes = bookmarkNotesElement and encodeHelper:parseFromHTML(bookmarkNotesElement:getcontent()) or ""
 
     local bookmarkTagElement = root:select("#bookmark_tag_string")[1]
-    bookmarkContent.tags = bookmarkTagElement and bookmarkTagElement.attributes and bookmarkTagElement.attributes.value or ""
+    bookmarkContent.tags = bookmarkTagElement and bookmarkTagElement.attributes and bookmarkTagElement.attributes.value
+        or ""
 
     local bookmarkCollectionElement = root:select("#bookmark_collection_names")[1]
-    bookmarkContent.collections = bookmarkCollectionElement and bookmarkCollectionElement.attributes and bookmarkCollectionElement.attributes.value or ""
+    bookmarkContent.collections = bookmarkCollectionElement
+            and bookmarkCollectionElement.attributes
+            and bookmarkCollectionElement.attributes.value
+        or ""
 
     local bookmarkPrivElement = root:select("#bookmark_private")[1]
-    bookmarkContent.private = bookmarkPrivElement and bookmarkPrivElement.attributes and bookmarkPrivElement.attributes.checked=="checked" or false
+    bookmarkContent.private = bookmarkPrivElement
+            and bookmarkPrivElement.attributes
+            and bookmarkPrivElement.attributes.checked == "checked"
+        or false
 
     local bookmarkRecElement = root:select("#bookmark_rec")[1]
-    bookmarkContent.rec = bookmarkRecElement and bookmarkRecElement.attributes and bookmarkRecElement.attributes.checked=="checked" or false
+    bookmarkContent.rec = bookmarkRecElement
+            and bookmarkRecElement.attributes
+            and bookmarkRecElement.attributes.checked == "checked"
+        or false
 
     -- Extract available download links
     local epub_link, html_link
@@ -2307,8 +2567,12 @@ function AO3WebParser:parseWorkPage(root)
     -- Extract stats values
     local hits = hitsElement and encodeHelper:parseToCodepoints(hitsElement:getcontent():gsub("<[^>]+>", "")) or "0"
     local kudos = kudosElement and encodeHelper:parseToCodepoints(kudosElement:getcontent():gsub("<[^>]+>", "")) or "0"
-    local comments = commentsElement and encodeHelper:parseToCodepoints(commentsElement:getcontent():gsub("<[^>]+>", "")) or "0"
-    local bookmarks = bookmarksElement and encodeHelper:parseToCodepoints(bookmarksElement:getcontent():gsub("<[^>]+>", "")) or "0"
+    local comments = commentsElement
+            and encodeHelper:parseToCodepoints(commentsElement:getcontent():gsub("<[^>]+>", ""))
+        or "0"
+    local bookmarks = bookmarksElement
+            and encodeHelper:parseToCodepoints(bookmarksElement:getcontent():gsub("<[^>]+>", ""))
+        or "0"
     local wordcount = wordCountElement and wordCountElement:getcontent():gsub(",", "") or "unknown"
 
     local iswip = iswipElement and iswipElement:getcontent():gsub(":", "") -- Remove colon
@@ -2352,7 +2616,7 @@ function AO3WebParser:parseWorkPage(root)
         markedForLater = markedForLater,
         subscriptionID = subscriptionID,
         bookmarkID = bookmarkID,
-        bookmarkContent = bookmarkContent
+        bookmarkContent = bookmarkContent,
     }
 
     return work
@@ -2362,7 +2626,6 @@ function AO3WebParser:parseUserPage(root)
     -- Implementation for parsing user page goes here
     local user_fandoms = root:select("div #user-fandoms > ol > li")
 
-
     local fandom_list = {}
 
     for _, fandom in pairs(user_fandoms) do
@@ -2370,13 +2633,13 @@ function AO3WebParser:parseUserPage(root)
         local count = fandom:getcontent():gsub("<a[^>]*>.-</a>", ""):match("%((%d+)%)")
         local fandom_id = fandom:select("a")[1].attributes.href:match("fandom_id=(%d+)")
         if name then
-            table.insert(fandom_list, {name = name, count = count and tonumber(count) or 0, id = fandom_id})
+            table.insert(fandom_list, { name = name, count = count and tonumber(count) or 0, id = fandom_id })
         end
     end
 
     local username_element = root:select("div.primary > h2.heading")[1]
     local author_full = username_element and encodeHelper:parseToCodepoints(username_element:getcontent())
-    author_full = author_full and author_full:gsub("%s+","") or "Unknown User"
+    author_full = author_full and author_full:gsub("%s+", "") or "Unknown User"
 
     local username, pseud
     if string.find(author_full, "%(") and string.find(author_full, "%)") then
@@ -2417,7 +2680,12 @@ function AO3WebParser:parseUserPage(root)
     if total_series_element then
         local total_series_text = total_series_element:getcontent()
         total_series = total_series_text:match("Series%s*%((%d+)%)")
-        logger.dbg("AO3Lib.koplugin: Found total series text: " .. tostring(total_series_text) .. ", extracted total series: " .. tostring(total_series))
+        logger.dbg(
+            "AO3Lib.koplugin: Found total series text: "
+                .. tostring(total_series_text)
+                .. ", extracted total series: "
+                .. tostring(total_series)
+        )
 
         total_series = tonumber(total_series)
     end
@@ -2517,7 +2785,6 @@ function AO3WebParser:parseUserPseuds(root)
 end
 
 function AO3WebParser:parseAccountPseudID(root)
-
     local element = root:select(".edit_pseud")[1]
 
     local pseud_id = element and element.attributes and element.attributes.id:match("edit_pseud_(%d+)") or false
@@ -2560,10 +2827,6 @@ function AO3WebParser:parseUserSearchResults(root)
                 bookmark_count = tonumber(bookmarks_text:match("([%d,]+) bookmarks"):gsub(",", ""), 10)
             end
 
-
-
-
-
             local user = {
                 username = username,
                 pseud = pseud,
@@ -2590,12 +2853,11 @@ function AO3WebParser:parseUsersWorkBookmark(root)
 
     local bookmarkForm = root:select("#bookmark-form > form")[1]
 
+    if not bookmarkForm then return bookmark_details end
 
-    if not bookmarkForm then
-        return bookmark_details
-    end
-
-    bookmark_details.notes = bookmarkForm:select("textarea#bookmark_notes")[1] and encodeHelper:parseFromHTML(root:select("textarea#bookmark_notes")[1]:getcontent()) or ""
+    bookmark_details.notes = bookmarkForm:select("textarea#bookmark_notes")[1]
+            and encodeHelper:parseFromHTML(root:select("textarea#bookmark_notes")[1]:getcontent())
+        or ""
 
     -- Tags are stored in a text input field as comma-separated values
     local tags_input = bookmarkForm:select("input#bookmark_tag_string")[1]
@@ -2618,14 +2880,20 @@ function AO3WebParser:parseUsersWorkBookmark(root)
         for collection in collections_string:gmatch("([^,]+)") do
             collection = collection:match("^%s*(.-)%s*$") -- trim whitespace
             if collection and collection ~= "" then
-                bookmark_details.collections = bookmark_details.collections .. (bookmark_details.collections ~= "" and ", " or "") .. collection
+                bookmark_details.collections = bookmark_details.collections
+                    .. (bookmark_details.collections ~= "" and ", " or "")
+                    .. collection
             end
         end
     end
 
-    bookmark_details.private = bookmarkForm:select("input#bookmark_private")[1] and bookmarkForm:select("input#bookmark_private")[1].attributes.checked == "checked" or false
+    bookmark_details.private = bookmarkForm:select("input#bookmark_private")[1]
+            and bookmarkForm:select("input#bookmark_private")[1].attributes.checked == "checked"
+        or false
 
-    bookmark_details.rec = bookmarkForm:select("input#bookmark_rec")[1] and bookmarkForm:select("input#bookmark_rec")[1].attributes.checked == "checked" or false
+    bookmark_details.rec = bookmarkForm:select("input#bookmark_rec")[1]
+            and bookmarkForm:select("input#bookmark_rec")[1].attributes.checked == "checked"
+        or false
 
     return bookmark_details
 end
@@ -2635,16 +2903,17 @@ HTTPQueryHandler.cookies = {}
 local CookieJar = require("ao3lib.ao3.cookies")
 
 function HTTPQueryHandler:saveCookiesToConfig()
-    if self.in_worker then self.cookies_dirty=true;return end
+    if self.in_worker then
+        self.cookies_dirty = true
+        return
+    end
     Config:saveSetting("cookies", self.cookies)
 end
 
 function HTTPQueryHandler:loadCookiesFromConfig()
     if self.in_worker then return end
     local savedCookies = Config:readSetting("cookies")
-    if savedCookies then
-        self.cookies = savedCookies
-    end
+    if savedCookies then self.cookies = savedCookies end
 end
 
 function HTTPQueryHandler:getCookies(custom_cookies, url)
@@ -2654,9 +2923,7 @@ function HTTPQueryHandler:getCookies(custom_cookies, url)
     local cookies_for_this_domain = self.cookies[request_domain] or {}
 
     for __, cookie in pairs(cookies_for_this_domain) do
-        if CookieJar.matches(cookie, url) then
-            table.insert(cookieHeader, T("%1=%2", cookie.name, cookie.value))
-        end
+        if CookieJar.matches(cookie, url) then table.insert(cookieHeader, T("%1=%2", cookie.name, cookie.value)) end
     end
 
     if custom_cookies then
@@ -2665,7 +2932,7 @@ function HTTPQueryHandler:getCookies(custom_cookies, url)
         end
     end
 
-    return table.concat(cookieHeader, "; ");
+    return table.concat(cookieHeader, "; ")
 end
 
 function HTTPQueryHandler:setCookies(response_headers, request_url)
@@ -2675,9 +2942,7 @@ function HTTPQueryHandler:setCookies(response_headers, request_url)
         local parsed_cookies = CookieJar.parse(set_cookie_value, request_url)
 
         for _, current_cookie in ipairs(parsed_cookies) do
-            if not self.cookies[request_domain] then
-                self.cookies[request_domain] = {}
-            end
+            if not self.cookies[request_domain] then self.cookies[request_domain] = {} end
             if CookieJar.expired(current_cookie) then
                 self.cookies[request_domain][current_cookie.name] = nil
             else
@@ -2705,11 +2970,17 @@ function HTTPQueryHandler:performHTTPRequest(request, retries)
 end
 
 local page_parsers = {
-    parseWorkSearchResults = "#main", parseUserBookmarks = "#main",
-    parseUserSeriesPage = "#main", parseUserCollectionsPage = "#main",
-    parseAccountHistory = "#main", parseTagSearchResults = "#main",
-    parseWorkPage = "#workskin .title", parseUserPage = "div.primary > h2.heading",
-    parseUserPseuds = "#main", parseAccountPseudID = "#main", parseUserSearchResults = "#main",
+    parseWorkSearchResults = "#main",
+    parseUserBookmarks = "#main",
+    parseUserSeriesPage = "#main",
+    parseUserCollectionsPage = "#main",
+    parseAccountHistory = "#main",
+    parseTagSearchResults = "#main",
+    parseWorkPage = "#workskin .title",
+    parseUserPage = "div.primary > h2.heading",
+    parseUserPseuds = "#main",
+    parseAccountPseudID = "#main",
+    parseUserSearchResults = "#main",
 }
 for name, selector in pairs(page_parsers) do
     local parse = AO3WebParser[name]
@@ -2720,20 +2991,35 @@ for name, selector in pairs(page_parsers) do
 end
 
 local payloads = {
-    getFavoriteTags = 'tags', getMutedUsers = 'users',
+    getFavoriteTags = "tags",
+    getMutedUsers = "users",
     getHiddenTags = "tags",
-    getComments = "comments", getWorkBookmarks = "bookmarks", getSeriesBookmarks = "bookmarks",
+    getComments = "comments",
+    getWorkBookmarks = "bookmarks",
+    getSeriesBookmarks = "bookmarks",
     getSubscriptions = "subscriptions",
-    getUserData = "user_data", getWorkMetadata = "work_metadata", searchByParameters = "works",
-    searchByTag = "result_works", searchForTags = "result_tags", getWorksFromSeries = "works",
-    getWorksFromCollection = "works", getBookmarksFromCollection = "works", getCollectionInfo = "collection", getWorksFromUserPage = "works", getWorksFromAccountHistory = "works",
-    getUserSeries = "series", getUserCollections = "collections", getUserPseuds = "pseuds",
-    searchForUsers = "result_users", searchForCollections = "collections", getUsersWorkBookmark = "bookmark_data",
+    getUserData = "user_data",
+    getWorkMetadata = "work_metadata",
+    searchByParameters = "works",
+    searchByTag = "result_works",
+    searchForTags = "result_tags",
+    getWorksFromSeries = "works",
+    getWorksFromCollection = "works",
+    getBookmarksFromCollection = "works",
+    getCollectionInfo = "collection",
+    getWorksFromUserPage = "works",
+    getWorksFromAccountHistory = "works",
+    getUserSeries = "series",
+    getUserCollections = "collections",
+    getUserPseuds = "pseuds",
+    searchForUsers = "result_users",
+    searchForCollections = "collections",
+    getUsersWorkBookmark = "bookmark_data",
     getUsersSeriesBookmark = "bookmark_data",
 }
 
 -- Account actions must not load caches that the UI has not used yet.
-local accountCaches = {"ao3lib.ao3.favorite_cache", "ao3lib.ao3.mute_cache"}
+local accountCaches = { "ao3lib.ao3.favorite_cache", "ao3lib.ao3.mute_cache" }
 local function notifyAccountCaches(method, ...)
     for _, module in ipairs(accountCaches) do
         local cache = package.loaded[module]
@@ -2756,86 +3042,105 @@ end
 -- unexpected server response unwind KOReader's event loop.
 for name, operation in pairs(AO3LibClient) do
     AO3LibClient[name] = function(...)
-        if name=='startLoggedInSession' or name=='endLoggedInSession' then
-            notifyAccountCaches("invalidate")
-        end
+        if name == "startLoggedInSession" or name == "endLoggedInSession" then notifyAccountCaches("invalidate") end
         local Background = require("ao3lib.ao3.background")
         if not HTTPQueryHandler.in_worker and Background.available() then
             assert(coroutine.running(), "AO3 request requires a network continuation")
-            local args={n=select("#",...),...}
-            local staged,reservation
-            if name=="downloadEpub" then
+            local args = { n = select("#", ...), ... }
+            local staged, reservation
+            if name == "downloadEpub" then
                 local err
-                reservation,err=require('ao3lib.core.tempfile').reserve(args[3]..'.ao3-')
-                if not reservation then return {success=false,error='Could not create EPUB download: '..tostring(err)} end
-                staged=reservation..'.part'
+                reservation, err = require("ao3lib.core.tempfile").reserve(args[3] .. ".ao3-")
+                if not reservation then
+                    return { success = false, error = "Could not create EPUB download: " .. tostring(err) }
+                end
+                staged = reservation .. ".part"
             end
-            local cookies=Config:readSetting("cookies",{})
-            local packet,err=Background.await(function(progress)
-                HTTPQueryHandler.in_worker=true
-                HTTPQueryHandler.cookies=cookies
-                if staged then HTTPQueryHandler.progress=progress end
+            local cookies = Config:readSetting("cookies", {})
+            local packet, err = Background.await(function(progress)
+                HTTPQueryHandler.in_worker = true
+                HTTPQueryHandler.cookies = cookies
+                if staged then HTTPQueryHandler.progress = progress end
                 local result
-                if staged then result=operation(args[1],args[2],args[3],args[4],nil,staged)
-                else result=operation(unpack(args,1,args.n)) end
-                return {result=result,cookies=HTTPQueryHandler.cookies_dirty and HTTPQueryHandler.cookies or nil}
-            end,{
-                progress=staged~=nil,
-                text=(name:match("^get") or name:match("^search") or name=="GetSessionStatus" or staged)
-                    and "Loading from AO3…\n\nTap or press Back to cancel."
+                if staged then
+                    result = operation(args[1], args[2], args[3], args[4], nil, staged)
+                else
+                    result = operation(unpack(args, 1, args.n))
+                end
+                return { result = result, cookies = HTTPQueryHandler.cookies_dirty and HTTPQueryHandler.cookies or nil }
+            end, {
+                progress = staged ~= nil,
+                text = (name:match("^get") or name:match("^search") or name == "GetSessionStatus" or staged)
+                        and "Loading from AO3…\n\nTap or press Back to cancel."
                     or "Contacting AO3…\n\nTap or press Back to stop waiting. An account action may already have completed; check before trying again.",
-                cleanup=staged and function() os.remove(staged);os.remove(reservation) end or nil,
+                cleanup = staged and function()
+                    os.remove(staged)
+                    os.remove(reservation)
+                end or nil,
             })
-            if not packet then return {success=false,unexpected_response=true,error=err or "AO3 request failed."} end
-            if packet.cookies and not Background.isDetached() then
-                HTTPQueryHandler.cookies=packet.cookies
-                Config:saveSetting("cookies",packet.cookies)
+            if not packet then
+                return { success = false, unexpected_response = true, error = err or "AO3 request failed." }
             end
-            local result=packet.result
+            if packet.cookies and not Background.isDetached() then
+                HTTPQueryHandler.cookies = packet.cookies
+                Config:saveSetting("cookies", packet.cookies)
+            end
+            local result = packet.result
             if staged and result and result.success then
-                local allowed,reason=true
-                if args[4]==false then
-                    local lfs=require("libs/libkoreader-lfs")
-                    allowed=not (lfs.symlinkattributes or lfs.attributes)(args[3],"mode")
-                    reason="The destination became occupied during download."
+                local allowed, reason = true
+                if args[4] == false then
+                    local lfs = require("libs/libkoreader-lfs")
+                    allowed = not (lfs.symlinkattributes or lfs.attributes)(args[3], "mode")
+                    reason = "The destination became occupied during download."
                 end
                 if allowed and args[5] then
-                    local checked,ok,why=pcall(args[5])
-                    allowed=checked and ok;reason=checked and why or tostring(ok)
+                    local checked, ok, why = pcall(args[5])
+                    allowed = checked and ok
+                    reason = checked and why or tostring(ok)
                 end
-                if not allowed then os.remove(staged);return {success=false,error=reason or "The work changed during download."} end
-                local renamed,why=os.rename(staged,args[3])
-                if not renamed then return {success=false,error="Could not save EPUB: "..tostring(why)} end
-                result.filepath=args[3]
-                result.staged=nil
+                if not allowed then
+                    os.remove(staged)
+                    return { success = false, error = reason or "The work changed during download." }
+                end
+                local renamed, why = os.rename(staged, args[3])
+                if not renamed then return { success = false, error = "Could not save EPUB: " .. tostring(why) } end
+                result.filepath = args[3]
+                result.staged = nil
             end
-            if type(result)~="table" then return {success=false,error="AO3 returned an unexpected response."} end
-            local payload=payloads[name]
-            if result.success and payload and type(result[payload])~="table" then
-                return {success=false,unexpected_response=true,error="AO3 returned incomplete data."}
+            if type(result) ~= "table" then
+                return { success = false, error = "AO3 returned an unexpected response." }
+            end
+            local payload = payloads[name]
+            if result.success and payload and type(result[payload]) ~= "table" then
+                return { success = false, unexpected_response = true, error = "AO3 returned incomplete data." }
             end
             if result.auth_required and not Background.isDetached() and not AO3LibClient.recovering_auth then
                 AO3LibClient.recovering_auth = true
                 local ok, authenticated = pcall(require("ao3lib.ui.auth").recover, AO3LibClient)
                 if ok and authenticated then
-                    local retried, value = pcall(AO3LibClient[name], unpack(args,1,args.n))
+                    local retried, value = pcall(AO3LibClient[name], unpack(args, 1, args.n))
                     AO3LibClient.recovering_auth = nil
-                    if not retried then error(value,0) end
+                    if not retried then error(value, 0) end
                     return value
                 end
                 AO3LibClient.recovering_auth = nil
-                if not ok then error(authenticated,0) end
+                if not ok then error(authenticated, 0) end
             end
             return observeSessionResult(name, result)
         end
         local ok, result = pcall(operation, ...)
         local payload = payloads[name]
-        if not ok or type(result) ~= "table"
-                or (result.success and payload and type(result[payload]) ~= "table") then
+        if not ok or type(result) ~= "table" or (result.success and payload and type(result[payload]) ~= "table") then
             logger.warn("AO3Lib: operation failed", name, ok and "invalid result" or tostring(result))
-            return { success = false, unexpected_response = true, error = "AO3 returned an unexpected response. The site may be unavailable or its page format may have changed. Please try again later." }
+            return {
+                success = false,
+                unexpected_response = true,
+                error = "AO3 returned an unexpected response. The site may be unavailable or its page format may have changed. Please try again later.",
+            }
         end
-        if not result.success and type(result.error) ~= "string" then result.error = "AO3 request failed. Please try again later." end
+        if not result.success and type(result.error) ~= "string" then
+            result.error = "AO3 request failed. Please try again later."
+        end
         return observeSessionResult(name, result)
     end
 end

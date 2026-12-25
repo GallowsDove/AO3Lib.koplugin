@@ -13,7 +13,7 @@ function M.metrics()
         count = count + 1
         if entry.listeners then pending = pending + 1 end
     end
-    return {count=count, pending=pending, hits=hits, misses=misses}
+    return { count = count, pending = pending, hits = hits, misses = misses }
 end
 
 function M.tally(ctx, metric, aggregate, unread_chapters)
@@ -24,17 +24,17 @@ function M.tally(ctx, metric, aggregate, unread_chapters)
     local filter = M.get(ctx, "filter", {})
     local revision = Pool.revision()
     local progress = Pool.progressRevision(filter, unread_chapters)
-    local key = metric.."|"..(chip or "").."|"..require("lib/bookshelf_filter").signature(filter)
+    local key = metric .. "|" .. (chip or "") .. "|" .. require("lib/bookshelf_filter").signature(filter)
     local now = os.time()
     for id, item in pairs(cache) do
-        if item.revision ~= revision or now-item.at >= 30 then cache[id] = nil end
+        if item.revision ~= revision or now - item.at >= 30 then cache[id] = nil end
     end
     local entry = cache[key]
     if entry and entry.progress == progress then
         hits = hits + 1
     else
         misses = misses + 1
-        entry = {at=now, revision=revision, progress=progress, listeners={}}
+        entry = { at = now, revision = revision, progress = progress, listeners = {} }
         cache[key] = entry
         require("ui/uimanager"):scheduleIn(0.05, function()
             local started = logger.isPerformance() and logger.nowMs()
@@ -42,18 +42,27 @@ function M.tally(ctx, metric, aggregate, unread_chapters)
             local ready, count
             local ok, result = pcall(function()
                 local books = Pool.books(chip, filter)
-                if started then ready, count = logger.nowMs(), #books end
+                if started then
+                    ready, count = logger.nowMs(), #books
+                end
                 return aggregate(books)
             end)
             if not ok then logger.warn("AO3 statistics:", result) end
             if started and ready then
-                logger.perf("statistics: card=%s works=%d pool_ms=%.2f aggregate_ms=%.2f",
-                    metric:match("^[^:]+"), count, ready-started, logger.nowMs()-ready)
+                logger.perf(
+                    "statistics: card=%s works=%d pool_ms=%.2f aggregate_ms=%.2f",
+                    metric:match("^[^:]+"),
+                    count,
+                    ready - started,
+                    logger.nowMs() - ready
+                )
                 report("statistics")
             end
             entry.progress = Pool.progressRevision(filter, unread_chapters)
-            entry.data = ok and result or {error=true}
-            for refresh in pairs(entry.listeners) do refresh() end
+            entry.data = ok and result or { error = true }
+            for refresh in pairs(entry.listeners) do
+                refresh()
+            end
             entry.listeners = nil
         end)
     end
@@ -62,7 +71,7 @@ function M.tally(ctx, metric, aggregate, unread_chapters)
 end
 
 function M.get(ctx, key, default)
-    if ctx.config then return ctx.config:get("ao3_"..key, default) end
+    if ctx.config then return ctx.config:get("ao3_" .. key, default) end
     return default
 end
 
@@ -72,15 +81,18 @@ function M.settings(ctx, card, configure)
     local Filter = require("lib/bookshelf_filter")
     local dialog
     local function option(key, value, label, default)
-        return Kit.radioRow{
-            label=label, active=M.get(ctx, key, default)==value,
-            on_pick=function()
-                ctx.config:set("ao3_"..key, value)
+        return Kit.radioRow({
+            label = label,
+            active = M.get(ctx, key, default) == value,
+            on_pick = function()
+                ctx.config:set("ao3_" .. key, value)
                 Kit.settingsReopen(ctx, dialog, card.show_settings)
             end,
-        }
+        })
     end
-    local function filters() return M.get(ctx, "filter", {}) end
+    local function filters()
+        return M.get(ctx, "filter", {})
+    end
     local function edit()
         Pool.edit(ctx, dialog, filters, function(value)
             ctx.config:set("ao3_filter", value)
@@ -89,9 +101,9 @@ function M.settings(ctx, card, configure)
     local buttons = {}
     local function pairsOf(key, options, default)
         for i, item in ipairs(options) do
-            if i % 2 == 1 then buttons[#buttons+1] = {} end
+            if i % 2 == 1 then buttons[#buttons + 1] = {} end
             local row = buttons[#buttons]
-            row[#row+1] = option(key, item[1], item[2], default)
+            row[#row + 1] = option(key, item[1], item[2], default)
         end
     end
     local function open(fn)
@@ -99,12 +111,15 @@ function M.settings(ctx, card, configure)
         fn()
     end
     configure(buttons, pairsOf, option, open)
-    buttons[#buttons+1] = {{text=_("Source"), enabled=false}}
-    pairsOf("scope", {{"chip", _("Current shelf")}, {"all", _("All AO3 works")}}, "all")
-    buttons[#buttons+1] = {{text=_("Filters").." · "..Filter.summary(filters()), callback=edit}}
-    dialog = require("ui/widget/buttondialog"):new(Kit.withClose{
-        title=card.title, title_align="center", width_factor=0.9, buttons=buttons,
-    })
+    buttons[#buttons + 1] = { { text = _("Source"), enabled = false } }
+    pairsOf("scope", { { "chip", _("Current shelf") }, { "all", _("All AO3 works") } }, "all")
+    buttons[#buttons + 1] = { { text = _("Filters") .. " · " .. Filter.summary(filters()), callback = edit } }
+    dialog = require("ui/widget/buttondialog"):new(Kit.withClose({
+        title = card.title,
+        title_align = "center",
+        width_factor = 0.9,
+        buttons = buttons,
+    }))
     require("ui/uimanager"):show(dialog)
 end
 

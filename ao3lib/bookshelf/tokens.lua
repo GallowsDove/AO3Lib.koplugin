@@ -24,9 +24,13 @@ function M.install()
         }
     end
     local function joined(key)
-        return function(data) return table.concat(data[key] or {}, ", ") end
+        return function(data)
+            return table.concat(data[key] or {}, ", ")
+        end
     end
-    add("ao3_id", _("AO3 work ID"), function(data) return data.id end)
+    add("ao3_id", _("AO3 work ID"), function(data)
+        return data.id
+    end)
     add("ao3_words", _("AO3 word count in the downloaded EPUB"), function(data)
         return require("ao3lib.core.format").integer(data.wordcount)
     end)

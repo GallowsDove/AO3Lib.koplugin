@@ -15,9 +15,22 @@ local hits, misses, searches, skipped = 0, 0, 0, 0
 local last_ms, last_hits, last_misses, last_added, last_refreshed
 
 function M.metrics()
-    return {bytes=bytes, count=count, max_bytes=MAX_BYTES, max_books=MAX_BOOKS,
-        hits=hits, misses=misses, searches=searches, skipped=skipped, enabled=cache~=nil,
-        last_ms=last_ms, last_refreshed=last_refreshed, last_hits=last_hits, last_misses=last_misses, last_added=last_added}
+    return {
+        bytes = bytes,
+        count = count,
+        max_bytes = MAX_BYTES,
+        max_books = MAX_BOOKS,
+        hits = hits,
+        misses = misses,
+        searches = searches,
+        skipped = skipped,
+        enabled = cache ~= nil,
+        last_ms = last_ms,
+        last_refreshed = last_refreshed,
+        last_hits = last_hits,
+        last_misses = last_misses,
+        last_added = last_added,
+    }
 end
 
 local function result(repo, fp, data)
@@ -31,10 +44,14 @@ local function result(repo, fp, data)
 end
 
 local function nativeText(book, lower)
-    local parts = {book.title or "", book.author or "", book.series_name or "", book.filename or ""}
-    for __, author in ipairs(book.authors or {}) do parts[#parts+1] = author end
+    local parts = { book.title or "", book.author or "", book.series_name or "", book.filename or "" }
+    for __, author in ipairs(book.authors or {}) do
+        parts[#parts + 1] = author
+    end
     if not skip_genres then
-        for __, genre in ipairs(book.genres or {}) do parts[#parts+1] = genre end
+        for __, genre in ipairs(book.genres or {}) do
+            parts[#parts + 1] = genre
+        end
     end
     return lower(table.concat(parts, " "))
 end
@@ -44,7 +61,7 @@ local function ao3Text(data, fields, lower)
     for __, field in ipairs(fields) do
         if not field.no_search and (not skip_tags or not field.tags) then
             for __, value in ipairs(data[field.key] or {}) do
-                parts[#parts+1] = Fields.label(field.key, value)
+                parts[#parts + 1] = Fields.label(field.key, value)
             end
         end
     end
@@ -86,7 +103,7 @@ local function lookup(repo, fp, fields, words, generation)
             last_refreshed = last_refreshed + 1
         else
             misses = misses + 1
-            text = {ao3=ao3Text(data, fields, lower)}
+            text = { ao3 = ao3Text(data, fields, lower) }
         end
         text.native, text.generation = nativeText(book, lower), generation
         text.skip_genres = skip_genres
@@ -128,7 +145,9 @@ function M.append(repo, out, query, limit)
     elseif epoch ~= now then
         -- A directory walk can remove paths without changing dataGeneration.
         local present = {}
-        for _, fp in ipairs(paths) do present[fp] = true end
+        for _, fp in ipairs(paths) do
+            present[fp] = true
+        end
         for fp, text in pairs(cache) do
             if not present[fp] then discard(fp, text) end
         end
@@ -137,15 +156,19 @@ function M.append(repo, out, query, limit)
 
     local words, seen = {}, {}
     local lower = repo._lower or string.lower
-    for word in lower(query):gmatch("%S+") do words[#words+1] = word end
-    for __, book in ipairs(out) do if book.filepath then seen[book.filepath] = true end end
+    for word in lower(query):gmatch("%S+") do
+        words[#words + 1] = word
+    end
+    for __, book in ipairs(out) do
+        if book.filepath then seen[book.filepath] = true end
+    end
     local fields = Fields.list()
     for __, fp in ipairs(paths) do
         if not seen[fp] and fp:lower():match("%.epub$") then
             local book = lookup(repo, fp, fields, words, generation)
             if book then
                 seen[fp] = true
-                out[#out+1] = book
+                out[#out + 1] = book
                 if limit and #out >= limit then break end
             end
         end
@@ -157,8 +180,19 @@ function M.append(repo, out, query, limit)
     last_ms = started and time.to_ms(time.now() - started)
     if last_ms then
         local used, reads = Metadata.lookupCounts()
-        require("ao3lib.core.logger").perf("bookshelf search: hits=%d misses=%d added=%d cached=%d bytes=%d elapsed_ms=%.2f catalog_hits=%d epub_reads=%d native_refreshes=%d reset=%s",
-            last_hits, last_misses, last_added, count, bytes, last_ms, used-catalog, reads-fallback, last_refreshed, reset)
+        require("ao3lib.core.logger").perf(
+            "bookshelf search: hits=%d misses=%d added=%d cached=%d bytes=%d elapsed_ms=%.2f catalog_hits=%d epub_reads=%d native_refreshes=%d reset=%s",
+            last_hits,
+            last_misses,
+            last_added,
+            count,
+            bytes,
+            last_ms,
+            used - catalog,
+            reads - fallback,
+            last_refreshed,
+            reset
+        )
     end
 end
 

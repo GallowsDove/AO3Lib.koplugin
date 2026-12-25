@@ -11,18 +11,18 @@ local function stack(owner)
 end
 
 -- View identities describe destinations, independent of titles or pagination.
-function M.key(kind,...)
-    local parts={tostring(kind)}
-    for i=1,select('#',...) do
-        local value=tostring(select(i,...) or ''):lower()
-        parts[#parts+1]=#value..':'..value
+function M.key(kind, ...)
+    local parts = { tostring(kind) }
+    for i = 1, select("#", ...) do
+        local value = tostring(select(i, ...) or ""):lower()
+        parts[#parts + 1] = #value .. ":" .. value
     end
-    return table.concat(parts,'|')
+    return table.concat(parts, "|")
 end
-function M.isCurrent(owner,identity)
-    local frames=owner and owner._ao3_navigation
-    local current=frames and frames[#frames]
-    return identity~=nil and current~=nil and current.options.identity==identity
+function M.isCurrent(owner, identity)
+    local frames = owner and owner._ao3_navigation
+    local current = frames and frames[#frames]
+    return identity ~= nil and current ~= nil and current.options.identity == identity
 end
 
 function M.update(window)
@@ -32,10 +32,12 @@ function M.update(window)
     if not title then return end
     -- KeyValuePage captures the callback when constructing its IconButton;
     -- update both that button and the definition used by later reinitialization.
-    local bar=title._ao3_titlebar or title
-    local callback=function() return M.menu(window) end
-    bar.left_icon_tap_callback=callback
-    if bar.left_button then bar.left_button.callback=callback end
+    local bar = title._ao3_titlebar or title
+    local callback = function()
+        return M.menu(window)
+    end
+    bar.left_icon_tap_callback = callback
+    if bar.left_button then bar.left_button.callback = callback end
     if not title.setRightIcon then return end
     local root = frame.options.root and frame.options.root()
     local icon = "close"
@@ -91,22 +93,27 @@ function M.menu(window)
     if menu and type(menu.onShowMenu) == "function" then
         -- Use the host's native FileManager/Reader top menu, just as Bookshelf
         -- does. AO3 windows remain mounted so dismissing it resumes browsing.
-        require('ao3lib.ui.gestures').suspend(function() menu:onShowMenu() end)
+        require("ao3lib.ui.gestures").suspend(function()
+            menu:onShowMenu()
+        end)
     end
     return true
 end
 
 function M.bind(owner, window, options)
     options = options or {}
-    local gestures=require('ao3lib.ui.gestures')
+    local gestures = require("ao3lib.ui.gestures")
     gestures.installDialogs()
-    gestures.attach(owner,window)
+    gestures.attach(owner, window)
     local frames = stack(owner)
-    local frame = {owner=owner, window=window, options=options, close=window.onClose}
+    local frame = { owner = owner, window = window, options = options, close = window.onClose }
     local replaced = options.replace and options.replace._ao3_navigation
     if replaced then
         for i, candidate in ipairs(frames) do
-            if candidate == replaced then frames[i] = frame; break end
+            if candidate == replaced then
+                frames[i] = frame
+                break
+            end
         end
         options.replace._ao3_navigation = nil
         owner.menu_stack[options.replace] = nil
@@ -130,23 +137,29 @@ function M.bind(owner, window, options)
             arrow.enable = arrow.disable
         end
     end
-    window.onClose = function(self) return M.back(self) end
+    window.onClose = function(self)
+        return M.back(self)
+    end
     window.onCloseWithKey = window.onClose
     -- PocketBook's remaining front buttons emit Home and Menu, not Back.
     -- Copy the table so bindings never leak through a widget prototype.
     window.key_events = require("ao3lib.core.table").shallowCopy(window.key_events)
-    window.key_events.Home = {{"Home"}}
+    window.key_events.Home = { { "Home" } }
     window.key_events.LeftButtonTap = nil -- Menu's native binding is a no-op for AO3 lists.
-    window.key_events.AO3Menu = {{"Menu"}}
+    window.key_events.AO3Menu = { { "Menu" } }
     window.onHome = window.onClose
-    window.onAO3Menu = function(self) return M.menu(self) end
+    window.onAO3Menu = function(self)
+        return M.menu(self)
+    end
     window.onLeftButtonTap = window.onAO3Menu
-    window.title_bar_left_icon_tap_callback=function() return M.menu(window) end
+    window.title_bar_left_icon_tap_callback = function()
+        return M.menu(window)
+    end
     local closed = window.onCloseWidget
     window.onCloseWidget = function(self, ...)
         M.release(self)
         local result
-        if closed then result=closed(self, ...) end
+        if closed then result = closed(self, ...) end
         -- KeyValuePage closes without invalidating the exposed parent. Mark
         -- the screen dirty after removal so e-ink devices repaint on Back.
         UI:setDirty(nil, "ui")
@@ -159,7 +172,9 @@ end
 function M.closeAll(owner)
     owner._ao3_closing_all = true
     local windows = {}
-    for window in pairs(owner.menu_stack or {}) do windows[#windows + 1] = window end
+    for window in pairs(owner.menu_stack or {}) do
+        windows[#windows + 1] = window
+    end
     for __, window in ipairs(windows) do
         M.release(window)
         UI:close(window)

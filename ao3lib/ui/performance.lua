@@ -3,14 +3,14 @@ local _ = require("gettext")
 local M = {}
 
 local function metrics(name)
-    local module = package.loaded["ao3lib."..name]
+    local module = package.loaded["ao3lib." .. name]
     if module and module.metrics then return module.metrics() end
 end
 
 local function reuse(data)
     local total = data.hits + data.misses
     if total == 0 then return _("No lookups yet") end
-    return string.format(_("%d hits, %d misses (%.0f%% hit rate)"), data.hits, data.misses, 100*data.hits/total)
+    return string.format(_("%d hits, %d misses (%.0f%% hit rate)"), data.hits, data.misses, 100 * data.hits / total)
 end
 
 local function saveState(data)
@@ -22,14 +22,14 @@ end
 function M.report()
     local lines = {}
     local function add(format, ...)
-        lines[#lines+1] = string.format(format, ...)
+        lines[#lines + 1] = string.format(format, ...)
     end
     local function section(title)
-        lines[#lines+1] = ""
-        lines[#lines+1] = title
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = title
     end
     local unused = _("Not loaded")
-    add(_("KOReader Lua memory: %.1f MiB"), collectgarbage("count")/1024)
+    add(_("KOReader Lua memory: %.1f MiB"), collectgarbage("count") / 1024)
     add(_("AO3 client: %s"), package.loaded["ao3lib.ao3.client"] and _("Loaded") or unused)
     local updates = package.loaded["ao3lib.updates.service"]
     if updates and updates.busy and updates.pending then
@@ -41,7 +41,7 @@ function M.report()
     if search and search.searches > 0 then
         if search.enabled then
             add(_("Cached works: %d / %d"), search.count, search.max_books)
-            add(_("Search text: %.1f / %d KiB"), search.bytes/1024, search.max_bytes/1024)
+            add(_("Search text: %.1f / %d KiB"), search.bytes / 1024, search.max_bytes / 1024)
             if search.skipped > 0 then add(_("Skipped at capacity: %d"), search.skipped) end
         else
             add(_("Search cache unavailable"))
@@ -49,11 +49,13 @@ function M.report()
         add(_("AO3 searches: %d"), search.searches)
         add("%s", reuse(search))
         if search.last_ms then add(_("Last AO3 pass: %.1f ms"), search.last_ms) end
-        add(_("Last pass: %d reused, %d built, %d results added"),
-            search.last_hits, search.last_misses, search.last_added)
-        if (search.last_refreshed or 0) > 0 then
-            add(_("Bookshelf fields refreshed: %d"), search.last_refreshed)
-        end
+        add(
+            _("Last pass: %d reused, %d built, %d results added"),
+            search.last_hits,
+            search.last_misses,
+            search.last_added
+        )
+        if (search.last_refreshed or 0) > 0 then add(_("Bookshelf fields refreshed: %d"), search.last_refreshed) end
     else
         add(_("No searches yet"))
     end
@@ -110,9 +112,10 @@ function M.report()
 end
 
 function M.show()
-    require("ui/uimanager"):show(require("ui/widget/textviewer"):new{
-        title=_("Performance"), text=M.report(),
-    })
+    require("ui/uimanager"):show(require("ui/widget/textviewer"):new({
+        title = _("Performance"),
+        text = M.report(),
+    }))
 end
 
 return M

@@ -2,8 +2,13 @@ local logger = require("ao3lib.core.logger")
 local M = {}
 
 local function failure(status, headers, message)
-    return { success = false, status = status, response_headers = headers or {}, error = message,
-        retry_later = status == nil or status == 429 or status >= 500 }
+    return {
+        success = false,
+        status = status,
+        response_headers = headers or {},
+        error = message,
+        retry_later = status == nil or status == 429 or status >= 500,
+    }
 end
 
 local function statusError(status, headers)
@@ -14,8 +19,12 @@ local function statusError(status, headers)
         end
         return "AO3 is rate-limiting requests (HTTP 429). Please try again later."
     end
-    if status == 503 then return "AO3 is temporarily unavailable or under maintenance (HTTP 503). Please try again later." end
-    if status and status >= 500 then return "AO3 is temporarily unavailable (HTTP " .. status .. "). Please try again later." end
+    if status == 503 then
+        return "AO3 is temporarily unavailable or under maintenance (HTTP 503). Please try again later."
+    end
+    if status and status >= 500 then
+        return "AO3 is temporarily unavailable (HTTP " .. status .. "). Please try again later."
+    end
     return "AO3 request failed (HTTP " .. tostring(status or "unknown") .. ")."
 end
 
@@ -23,11 +32,15 @@ local function unavailablePage(body)
     -- Inspect the document title, not story content that might mention downtime.
     body = body:lower()
     local title = body:match("<title[^>]*>(.-)</title%s*>") or ""
-    if title:match("|%s*archive of our own%s*$")
-            and (body:find('id%s*=%s*"main"') or body:find("id%s*=%s*'main'")) then return false end
-    return title:find("maintenance", 1, true) or title:find("unavailable", 1, true)
-        or title:find("down for", 1, true) or title:find("just a moment", 1, true)
-        or title:find("access denied", 1, true) or title:find("too many requests", 1, true)
+    if title:match("|%s*archive of our own%s*$") and (body:find('id%s*=%s*"main"') or body:find("id%s*=%s*'main'")) then
+        return false
+    end
+    return title:find("maintenance", 1, true)
+        or title:find("unavailable", 1, true)
+        or title:find("down for", 1, true)
+        or title:find("just a moment", 1, true)
+        or title:find("access denied", 1, true)
+        or title:find("too many requests", 1, true)
 end
 
 -- GET redirects are bounded. Mutating requests retain their redirect response
@@ -52,7 +65,7 @@ function M.request(request, handler, retries)
                 if request.stream then return request.sink(chunk) end
                 received = received + #chunk
                 if received > 32 * 1024 * 1024 then
-                    sink_error="AO3 response exceeds the 32 MiB limit."
+                    sink_error = "AO3 response exceeds the 32 MiB limit."
                     return nil, sink_error
                 end
                 chunks[#chunks + 1] = chunk
@@ -60,36 +73,57 @@ function M.request(request, handler, retries)
             end
             local started = logger.isDebug() and require("socket").gettime()
             local ok, response, status, headers = pcall(function()
-                socketutil:set_timeout(request.download_timeout and 120 or socketutil.FILE_BLOCK_TIMEOUT,
-                    request.download_timeout and 300 or socketutil.FILE_TOTAL_TIMEOUT)
-                return https.request{
-                    url = target, method = method, headers = request.headers,
-                    sink = sink, source = request.source, redirect = false,
-                    protocol = "tlsv1_3", options = "all",
-                }
+                socketutil:set_timeout(
+                    request.download_timeout and 120 or socketutil.FILE_BLOCK_TIMEOUT,
+                    request.download_timeout and 300 or socketutil.FILE_TOTAL_TIMEOUT
+                )
+                return https.request({
+                    url = target,
+                    method = method,
+                    headers = request.headers,
+                    sink = sink,
+                    source = request.source,
+                    redirect = false,
+                    protocol = "tlsv1_3",
+                    options = "all",
+                })
             end)
             -- Restore socket defaults on success, failure, and Lua exceptions.
             socketutil:reset_timeout()
             headers = type(headers) == "table" and headers or {}
-            local network_error=ok and status or response
+            local network_error = ok and status or response
             status = tonumber(status)
             if started then
                 local elapsed = require("socket").gettime() - started
                 local endpoint = target:gsub("[?#].*", ""):gsub("^(https?://)[^/]*@", "%1"):gsub("%c", "")
                 local outcome = ok and response == 1 and status or "failed"
-                logger.dbg(string.format("%s %s -> %s (attempt %d, redirects %d, %.0f ms)",
-                    method, endpoint, tostring(outcome), attempt, redirect, elapsed * 1000))
+                logger.dbg(
+                    string.format(
+                        "%s %s -> %s (attempt %d, redirects %d, %.0f ms)",
+                        method,
+                        endpoint,
+                        tostring(outcome),
+                        attempt,
+                        redirect,
+                        elapsed * 1000
+                    )
+                )
             end
             if not ok or response ~= 1 or not status then
-                local reason=type(network_error)=='string' and network_error:lower() or ''
-                local timed_out=reason:find('timeout',1,true) or reason=='wantread' or reason=='wantwrite'
+                local reason = type(network_error) == "string" and network_error:lower() or ""
+                local timed_out = reason:find("timeout", 1, true) or reason == "wantread" or reason == "wantwrite"
                 local message
-                if sink_error then message=sink_error
-                elseif timed_out then message="The AO3 request timed out ("..reason.."). Please try again later."
-                elseif reason=='closed' then message="The connection to AO3 was closed before the response completed."
-                elseif type(network_error)=='string' and network_error~='' then
-                    message="The AO3 request failed: "..network_error:sub(1,300)
-                else message="Could not connect to AO3. Please check your connection and try again." end
+                if sink_error then
+                    message = sink_error
+                elseif timed_out then
+                    message = "The AO3 request timed out (" .. reason .. "). Please try again later."
+                elseif reason == "closed" then
+                    message = "The connection to AO3 was closed before the response completed."
+                elseif type(network_error) == "string" and network_error ~= "" then
+                    message = "The AO3 request failed: " .. network_error:sub(1, 300)
+                else
+                    message = "Could not connect to AO3. Please check your connection and try again."
+                end
                 result = failure(nil, headers, message)
                 if attempt == attempts then return result end
             else
@@ -104,7 +138,9 @@ function M.request(request, handler, retries)
             if type(headers.location) ~= "string" or headers.location == "" then
                 return failure(status, headers, "AO3 returned a redirect without a destination.")
             end
-            if redirect == 5 then return failure(status, headers, "AO3 redirected too many times. Please try again later.") end
+            if redirect == 5 then
+                return failure(status, headers, "AO3 redirected too many times. Please try again later.")
+            end
             target = url.absolute(target, headers.location)
             if not target or not target:match("^https?://") then
                 return failure(status, headers, "AO3 returned an invalid redirect.")
@@ -114,7 +150,8 @@ function M.request(request, handler, retries)
         elseif (status >= 200 and status < 300) or (is_redirect and method ~= "GET") then
             local body = request.stream and prefix or table.concat(chunks)
             if status >= 200 and status < 300 and unavailablePage(body) then
-                local unavailable = failure(status, headers, "AO3 returned a maintenance or access-check page. Please try again later.")
+                local unavailable =
+                    failure(status, headers, "AO3 returned a maintenance or access-check page. Please try again later.")
                 unavailable.retry_later = true
                 return unavailable
             end
@@ -157,7 +194,10 @@ end
 function M.get(handler, url, options)
     options = options or {}
     return M.request({
-        url = url, method = "GET", headers = options.headers, cookies = options.cookies,
+        url = url,
+        method = "GET",
+        headers = options.headers,
+        cookies = options.cookies,
     }, handler)
 end
 
@@ -174,7 +214,10 @@ function M.postForm(handler, url, parameters, options)
     headers["Content-Type"] = headers["Content-Type"] or "application/x-www-form-urlencoded"
     headers["Content-Length"] = tostring(#form)
     return M.request({
-        url = url, method = "POST", headers = headers, cookies = options.cookies,
+        url = url,
+        method = "POST",
+        headers = headers,
+        cookies = options.cookies,
         source = require("ltn12").source.string(form),
     }, handler)
 end

@@ -17,19 +17,27 @@ local loaded_stamp, recheck
 local function historyStamp(path)
     local s, err, code = lfs.attributes(path)
     if not s then
-        if (code and code ~= 2) or (not code and err and not err:find("No such file",1,true)) then
-            return nil, err
-        end
+        if (code and code ~= 2) or (not code and err and not err:find("No such file", 1, true)) then return nil, err end
         return "missing"
     end
-    return table.concat({s.size or 0,s.modification or 0,s.change or 0,s.ino or 0}, ":")
+    return table.concat({ s.size or 0, s.modification or 0, s.change or 0, s.ino or 0 }, ":")
 end
 
 function DownloadedFanfics.metrics()
     local count = 0
-    for __ in pairs(downloaded_fanfics) do count = count + 1 end
-    return {loaded=loaded_stamp~=nil, count=count, failed=load_error~=nil, migrating=migrating,
-        progress_reads=progress_reads, full_reads=full_reads, dirty=progress_dirty, saving=worker~=nil}
+    for __ in pairs(downloaded_fanfics) do
+        count = count + 1
+    end
+    return {
+        loaded = loaded_stamp ~= nil,
+        count = count,
+        failed = load_error ~= nil,
+        migrating = migrating,
+        progress_reads = progress_reads,
+        full_reads = full_reads,
+        dirty = progress_dirty,
+        saving = worker ~= nil,
+    }
 end
 
 -- Snapshot counters around synchronous batches only. Loading and decoding
@@ -38,12 +46,20 @@ function DownloadedFanfics.profileLookups()
     if not logger.isPerformance() then return end
     local progress, full, summary_time, copy_time = progress_reads, full_reads, progress_ms, full_ms
     return function(label)
-        logger.perf("%s lookups: progress=%d progress_ms=%.2f full=%d full_ms=%.2f",
-            label, progress_reads-progress, progress_ms-summary_time, full_reads-full, full_ms-copy_time)
+        logger.perf(
+            "%s lookups: progress=%d progress_ms=%.2f full=%d full_ms=%.2f",
+            label,
+            progress_reads - progress,
+            progress_ms - summary_time,
+            full_reads - full,
+            full_ms - copy_time
+        )
     end
 end
 
-function DownloadedFanfics.revision() return revision end
+function DownloadedFanfics.revision()
+    return revision
+end
 
 local deepcopy = require("ao3lib.core.table").deepCopy
 
@@ -72,19 +88,25 @@ local function published()
     migrating = false
 end
 
-local function completeWaiters(ok,err)
-    local pending=waiters;waiters={}
-    for _,callback in ipairs(pending) do
-        local called,why=pcall(callback,ok,err)
-        if not called then logger.warn('AO3 history save callback failed:',why) end
+local function completeWaiters(ok, err)
+    local pending = waiters
+    waiters = {}
+    for _, callback in ipairs(pending) do
+        local called, why = pcall(callback, ok, err)
+        if not called then logger.warn("AO3 history save callback failed:", why) end
     end
 end
 local function reportFailure(err)
-    logger.warn('AO3 history could not be saved:',err)
+    logger.warn("AO3 history could not be saved:", err)
     pcall(function()
-        local UI=require('ui/uimanager')
-        if UI.show then UI:show(require('ui/widget/infomessage'):new{
-            text='Could not save AO3 reading history: '..tostring(err)..'\n\nChanges remain in memory and will be retried when settings are saved.'}) end
+        local UI = require("ui/uimanager")
+        if UI.show then
+            UI:show(require("ui/widget/infomessage"):new({
+                text = "Could not save AO3 reading history: "
+                    .. tostring(err)
+                    .. "\n\nChanges remain in memory and will be retried when settings are saved.",
+            }))
+        end
     end)
 end
 
@@ -98,8 +120,12 @@ function DownloadedFanfics.save()
         save_scheduled = false
     end
     local ok, err = writeHistory(history_file_path, history_file_path .. ".tmp")
-    if ok then published() else progress_dirty=true end
-    completeWaiters(ok,err)
+    if ok then
+        published()
+    else
+        progress_dirty = true
+    end
+    completeWaiters(ok, err)
     return ok, err
 end
 
@@ -114,18 +140,26 @@ end
 startBackgroundSave = function()
     save_scheduled = false
     if not progress_dirty or worker then return end
-    if load_error then completeWaiters(nil,load_error);return end
+    if load_error then
+        completeWaiters(nil, load_error)
+        return
+    end
     local UI = require("ui/uimanager")
     local ffiutil = require("ffi/util")
     if not ffiutil.runInSubProcess or not ffiutil.isSubProcessDone then
-        local err='Background history saving is unavailable'
-        reportFailure(err);completeWaiters(nil,err)
+        local err = "Background history saving is unavailable"
+        reportFailure(err)
+        completeWaiters(nil, err)
         return
     end
-    local reservation, err = require('ao3lib.core.tempfile').reserve(history_file_path .. '.async-')
-    if not reservation then reportFailure(err);completeWaiters(nil,err);return end
-    local ready = reservation .. '.ready'
-    local temporary = reservation .. '.tmp'
+    local reservation, err = require("ao3lib.core.tempfile").reserve(history_file_path .. ".async-")
+    if not reservation then
+        reportFailure(err)
+        completeWaiters(nil, err)
+        return
+    end
+    local ready = reservation .. ".ready"
+    local temporary = reservation .. ".tmp"
     local snapshot_revision = revision
     local ok, pid = pcall(ffiutil.runInSubProcess, function()
         -- Fork supplies a consistent copy-on-write snapshot of history. The
@@ -135,15 +169,21 @@ startBackgroundSave = function()
         return saved
     end)
     if not ok or not pid then
-        os.remove(reservation); os.remove(ready); os.remove(temporary)
-        local err=pid or 'Could not start the background history worker'
-        reportFailure(err);completeWaiters(nil,err)
+        os.remove(reservation)
+        os.remove(ready)
+        os.remove(temporary)
+        local err = pid or "Could not start the background history worker"
+        reportFailure(err)
+        completeWaiters(nil, err)
         return
     end
-    local job = {pid=pid, revision=snapshot_revision}
+    local job = { pid = pid, revision = snapshot_revision }
     worker = job
     local function collect()
-        if not ffiutil.isSubProcessDone(job.pid) then UI:scheduleIn(0.1, collect); return end
+        if not ffiutil.isSubProcessDone(job.pid) then
+            UI:scheduleIn(0.1, collect)
+            return
+        end
         worker = nil
         if job.revision == revision then
             local saved, err = os.rename(ready, history_file_path)
@@ -151,10 +191,13 @@ startBackgroundSave = function()
                 published()
                 completeWaiters(true)
             else
-                reportFailure(err);completeWaiters(nil,err)
+                reportFailure(err)
+                completeWaiters(nil, err)
             end
         end
-        os.remove(reservation); os.remove(ready); os.remove(temporary)
+        os.remove(reservation)
+        os.remove(ready)
+        os.remove(temporary)
         if progress_dirty and job.revision ~= revision then scheduleSave() end
     end
     UI:scheduleIn(0.1, collect)
@@ -167,8 +210,11 @@ end
 
 -- Queue a snapshot without serializing history on the event loop.
 function DownloadedFanfics.saveAsync(callback)
-    if not progress_dirty then if callback then callback(true) end;return true end
-    if callback then waiters[#waiters+1]=callback end
+    if not progress_dirty then
+        if callback then callback(true) end
+        return true
+    end
+    if callback then waiters[#waiters + 1] = callback end
     scheduleSave()
     return true
 end
@@ -176,23 +222,27 @@ end
 -- Updates wait for persistence before moving an EPUB, without blocking UI.
 function DownloadedFanfics.awaitSave()
     if not progress_dirty then return true end
-    local co=coroutine.running()
+    local co = coroutine.running()
     if not co then return DownloadedFanfics.save() end
-    local waiting,completed,result,err=false,false,nil,nil
-    DownloadedFanfics.saveAsync(function(ok,why)
+    local waiting, completed, result, err = false, false, nil, nil
+    DownloadedFanfics.saveAsync(function(ok, why)
         if waiting then
-            local resumed,resume_err=coroutine.resume(co,ok,why)
-            if not resumed then logger.warn('AO3 history continuation failed:',resume_err) end
-        else completed=true;result=ok;err=why end
+            local resumed, resume_err = coroutine.resume(co, ok, why)
+            if not resumed then logger.warn("AO3 history continuation failed:", resume_err) end
+        else
+            completed = true
+            result = ok
+            err = why
+        end
     end)
-    if completed then return result,err end
-    waiting=true
+    if completed then return result, err end
+    waiting = true
     return coroutine.yield()
 end
 
 local function changed(schedule)
-    revision=revision+1
-    progress_dirty=true
+    revision = revision + 1
+    progress_dirty = true
     if schedule then scheduleSave() end
 end
 
@@ -215,8 +265,11 @@ local function failedLoad(err)
     load_error = err or "Unreadable history"
     logger.err("Failed to load work history:", load_error)
     pcall(function()
-        require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
-            text=require("gettext")("AO3 history could not be loaded. Saving is disabled to protect your data. Check your history files and restart KOReader.")})
+        require("ui/uimanager"):show(require("ui/widget/infomessage"):new({
+            text = require("gettext")(
+                "AO3 history could not be loaded. Saving is disabled to protect your data. Check your history files and restart KOReader."
+            ),
+        }))
     end)
     return nil, load_error
 end
@@ -240,8 +293,8 @@ function DownloadedFanfics.load()
         return
     end
 
-    local history, why = require("ao3lib.library.history_store").read(
-        legacy and legacy_path or history_file_path, legacy)
+    local history, why =
+        require("ao3lib.library.history_store").read(legacy and legacy_path or history_file_path, legacy)
     if not history then return failedLoad(why) end
     downloaded_fanfics = history
     loaded_stamp = stamp
@@ -267,7 +320,7 @@ function DownloadedFanfics.get(fanficId)
     full_reads = full_reads + 1
     local started = logger.isPerformance() and logger.nowMs()
     local work = deepcopy(downloaded_fanfics[tostring(fanficId)])
-    if started then full_ms = full_ms + (logger.nowMs()-started) end
+    if started then full_ms = full_ms + (logger.nowMs() - started) end
     return work
 end
 
@@ -279,10 +332,10 @@ function DownloadedFanfics.getProgress(fanficId, count)
     local started = logger.isPerformance() and logger.nowMs()
     local work = downloaded_fanfics[tostring(fanficId)]
     if not work then
-        if started then progress_ms = progress_ms + (logger.nowMs()-started) end
+        if started then progress_ms = progress_ms + (logger.nowMs() - started) end
         return
     end
-    local summary = {path=work.path, read=work.read, last_accessed=work.last_accessed}
+    local summary = { path = work.path, read = work.read, last_accessed = work.last_accessed }
     local chapters = work.chapter_data
     if type(chapters) == "table" and #chapters > 0 then
         local total, read = count or #chapters, 0
@@ -291,7 +344,7 @@ function DownloadedFanfics.getProgress(fanficId, count)
         end
         summary.chapters_read, summary.total = read, total
     end
-    if started then progress_ms = progress_ms + (logger.nowMs()-started) end
+    if started then progress_ms = progress_ms + (logger.nowMs() - started) end
     return summary
 end
 
@@ -312,23 +365,32 @@ function DownloadedFanfics.rememberLocal(work, defer_save)
     -- Older downloads stored a comma-joined display string as one tag. The
     -- EPUB's individual links preserve tag boundaries, including commas in a
     -- tag's own name; use them when no exact online tag list was saved.
-    if type(work.tags)=='table' and #work.tags>0
-            and (type(merged.tag_names)~='table' or #merged.tag_names==0) then
-        merged.tag_names=deepcopy(work.tags)
-        changed=true
+    if
+        type(work.tags) == "table"
+        and #work.tags > 0
+        and (type(merged.tag_names) ~= "table" or #merged.tag_names == 0)
+    then
+        merged.tag_names = deepcopy(work.tags)
+        changed = true
     end
     -- Empty saved metadata must not hide warnings available in the EPUB.
     -- Keep AO3's deliberately hidden warnings hidden until the user reveals them.
-    if not merged.warnings_hidden and type(work.warnings)=='table' and #work.warnings>0
-            and type(merged.warnings)=='table' and #merged.warnings==0 then
-        merged.warnings=deepcopy(work.warnings)
-        changed=true
+    if
+        not merged.warnings_hidden
+        and type(work.warnings) == "table"
+        and #work.warnings > 0
+        and type(merged.warnings) == "table"
+        and #merged.warnings == 0
+    then
+        merged.warnings = deepcopy(work.warnings)
+        changed = true
     end
     merged.id, merged.path = id, work.path
     merged.chapter_data = merged.chapter_data or {}
     downloaded_fanfics[id] = merged
     if changed then
-        revision=revision+1;progress_dirty=true
+        revision = revision + 1
+        progress_dirty = true
         if not defer_save then scheduleSave() end
     end
     return deepcopy(merged), changed
@@ -337,7 +399,7 @@ end
 -- Add a new fanfic to the downloaded list
 function DownloadedFanfics.add(fanfic)
     ensureLoaded()
-    Fields.normalize(fanfic, {"fandoms", "relationships", "characters", "tags"})
+    Fields.normalize(fanfic, { "fandoms", "relationships", "characters", "tags" })
     downloaded_fanfics[tostring(fanfic.id)] = fanfic
     changed(true)
     return true
@@ -346,7 +408,7 @@ end
 -- Update an existing fanfic in the downloaded list
 function DownloadedFanfics.update(fanfic, notSave)
     ensureLoaded()
-    Fields.normalize(fanfic, {"fandoms", "relationships", "characters", "tags"})
+    Fields.normalize(fanfic, { "fandoms", "relationships", "characters", "tags" })
     downloaded_fanfics[tostring(fanfic.id)] = fanfic
     changed(not notSave)
     return true
@@ -355,9 +417,7 @@ end
 -- Delete a fanfic from the downloaded list
 function DownloadedFanfics.delete(fanficId)
     ensureLoaded()
-    if not downloaded_fanfics[tostring(fanficId)] then
-        return false
-    end
+    if not downloaded_fanfics[tostring(fanficId)] then return false end
     downloaded_fanfics[tostring(fanficId)] = nil
     changed(true)
     return true
@@ -397,10 +457,6 @@ function DownloadedFanfics.checkIfStored(fanficId)
     if epub and tostring(epub.id) == tostring(fanficId) then return work end
 end
 
-
-
-
-
 function DownloadedFanfics.relocate(id, oldPath, newPath, defer_save)
     ensureLoaded()
     local work = downloaded_fanfics[tostring(id)]
@@ -417,6 +473,5 @@ end
 function DownloadedFanfics.changePath(fanficId, newPath)
     return require("ao3lib.library.organizer").moveTo(fanficId, newPath)
 end
-
 
 return DownloadedFanfics

@@ -7,20 +7,20 @@ local M = {}
 local function reuse(value, split)
     if type(value) == "table" then return value end
     if split then return Fields.cleanList(value, true) end
-    return value and value ~= "" and {value} or {}
+    return value and value ~= "" and { value } or {}
 end
 
 function M.fromWork(work)
     local list = work._ao3_lists_normalized and reuse or Fields.cleanList
     local authors = list(work.authors or work.author, true)
-    if #authors == 0 then authors = {"Anonymous"} end
+    if #authors == 0 then authors = { "Anonymous" } end
     local count, total = (work.chapters or ""):match("^(%d+)/([%d?]+)$")
     count, total = tonumber(count), tonumber(total)
     local completion = "unknown"
     if count then completion = total and count >= total and "complete" or "in_progress" end
     local series = {}
     for _, entry in ipairs(work.series or {}) do
-        if entry.id then series[#series+1] = tostring(entry.id) end
+        if entry.id then series[#series + 1] = tostring(entry.id) end
     end
     local result = {
         id = tostring(work.id),
@@ -36,7 +36,7 @@ function M.fromWork(work)
         ao3_relationships = list(work.relationships),
         ao3_characters = list(work.characters),
         ao3_tags = list(work.tags),
-        ao3_completion = {completion},
+        ao3_completion = { completion },
     }
     return result
 end
@@ -71,7 +71,9 @@ local function lookup(filepath)
         fields = work and M.fromWork(work)
     end
     if now and epub.revision then
-        if size >= 128 then memo, size = {}, 0 end
+        if size >= 128 then
+            memo, size = {}, 0
+        end
         memo[filepath], revision, size = fields or false, epub.revision(), size + 1
     end
     return fields
@@ -100,12 +102,15 @@ function M.get(filepath, need_unread, fields)
                 local percent = tonumber(settings:readSetting("percent_finished"))
                 if status == "complete" or (percent and percent >= 1) then return 0 end
                 if percent then return count or 1 end
-            elseif saved and saved.read then return 0
-            else return count or 1 end
+            elseif saved and saved.read then
+                return 0
+            else
+                return count or 1
+            end
         end)
         if ok then unread = value end
     end
-    result.ao3_unread = {unread == nil and "unknown" or (unread > 0 and "unread" or "read")}
+    result.ao3_unread = { unread == nil and "unknown" or (unread > 0 and "unread" or "read") }
     result.unread_chapters = unread
     return result
 end

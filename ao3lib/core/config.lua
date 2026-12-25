@@ -1,4 +1,3 @@
-
 local DataStorage = require("datastorage")
 local logger = require("ao3lib.core.logger")
 local DownloadedFanfics = require("ao3lib.library.history")
@@ -14,7 +13,7 @@ local function createConfig()
     local cached_settings, cached_stamp
     local function stamp()
         local stat = lfs.attributes(settings_path)
-        return stat and table.concat({stat.size or 0, stat.modification or 0, stat.change or 0}, ":") or "missing"
+        return stat and table.concat({ stat.size or 0, stat.modification or 0, stat.change or 0 }, ":") or "missing"
     end
     local function settings()
         local current_stamp = stamp()
@@ -40,34 +39,40 @@ local function createConfig()
         html_download_fallback = false,
         update_check_delay_seconds = 4,
         update_progress_overlay = true,
-        update_progress_corner = 'top_right',
+        update_progress_corner = "top_right",
         fanfic_folder_path = Paths.getHomeDirectory() .. "/Downloads",
-        show_current_chapter = true
+        show_current_chapter = true,
     }
 
     function config:init()
-        if not util.fileExists(DataStorage:getSettingsDir() .. "/fanfic.lua") then
-            self:setup()
-        end
+        if not util.fileExists(DataStorage:getSettingsDir() .. "/fanfic.lua") then self:setup() end
 
-        if self:readSetting("version") == nil then
-            self:updateSettingsFile_1()
+        if self:readSetting("version") == nil then self:updateSettingsFile_1() end
+        local store = settings()
+        local removed = false
+        if store:readSetting("download_layout_template") == nil then
+            local author_folders = store:readSetting("author_folders")
+            local old = store:readSetting("filename_template") or "%I"
+            local template = author_folders ~= false and "%A/%T" or old:gsub("%%T", "%%t"):gsub("%%A", "%%a")
+            store:saveSetting("download_layout_template", template)
+            removed = true
         end
-        local store=settings()
-        local removed=false
-        if store:readSetting('download_layout_template')==nil then
-            local author_folders=store:readSetting('author_folders')
-            local old=store:readSetting('filename_template') or '%I'
-            local template=author_folders~=false and '%A/%T'
-                or old:gsub('%%T','%%t'):gsub('%%A','%%a')
-            store:saveSetting('download_layout_template',template)
-            removed=true
+        for _, key in ipairs({ "author_folders", "filename_template" }) do
+            if store:readSetting(key) ~= nil then
+                store:saveSetting(key, nil)
+                removed = true
+            end
         end
-        for _,key in ipairs({'author_folders','filename_template'}) do
-            if store:readSetting(key)~=nil then store:saveSetting(key,nil);removed=true end
-        end
-        for _,key in ipairs({'bookmarkedFandoms','bookmarkedCharacters','bookmarkedRelationships','bookmarkedFreeforms'}) do
-            if store:readSetting(key)~=nil then store:saveSetting(key,nil);removed=true end
+        for _, key in ipairs({
+            "bookmarkedFandoms",
+            "bookmarkedCharacters",
+            "bookmarkedRelationships",
+            "bookmarkedFreeforms",
+        }) do
+            if store:readSetting(key) ~= nil then
+                store:saveSetting(key, nil)
+                removed = true
+            end
         end
         if removed then persist(store) end
         logger.setLevel(store:readSetting("log_level"))
@@ -75,7 +80,7 @@ local function createConfig()
 
     function config:setup()
         util.makePath(Paths:getHomeDirectory())
-        util.makePath(Paths:getHomeDirectory().."/Downloads/")
+        util.makePath(Paths:getHomeDirectory() .. "/Downloads/")
         self:setDefault()
     end
 
@@ -89,7 +94,7 @@ local function createConfig()
 
     function config:updateSettingsFile_1()
         -- update filter menu
-        local filter_set = config:readSetting("saved_filters", {} )
+        local filter_set = config:readSetting("saved_filters", {})
         local new_filter_set = {}
 
         for __, filter in pairs(filter_set) do
@@ -102,7 +107,6 @@ local function createConfig()
         -- update chapter menu
         DownloadedFanfics.updateDownloadFile_1()
         config:saveSetting("version", 1)
-
     end
 
     function config:readSetting(key, default)
@@ -123,7 +127,6 @@ local function createConfig()
         if key == "log_level" then logger.setLevel(value) end
     end
 
-
     function config:onFlushSettings(settings)
         if self and self.updated then
             persist(settings)
@@ -132,7 +135,6 @@ local function createConfig()
     end
 
     return config
-
 end
 
 -- Return the singleton instance

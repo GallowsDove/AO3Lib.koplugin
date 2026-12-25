@@ -13,9 +13,7 @@ local function decode(content, legacy)
         return works
     end
     local state = buffer.decode(content)
-    if type(state) ~= "table" or state.version ~= VERSION then
-        return nil, "Unsupported history format"
-    end
+    if type(state) ~= "table" or state.version ~= VERSION then return nil, "Unsupported history format" end
     return state.works
 end
 
@@ -23,8 +21,12 @@ local function normalize(works, legacy)
     if type(works) ~= "table" then return nil, "Invalid history records" end
     local result, count = legacy and {} or works, 0
     for key, work in pairs(works) do
-        if type(work) ~= "table" or (type(work.id) ~= "string" and type(work.id) ~= "number")
-                or work.id == "" or (work.chapter_data ~= nil and type(work.chapter_data) ~= "table") then
+        if
+            type(work) ~= "table"
+            or (type(work.id) ~= "string" and type(work.id) ~= "number")
+            or work.id == ""
+            or (work.chapter_data ~= nil and type(work.chapter_data) ~= "table")
+        then
             return nil, "Invalid history record"
         end
         local id = tostring(work.id)
@@ -33,7 +35,7 @@ local function normalize(works, legacy)
             return nil, "Duplicate or mismatched history ID"
         end
         work.id = id
-        Fields.normalize(work, {"fandoms", "relationships", "characters", "tags"})
+        Fields.normalize(work, { "fandoms", "relationships", "characters", "tags" })
         result[id] = work
         count = count + 1
     end
@@ -56,22 +58,32 @@ function M.read(path, legacy)
     if not history then return nil, count end
     if started then
         local finished = logger.nowMs()
-        logger.perf("history load: format=%s bytes=%d works=%d read_ms=%.2f decode_ms=%.2f normalize_ms=%.2f total_ms=%.2f",
-            legacy and "json" or "binary", #content, count, read_at-started, decoded_at-read_at,
-            finished-decoded_at, finished-started)
+        logger.perf(
+            "history load: format=%s bytes=%d works=%d read_ms=%.2f decode_ms=%.2f normalize_ms=%.2f total_ms=%.2f",
+            legacy and "json" or "binary",
+            #content,
+            count,
+            read_at - started,
+            decoded_at - read_at,
+            finished - decoded_at,
+            finished - started
+        )
     end
     return history
 end
 
 function M.write(works, destination, temporary, migrating)
     local started = logger.isPerformance() and logger.nowMs()
-    local ok, content = pcall(buffer.encode, {version=VERSION, works=works})
+    local ok, content = pcall(buffer.encode, { version = VERSION, works = works })
     if not ok then return nil, content end
     local file, err = io.open(temporary, "wb")
     if not file then return nil, err end
     local wrote, write_err = file:write(content)
     local closed, close_err = file:close()
-    if not wrote or not closed then os.remove(temporary); return nil, write_err or close_err end
+    if not wrote or not closed then
+        os.remove(temporary)
+        return nil, write_err or close_err
+    end
     if migrating then
         -- Verify the on-disk round trip before the parent can publish it.
         local restored, why = M.read(temporary, false)
@@ -81,10 +93,17 @@ function M.write(works, destination, temporary, migrating)
         end
     end
     local renamed, rename_err = os.rename(temporary, destination)
-    if not renamed then os.remove(temporary); return nil, rename_err end
+    if not renamed then
+        os.remove(temporary)
+        return nil, rename_err
+    end
     if started then
-        logger.perf("history write: format=binary bytes=%d migration=%s total_ms=%.2f",
-            #content, tostring(migrating), logger.nowMs()-started)
+        logger.perf(
+            "history write: format=binary bytes=%d migration=%s total_ms=%.2f",
+            #content,
+            tostring(migrating),
+            logger.nowMs() - started
+        )
     end
     return true
 end

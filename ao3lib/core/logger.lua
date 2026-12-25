@@ -24,16 +24,12 @@ function M.nowMs()
 end
 
 function M.perf(format, ...)
-    if M.isPerformance() and logger.dbg then
-        logger.dbg("AO3 PERF " .. string.format(format, ...))
-    end
+    if M.isPerformance() and logger.dbg then logger.dbg("AO3 PERF " .. string.format(format, ...)) end
 end
 
 for method, severity in pairs({ dbg = levels.debug, info = levels.info, warn = levels.warn, err = levels.error }) do
     M[method] = function(...)
-        if severity >= threshold and logger[method] then
-            return logger[method](...)
-        end
+        if severity >= threshold and logger[method] then return logger[method](...) end
     end
 end
 

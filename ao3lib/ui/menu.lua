@@ -7,7 +7,7 @@ local InfoMessage = require("ui/widget/infomessage")
 local FFIUtil = require("ffi/util")
 local T = FFIUtil.template
 
-local FanficMenuWidget = Menu:extend(require("ao3lib.ui.widgets").menu{
+local FanficMenuWidget = Menu:extend(require("ao3lib.ui.widgets").menu({
     fanfic = nil,
     is_popout = false,
     is_borderless = true,
@@ -15,7 +15,7 @@ local FanficMenuWidget = Menu:extend(require("ao3lib.ui.widgets").menu{
     title = "AO3Lib",
     subtitle = "",
     lock_return = false,
-})
+}))
 
 -- Menu action on return-arrow tap (go to one-level upper catalog)
 function FanficMenuWidget:onReturn()
@@ -27,7 +27,10 @@ function FanficMenuWidget:onReturn()
         self.title = path.title
         self.subtitle = path.subtitle
         table.remove(self.paths, #self.paths)
-        if path.page then self.page = path.page; self:updateItems() end
+        if path.page then
+            self.page = path.page
+            self:updateItems()
+        end
         require("ao3lib.ui.navigation").update(self)
         return true
     end
@@ -104,16 +107,21 @@ function FanficMenu:show(fanfic)
 
     local window = self.menuWidget
     require("ao3lib.ui.navigation").bind(fanfic, window, {
-        root=function() return #(window.paths or {}) == 0 end,
-        back=function() return window:onReturn() end,
-        resume=function()
+        root = function()
+            return #(window.paths or {}) == 0
+        end,
+        back = function()
+            return window:onReturn()
+        end,
+        resume = function()
             if not self.refreshBookmarkedUsers then return end
-            local title=_("Bookmarked users")
-            if window.title==title then
-                window.item_table=self.refreshBookmarkedUsers();window:updateItems()
+            local title = _("Bookmarked users")
+            if window.title == title then
+                window.item_table = self.refreshBookmarkedUsers()
+                window:updateItems()
             end
-            for __,path in ipairs(window.paths or {}) do
-                if path.title==title then path.items=self.refreshBookmarkedUsers() end
+            for __, path in ipairs(window.paths or {}) do
+                if path.title == title then path.items = self.refreshBookmarkedUsers() end
             end
         end,
     })
@@ -156,7 +164,9 @@ function FanficMenu:refreshAccountManagementMenu()
 end
 
 function FanficMenu:onAccountManagementMenu()
-    if Network.defer(function() self:onAccountManagementMenu() end) then return end
+    if Network.defer(function()
+        self:onAccountManagementMenu()
+    end) then return end
     local success, logged_in, username = self.fanfic:checkLoggedIn()
 
     if success then
@@ -206,7 +216,8 @@ function FanficMenu:enterUserDetails()
             },
         },
     })
-    remember = require("ui/widget/checkbutton"):new{ text="Keep me signed in", checked=true, parent=self.login_dialog }
+    remember =
+        require("ui/widget/checkbutton"):new({ text = "Keep me signed in", checked = true, parent = self.login_dialog })
     self.login_dialog:addWidget(remember)
     UIManager:show(self.login_dialog)
     self.login_dialog:onShowKeyboard()
@@ -214,88 +225,151 @@ end
 
 function FanficMenu:searchWorksRows()
     local CustomFilterMenu = require("ao3lib.ui.search_filters_menu")
-    local widget=self.menuWidget
-    local Saved=require("ao3lib.ui.saved_searches")
-    local Icons=require("ao3lib.ui.filter_icons")
+    local widget = self.menuWidget
+    local Saved = require("ao3lib.ui.saved_searches")
+    local Icons = require("ao3lib.ui.filter_icons")
     local function refresh()
-        widget.item_table=self:searchWorksRows()
+        widget.item_table = self:searchWorksRows()
         widget:updateItems()
     end
     local function bind()
-        CustomFilterMenu.menuWidget=widget
-        CustomFilterMenu.fanfic=self.fanfic
-        CustomFilterMenu.refreshSearchRows=function() return self:searchWorksRows() end
+        CustomFilterMenu.menuWidget = widget
+        CustomFilterMenu.fanfic = self.fanfic
+        CustomFilterMenu.refreshSearchRows = function()
+            return self:searchWorksRows()
+        end
     end
     bind()
-    local rows={{text="\u{f002} ".._("New search"),bold=true,callback=function()
-        bind()
-        CustomFilterMenu:FilterCrafter()
-    end}}
-    for __,entry in ipairs(Saved.sorted(Saved.saved(Config))) do
-        local key,saved_filter,title=entry.key,entry.filter,entry.title
+    local rows = {
+        {
+            text = "\u{f002} " .. _("New search"),
+            bold = true,
+            callback = function()
+                bind()
+                CustomFilterMenu:FilterCrafter()
+            end,
+        },
+    }
+    for __, entry in ipairs(Saved.sorted(Saved.saved(Config))) do
+        local key, saved_filter, title = entry.key, entry.filter, entry.title
         local function edit()
             bind()
-            CustomFilterMenu:UpdateFilterCrafter(saved_filter,key)
+            CustomFilterMenu:UpdateFilterCrafter(saved_filter, key)
         end
         local function chooseIcon()
-            Icons.chooseIcon(Config,key,refresh)
+            Icons.chooseIcon(Config, key, refresh)
         end
         local function confirmDelete()
-            require("ao3lib.ui.widgets").confirmDelete(T(_("Delete saved filter '%1'?"),title),function()
-                local filters=Saved.saved(Config)
-                filters[key]=nil
-                Config:saveSetting("saved_filters",filters)
+            require("ao3lib.ui.widgets").confirmDelete(T(_("Delete saved filter '%1'?"), title), function()
+                local filters = Saved.saved(Config)
+                filters[key] = nil
+                Config:saveSetting("saved_filters", filters)
                 refresh()
             end)
         end
         local function manage()
             local options
-            local function action(text,callback)
-                return {{text=text,callback=function() UIManager:close(options);callback() end}}
+            local function action(text, callback)
+                return {
+                    {
+                        text = text,
+                        callback = function()
+                            UIManager:close(options)
+                            callback()
+                        end,
+                    },
+                }
             end
-            options=require("ui/widget/buttondialog"):new{title=title,buttons={
-                action(_("Edit filter"),edit),
-                action(_("Duplicate filter"),function() CustomFilterMenu:SaveFilters(saved_filter,refresh) end),
-                action(_("Choose icon…"),chooseIcon),
-                action(_("Delete filter"),confirmDelete),
-                {{text=_("Cancel"),callback=function() UIManager:close(options) end}},
-            }}
+            options = require("ui/widget/buttondialog"):new({
+                title = title,
+                buttons = {
+                    action(_("Edit filter"), edit),
+                    action(_("Duplicate filter"), function()
+                        CustomFilterMenu:SaveFilters(saved_filter, refresh)
+                    end),
+                    action(_("Choose icon…"), chooseIcon),
+                    action(_("Delete filter"), confirmDelete),
+                    {
+                        {
+                            text = _("Cancel"),
+                            callback = function()
+                                UIManager:close(options)
+                            end,
+                        },
+                    },
+                },
+            })
             UIManager:show(options)
         end
-        rows[#rows+1]=require("ao3lib.ui.bindings").row("filter",Icons.decorate({hold_callback=manage,edit_callback=edit,callback=function()
-            bind()
-            CustomFilterMenu:executeSearch(saved_filter.parameters or {})
-        end},saved_filter,title))
+        rows[#rows + 1] = require("ao3lib.ui.bindings").row(
+            "filter",
+            Icons.decorate({
+                hold_callback = manage,
+                edit_callback = edit,
+                callback = function()
+                    bind()
+                    CustomFilterMenu:executeSearch(saved_filter.parameters or {})
+                end,
+            }, saved_filter, title)
+        )
     end
     return rows
 end
 
 function FanficMenu:onSearchFanficMenu()
-    local widget=self.menuWidget
-    widget:GoDownInMenu(_("Search"),{{text=_("Search works"),callback=function()
-        widget:GoDownInMenu(_("Search works"),self:searchWorksRows())
-    end},
-    {text=_("Search work by ID"),callback=function() self:onShowFanficSearch() end},
-    {text=_("Search for users"),callback=function() self:onSelectUserSearch() end},
-    {text=_("Reading history"),callback=function() self:onSelectAccountHistory(false) end},
-    {text=_("Marked for later"),callback=function() self:onSelectAccountHistory(true) end},
-    {text=_("Subscriptions"),callback=Network.wrap(function()
-        require("ao3lib.ui.subscriptions").show(self.fanfic)
-    end)}})
+    local widget = self.menuWidget
+    widget:GoDownInMenu(_("Search"), {
+        {
+            text = _("Search works"),
+            callback = function()
+                widget:GoDownInMenu(_("Search works"), self:searchWorksRows())
+            end,
+        },
+        {
+            text = _("Search work by ID"),
+            callback = function()
+                self:onShowFanficSearch()
+            end,
+        },
+        {
+            text = _("Search for users"),
+            callback = function()
+                self:onSelectUserSearch()
+            end,
+        },
+        {
+            text = _("Reading history"),
+            callback = function()
+                self:onSelectAccountHistory(false)
+            end,
+        },
+        {
+            text = _("Marked for later"),
+            callback = function()
+                self:onSelectAccountHistory(true)
+            end,
+        },
+        {
+            text = _("Subscriptions"),
+            callback = Network.wrap(function()
+                require("ao3lib.ui.subscriptions").show(self.fanfic)
+            end),
+        },
+    })
 end
 
 function FanficMenu:onShowFanficSearch()
     require("ao3lib.ui.search"):show(function(fanficId)
         local result = require("ao3lib.ao3.client"):getWorkMetadata(fanficId)
         if not result.success then
-            UIManager:show(InfoMessage:new{
+            UIManager:show(InfoMessage:new({
                 text = _("Error: failed to fetch work metadata: ") .. (result.error or _("Unknown error")),
-            })
+            }))
             return false
         end
         local work = result.work_metadata
         work.id = fanficId
-        self.fanfic:onShowFanficBrowser({work, total=1}, nil, _("AO3 work details"))
+        self.fanfic:onShowFanficBrowser({ work, total = 1 }, nil, _("AO3 work details"))
         return true
     end)
 end
@@ -308,16 +382,24 @@ end
 
 function FanficMenu:onSelectUserSearch()
     local function refreshMenu()
-        local rows={{text="\u{f002} ".._("Search for user"),callback=function() self:onSearchUser() end}}
-        for __,user in ipairs(require('ao3lib.users.bookmarks').list()) do
-            rows[#rows+1]=require('ao3lib.ui.user_actions').row(user,self,"★ "..user.display,function()
-                self.menuWidget.item_table=refreshMenu();self.menuWidget:updateItems()
+        local rows = {
+            {
+                text = "\u{f002} " .. _("Search for user"),
+                callback = function()
+                    self:onSearchUser()
+                end,
+            },
+        }
+        for __, user in ipairs(require("ao3lib.users.bookmarks").list()) do
+            rows[#rows + 1] = require("ao3lib.ui.user_actions").row(user, self, "★ " .. user.display, function()
+                self.menuWidget.item_table = refreshMenu()
+                self.menuWidget:updateItems()
             end)
         end
         return rows
     end
-    self.refreshBookmarkedUsers=refreshMenu
-    self.menuWidget:GoDownInMenu(_("Bookmarked users"),refreshMenu())
+    self.refreshBookmarkedUsers = refreshMenu
+    self.menuWidget:GoDownInMenu(_("Bookmarked users"), refreshMenu())
 end
 
 function FanficMenu:onSearchUser()
@@ -341,33 +423,43 @@ function FanficMenu:onSearchUser()
                     callback = Network.wrap(function()
                         local user_query = search_dialog:getInputText()
                         local success, users, next_page = self.fanfic:searchForUsers(user_query)
-                        if not success then
-                            return
-                        end
+                        if not success then return end
                         UIManager:close(search_dialog)
                         local function generateMenuItems()
                             local menu_items = {}
                             for __, user in ipairs(users) do
-                                local label=T("%1 (%2) | (%3 works) (%4 bookmarks)",user.pseud,user.username,
-                                    tostring(user.works_count),tostring(user.bookmarks_count))
-                                menu_items[#menu_items+1]=require('ao3lib.ui.user_actions').row(user,self,label,function()
-                                    -- The bookmarked-users screen sits directly behind search results.
-                                    local paths=self.menuWidget.paths
-                                    if self.refreshBookmarkedUsers and paths then
-                                        for __,path in ipairs(paths) do
-                                            if path.title==_("Bookmarked users") then path.items=self.refreshBookmarkedUsers() end
+                                local label = T(
+                                    "%1 (%2) | (%3 works) (%4 bookmarks)",
+                                    user.pseud,
+                                    user.username,
+                                    tostring(user.works_count),
+                                    tostring(user.bookmarks_count)
+                                )
+                                menu_items[#menu_items + 1] = require("ao3lib.ui.user_actions").row(
+                                    user,
+                                    self,
+                                    label,
+                                    function()
+                                        -- The bookmarked-users screen sits directly behind search results.
+                                        local paths = self.menuWidget.paths
+                                        if self.refreshBookmarkedUsers and paths then
+                                            for __, path in ipairs(paths) do
+                                                if path.title == _("Bookmarked users") then
+                                                    path.items = self.refreshBookmarkedUsers()
+                                                end
+                                            end
                                         end
+                                        self.menuWidget:updateItems()
                                     end
-                                    self.menuWidget:updateItems()
-                                end)
+                                )
                             end
                             return menu_items
                         end
                         self.menuWidget:GoDownInMenu(T('"%1" user search results', user_query), generateMenuItems())
                     end),
                 },
-            }
-        }
+            },
+        },
     })
 
     UIManager:show(search_dialog)
@@ -375,12 +467,12 @@ function FanficMenu:onSearchUser()
 end
 
 function FanficMenu:onSelectAccountHistory(marked_for_later)
-    if Network.defer(function() self:onSelectAccountHistory(marked_for_later) end) then return end
+    if Network.defer(function()
+        self:onSelectAccountHistory(marked_for_later)
+    end) then return end
     Network.schedule(0, function()
         local success, ficResults, fetchNextPage = self.fanfic:getWorksFromAccountHistory(marked_for_later)
-        if not success then
-            return
-        end
+        if not success then return end
 
         self.fanfic:onShowFanficBrowser(
             ficResults,
@@ -391,7 +483,7 @@ function FanficMenu:onSelectAccountHistory(marked_for_later)
 end
 
 function FanficMenu:onOpenSettings()
-    return require("ao3lib.ui.settings").show(self,require("ao3lib.library.layout").validate)
+    return require("ao3lib.ui.settings").show(self, require("ao3lib.library.layout").validate)
 end
 
 return FanficMenu

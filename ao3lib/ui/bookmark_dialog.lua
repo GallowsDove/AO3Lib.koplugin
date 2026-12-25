@@ -13,7 +13,7 @@ local HorizontalGroup = require("ui/widget/horizontalgroup")
 local _ = require("gettext")
 local T = require("ffi/util").template
 
-local FanficBookmarkDialog = InputDialog:extend{
+local FanficBookmarkDialog = InputDialog:extend({
     title = "Bookmark work",
     allow_newline = true,
     results = {},
@@ -34,24 +34,18 @@ local FanficBookmarkDialog = InputDialog:extend{
     bookmark_private_field = nil,
     bookmark_rec_field = nil,
 
-
     save_bookmark_callback = nil,
     delete_bookmark_callback = nil,
     close_widget_callback = nil,
     search_collections_callback = nil,
-
-}
-
-
+})
 
 function FanficBookmarkDialog:init()
-
-    local text_widget = TextBoxWidget:new{
+    local text_widget = TextBoxWidget:new({
         text = "l\n\nj",
         face = Font:getFace("cfont", 16),
         for_measurement_only = true,
-
-    }
+    })
 
     self.text_height = text_widget:getTextHeight()
 
@@ -84,11 +78,9 @@ function FanficBookmarkDialog:init()
         callback = Network.wrap(function()
             if self.save_bookmark_callback then
                 local result = self.save_bookmark_callback()
-                if result then
-                    self.close_widget_callback()
-                end
+                if result then self.close_widget_callback() end
             end
-        end)
+        end),
     })
 
     if self.current_fanfic.bookmarkID then
@@ -102,7 +94,7 @@ function FanficBookmarkDialog:init()
                 require("ao3lib.ui.widgets").confirmDelete(prompt, function()
                     if self.delete_bookmark_callback() then self.close_widget_callback() end
                 end, Network.wrap)
-            end
+            end,
         })
     end
 
@@ -111,10 +103,10 @@ function FanficBookmarkDialog:init()
         id = "close",
         callback = function()
             self.close_widget_callback()
-        end
+        end,
     })
 
-    self.buttons = { { }}
+    self.buttons = { {} }
     self.buttons[1] = buttons
     InputDialog.init(self)
 
@@ -126,13 +118,10 @@ function FanficBookmarkDialog:init()
     self.bookmark_notes_field = self._input_widget
     self.bookmark_notes_field:setText(self.bookmark_notes_original or "")
     self.bookmark_notes_field.edit_callback = function(is_edited)
-        if is_edited then
-            self:setModified()
-        end
+        if is_edited then self:setModified() end
     end
 
-
-    self.bookmark_tags_field = InputText:new {
+    self.bookmark_tags_field = InputText:new({
         width = self.width - Size.padding.default - Size.border.inputtext - 30,
         text = self.bookmark_tags_original,
         focused = false,
@@ -142,13 +131,11 @@ function FanficBookmarkDialog:init()
         face = Font:getFace("cfont", 16),
 
         edit_callback = function(is_edited)
-            if is_edited then
-                self:setModified()
-            end
-        end
-    }
+            if is_edited then self:setModified() end
+        end,
+    })
 
-    self.bookmark_collections_field = InputText:new {
+    self.bookmark_collections_field = InputText:new({
         width = ((self.width - 30) / 5) * 4 - Size.padding.default - Size.border.inputtext,
         text = self.bookmark_collections_original,
         focused = false,
@@ -157,29 +144,27 @@ function FanficBookmarkDialog:init()
         hint = "Use search button or enter collection ids split by commas",
         face = Font:getFace("cfont", 16),
         edit_callback = function(is_edited)
-            if is_edited then
-                self:setModified()
-            end
-        end
-    }
+            if is_edited then self:setModified() end
+        end,
+    })
 
     -- Create search button for collections
-    local search_button = Button:new{
+    local search_button = Button:new({
         text = "\u{f002}",
         width = ((self.width - 30) / 5),
         callback = function()
             self:collectionSearchWidget()
         end,
         show_parent = self,
-    }
+    })
 
     -- Create horizontal group with collections field and search button
-    local collections_group = HorizontalGroup:new{
+    local collections_group = HorizontalGroup:new({
         self.bookmark_collections_field,
         search_button,
-    }
+    })
 
-    self.bookmark_private_field = CheckButton:new {
+    self.bookmark_private_field = CheckButton:new({
         text = "Private",
         width = self.width - 30,
         checked = self.bookmark_private,
@@ -191,10 +176,10 @@ function FanficBookmarkDialog:init()
         callback = function()
             self.bookmark_private = self.bookmark_private_field.checked
             self:setModified()
-        end
-    }
+        end,
+    })
 
-    self.bookmark_rec_field = CheckButton:new {
+    self.bookmark_rec_field = CheckButton:new({
         text = "Rec",
         width = self.width - 30,
         checked = self.bookmark_rec,
@@ -206,14 +191,13 @@ function FanficBookmarkDialog:init()
         callback = function()
             self.bookmark_rec = self.bookmark_rec_field.checked
             self:setModified()
-        end
-    }
+        end,
+    })
 
     self:addWidget(self.bookmark_tags_field)
     self:addWidget(collections_group)
     self:addWidget(self.bookmark_private_field)
     self:addWidget(self.bookmark_rec_field)
-
 end
 
 function FanficBookmarkDialog:onConfigChoose()
@@ -221,7 +205,6 @@ function FanficBookmarkDialog:onConfigChoose()
         UIManager:setDirty(self.dialog, "ui")
     end)
 end
-
 
 function FanficBookmarkDialog:setModified()
     if self.input then
@@ -238,7 +221,7 @@ function FanficBookmarkDialog:getCollectionsFromField()
     local collections = {}
     if collections_text and collections_text ~= "" then
         for collection in collections_text:gmatch("[^,]+") do
-            table.insert(collections, collection:match("^%s*(.-)%s*$"))  -- Trim whitespace
+            table.insert(collections, collection:match("^%s*(.-)%s*$")) -- Trim whitespace
         end
     end
     return collections
@@ -253,17 +236,19 @@ end
 function FanficBookmarkDialog:collectionSearchWidget()
     self:onCloseKeyboard()
 
-    require("ao3lib.ui.widgets").textInput{
+    require("ao3lib.ui.widgets").textInput({
         title = _("Search for Collections"),
         confirm_text = _("Search"),
-        validate = function(value) return value ~= "" end,
+        validate = function(value)
+            return value ~= ""
+        end,
         wrap = Network.wrap,
         submit = function(value)
             local results = self.search_collections_callback(value)
             if not results then return false end
             self:collectionSearchSelectionWidget(_("Select collections to add"), results)
         end,
-    }
+    })
 end
 
 function FanficBookmarkDialog:collectionSearchSelectionWidget(title, collection_results)
@@ -282,9 +267,7 @@ function FanficBookmarkDialog:collectionSearchSelectionWidget(title, collection_
         {
             text = "← Back to Search",
             callback = function()
-                if self.collection_dialog then
-                    UIManager:close(self.collection_dialog)
-                end
+                if self.collection_dialog then UIManager:close(self.collection_dialog) end
                 self:collectionSearchWidget()
             end,
         },
@@ -322,16 +305,12 @@ function FanficBookmarkDialog:collectionSearchSelectionWidget(title, collection_
                     end
                 end
 
-                if not found then
-                    table.insert(collections, collection_id)
-                end
+                if not found then table.insert(collections, collection_id) end
 
                 self:updateCollectionsField(collections)
 
                 -- Refresh dialog
-                if self.collection_dialog then
-                    UIManager:close(self.collection_dialog)
-                end
+                if self.collection_dialog then UIManager:close(self.collection_dialog) end
                 self:collectionSearchSelectionWidget(title, collection_results)
             end,
         })
@@ -344,41 +323,38 @@ function FanficBookmarkDialog:collectionSearchSelectionWidget(title, collection_
     end
 
     -- Add remaining buttons
-    if #row > 0 then
-        table.insert(buttons, row)
-    end
+    if #row > 0 then table.insert(buttons, row) end
 
-    self.collection_dialog = ButtonDialog:new{
+    self.collection_dialog = ButtonDialog:new({
         title = title,
         buttons = buttons,
-    }
+    })
 
     UIManager:show(self.collection_dialog)
 end
 
 -- copied from MultiInputDialog
 function FanficBookmarkDialog:onSwitchFocus(inputbox)
-      -- unfocus current inputbox
-  self._input_widget:unfocus()
-  -- and close its existing keyboard (via InputDialog's thin wrapper around _input_widget's own method)
-  self:onCloseKeyboard()
+    -- unfocus current inputbox
+    self._input_widget:unfocus()
+    -- and close its existing keyboard (via InputDialog's thin wrapper around _input_widget's own method)
+    self:onCloseKeyboard()
 
-  UIManager:setDirty(nil, function()
-    return "ui", self.dialog_frame.dimen
-  end)
+    UIManager:setDirty(nil, function()
+        return "ui", self.dialog_frame.dimen
+    end)
 
-  -- focus new inputbox
-  self._input_widget = inputbox
-  self._input_widget:focus()
-  self.focused_field_idx = inputbox.idx
+    -- focus new inputbox
+    self._input_widget = inputbox
+    self._input_widget:focus()
+    self.focused_field_idx = inputbox.idx
 
-  if (Device:hasKeyboard() or Device:hasScreenKB()) and G_reader_settings:isFalse("virtual_keyboard_enabled") then
-    -- do not load virtual keyboard when user is hiding it.
-    return
-  end
-  -- Otherwise make sure we have a (new) visible keyboard
-  self:onShowKeyboard()
+    if (Device:hasKeyboard() or Device:hasScreenKB()) and G_reader_settings:isFalse("virtual_keyboard_enabled") then
+        -- do not load virtual keyboard when user is hiding it.
+        return
+    end
+    -- Otherwise make sure we have a (new) visible keyboard
+    self:onShowKeyboard()
 end
-
 
 return FanficBookmarkDialog

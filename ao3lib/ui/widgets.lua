@@ -1,5 +1,5 @@
 -- Shared presentation for AO3 menus and dialogs.
-local M={}
+local M = {}
 
 -- Validate before prompting for Wi-Fi. A failed submission keeps the input for retry.
 function M.textInput(options)
@@ -22,15 +22,17 @@ function M.textInput(options)
         if options.validate and not options.validate(value) then return end
         run(value)
     end
-    dialog = require("ui/widget/inputdialog"):new{
+    dialog = require("ui/widget/inputdialog"):new({
         title = options.title,
         input = options.input or "",
         input_type = "text",
-        buttons = {{
-            {text=_("Cancel"), id="close", callback=close},
-            {text=options.confirm_text or _("Enter"), is_enter_default=true, callback=confirm},
-        }},
-    }
+        buttons = {
+            {
+                { text = _("Cancel"), id = "close", callback = close },
+                { text = options.confirm_text or _("Enter"), is_enter_default = true, callback = confirm },
+            },
+        },
+    })
     local onCloseWidget = dialog.onCloseWidget
     dialog.onCloseWidget = function(self, ...)
         closed = true
@@ -41,14 +43,16 @@ function M.textInput(options)
     return dialog
 end
 
-function M.confirmDelete(title,onDelete,wrap)
-    local UI=require('ui/uimanager')
-    local translate=require('gettext')
+function M.confirmDelete(title, onDelete, wrap)
+    local UI = require("ui/uimanager")
+    local translate = require("gettext")
     local dialog
-    local function dismiss() dialog=nil end
+    local function dismiss()
+        dialog = nil
+    end
     local function close()
         if not dialog then return false end
-        local current=dialog
+        local current = dialog
         dismiss()
         UI:close(current)
         return true
@@ -57,12 +61,16 @@ function M.confirmDelete(title,onDelete,wrap)
         -- A deferred Wi-Fi continuation must not act on a dismissed prompt.
         if close() then onDelete() end
     end
-    dialog=require('ui/widget/buttondialog'):new{
-        title=title,tap_close_callback=dismiss,buttons={{
-            {text=translate('Cancel'),is_enter_default=true,callback=close},
-            {text=translate('Delete'),callback=wrap and wrap(confirm) or confirm},
-        }},
-    }
+    dialog = require("ui/widget/buttondialog"):new({
+        title = title,
+        tap_close_callback = dismiss,
+        buttons = {
+            {
+                { text = translate("Cancel"), is_enter_default = true, callback = close },
+                { text = translate("Delete"), callback = wrap and wrap(confirm) or confirm },
+            },
+        },
+    })
     UI:show(dialog)
     return dialog
 end
@@ -70,45 +78,59 @@ end
 -- KOReader needs every row height for variable-height pagination. Measure
 -- only new rows, then repaginate for the space left by the current header.
 function M.cachedHeights(padding)
-    local width,font,layout
+    local width, font, layout
     return function(self)
-        local w=self.inner_dimen and self.inner_dimen.w
-        if not layout or width~=w or font~=self.font_size then
-            width,font,layout=w,self.font_size,{}
+        local w = self.inner_dimen and self.inner_dimen.w
+        if not layout or width ~= w or font ~= self.font_size then
+            width, font, layout = w, self.font_size, {}
         end
-        local missing={}
-        for _,item in ipairs(self.item_table) do
-            if item._ao3_layout~=layout then missing[#missing+1]=item end
+        local missing = {}
+        for _, item in ipairs(self.item_table) do
+            if item._ao3_layout ~= layout then missing[#missing + 1] = item end
         end
-        if #missing>0 then
-            local measure=setmetatable({item_table=missing},{__index=self})
-            require('ui/widget/menu').setupItemHeights(measure)
-            local extra=padding and require('device').screen:scaleBySize(padding) or 0
-            for _,item in ipairs(missing) do
-                item.height=item.height+extra
-                item._ao3_layout=layout
+        if #missing > 0 then
+            local measure = setmetatable({ item_table = missing }, { __index = self })
+            require("ui/widget/menu").setupItemHeights(measure)
+            local extra = padding and require("device").screen:scaleBySize(padding) or 0
+            for _, item in ipairs(missing) do
+                item.height = item.height + extra
+                item._ao3_layout = layout
             end
         end
-        self.page_items={{}}
-        local page,height=self.page_items[1],0
-        for i,item in ipairs(self.item_table) do
-            if #page>0 and height+item.height>self.available_height then
-                page={};self.page_items[#self.page_items+1]=page;height=0
+        self.page_items = { {} }
+        local page, height = self.page_items[1], 0
+        for i, item in ipairs(self.item_table) do
+            if #page > 0 and height + item.height > self.available_height then
+                page = {}
+                self.page_items[#self.page_items + 1] = page
+                height = 0
             end
-            page[#page+1]=i;height=height+item.height
+            page[#page + 1] = i
+            height = height + item.height
         end
     end
 end
-local function onMenuHold(_,item)
+local function onMenuHold(_, item)
     if item.hold_callback then item.hold_callback() end
     return true
 end
 function M.menu(options)
-    local defaults={is_borderless=true,is_popout=false,covers_fullscreen=true,
-        with_bottom_line=true,linesize=0,title_bar_left_icon='ao3',onMenuHold=onMenuHold}
-    local out={}
-    for key,value in pairs(defaults) do out[key]=value end
-    for key,value in pairs(options or {}) do out[key]=value end
+    local defaults = {
+        is_borderless = true,
+        is_popout = false,
+        covers_fullscreen = true,
+        with_bottom_line = true,
+        linesize = 0,
+        title_bar_left_icon = "ao3",
+        onMenuHold = onMenuHold,
+    }
+    local out = {}
+    for key, value in pairs(defaults) do
+        out[key] = value
+    end
+    for key, value in pairs(options or {}) do
+        out[key] = value
+    end
     return out
 end
 return M

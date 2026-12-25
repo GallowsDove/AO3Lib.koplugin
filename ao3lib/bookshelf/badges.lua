@@ -3,28 +3,34 @@
 local M = {}
 local render_context
 local source = debug.getinfo(1, "S").source
-local asset_dir = source:sub(1, 1) == "@" and
-    source:sub(2):match("^(.*[/\\])") or "./"
+local asset_dir = source:sub(1, 1) == "@" and source:sub(2):match("^(.*[/\\])") or "./"
 asset_dir = (asset_dir or "./") .. "../../assets/"
 
 -- Use the same selection in Bookshelf's covers and the formatted work view.
-local styles={original='ao3-icons/',eink='ao3-icons-eink/',
-    zerafina='ao3-icons-zerafina/',zerafina_eink='ao3-icons-zerafina-eink/'}
+local styles = {
+    original = "ao3-icons/",
+    eink = "ao3-icons-eink/",
+    zerafina = "ao3-icons-zerafina/",
+    zerafina_eink = "ao3-icons-zerafina-eink/",
+}
 function M.style()
-    local Config=require('ao3lib.core.config')
-    local style=Config:readSetting('ao3_symbol_style')
-    if style=='zerafina_bw' then return 'zerafina_eink' end
+    local Config = require("ao3lib.core.config")
+    local style = Config:readSetting("ao3_symbol_style")
+    if style == "zerafina_bw" then return "zerafina_eink" end
     if styles[style] then return style end
     -- Keep the previous choice until a style is explicitly selected.
-    return Config:readSetting('ao3_eink_symbols',false) and 'eink' or 'original'
+    return Config:readSetting("ao3_eink_symbols", false) and "eink" or "original"
 end
 function M.relativePath(icon, monochrome)
     local style = M.style()
     if monochrome then
-        if style == "original" then style = "eink"
-        elseif style == "zerafina" then style = "zerafina_eink" end
+        if style == "original" then
+            style = "eink"
+        elseif style == "zerafina" then
+            style = "zerafina_eink"
+        end
     end
-    return styles[style]..icon..'.png'
+    return styles[style] .. icon .. ".png"
 end
 
 function M.assetPath(icon, monochrome)
@@ -46,13 +52,18 @@ end
 local ratings = {
     ["general audiences"] = "rating-general-audience",
     ["teen and up audiences"] = "rating-teen",
-    mature = "rating-mature", explicit = "rating-explicit",
+    mature = "rating-mature",
+    explicit = "rating-explicit",
     ["not rated"] = "rating-notrated",
 }
 local categories = {
-    ["f/m"] = "category-het", ["m/f"] = "category-het",
-    ["m/m"] = "category-slash", ["f/f"] = "category-femslash",
-    gen = "category-gen", multi = "category-multi", other = "category-other",
+    ["f/m"] = "category-het",
+    ["m/f"] = "category-het",
+    ["m/m"] = "category-slash",
+    ["f/f"] = "category-femslash",
+    gen = "category-gen",
+    multi = "category-multi",
+    other = "category-other",
 }
 local function normalized(value)
     return type(value) == "string" and value:match("^%s*(.-)%s*$"):lower() or ""
@@ -67,7 +78,11 @@ function M.symbols(data)
     for _, value in ipairs(data.ao3_categories or {}) do
         local icon = categories[normalized(value)]
         if icon and not seen[icon] then
-            if category then category = "category-multi" else category = icon end
+            if category then
+                category = "category-multi"
+            else
+                category = icon
+            end
             seen[icon] = true
         end
     end
@@ -79,24 +94,25 @@ function M.symbols(data)
             icon, rank = "warning-no", 1
         elseif name == "external work" then
             icon, rank = "warning-external-work", 2
-        elseif name == "creator chose not to use archive warnings"
-            or name == "choose not to use archive warnings" then
+        elseif name == "creator chose not to use archive warnings" or name == "choose not to use archive warnings" then
             icon, rank = "warning-choosenotto", 3
         elseif name ~= "" then
             icon, rank = "warning-yes", 4
         end
-        if rank and rank > priority then warning, priority = icon, rank end
+        if rank and rank > priority then
+            warning, priority = icon, rank
+        end
     end
     local status = (data.ao3_completion or {})[1]
-    local completion = status == "complete" and "complete-yes"
-        or status == "in_progress" and "complete-no" or false
-    return {rating, category or "category-none", warning, completion}
+    local completion = status == "complete" and "complete-yes" or status == "in_progress" and "complete-no" or false
+    return { rating, category or "category-none", warning, completion }
 end
 
 function M.provider(book, w, h, ctx)
     if render_context and render_context.spine then return nil end
-    if type(book) ~= "table" or type(book.filepath) ~= "string"
-        or not book.filepath:lower():match("%.epub$") then return nil end
+    if type(book) ~= "table" or type(book.filepath) ~= "string" or not book.filepath:lower():match("%.epub$") then
+        return nil
+    end
     if type(w) ~= "number" or type(h) ~= "number" or w < 16 or h < 16 then return nil end
     local data = require("ao3lib.bookshelf.metadata").get(book.filepath, false, book._ao3_fields)
     if not data then return nil end
@@ -124,23 +140,24 @@ function M.grid(data, w, h, ctx)
         if icon then
             -- ImageWidget's bounded shared file cache owns the decoded images;
             -- each row can be freed without invalidating another row's icons.
-            cells[i] = ImageWidget:new{
-                file = M.assetPath(icon), width = side, height = side,
-            }
+            cells[i] = ImageWidget:new({
+                file = M.assetPath(icon),
+                width = side,
+                height = side,
+            })
         else
-            cells[i] = Widget:new{dimen = {w = side, h = side}}
+            cells[i] = Widget:new({ dimen = { w = side, h = side } })
         end
     end
     -- Fixed AO3 symbol positions must also stay fixed in an RTL interface.
-    local grid = VerticalGroup:new{
-        allow_mirroring = false, ao3_badges = true,
-        HorizontalGroup:new{allow_mirroring = false,
-            cells[1], HorizontalSpan:new{width = gap}, cells[2]},
-        VerticalSpan:new{width = gap},
-        HorizontalGroup:new{allow_mirroring = false,
-            cells[3], HorizontalSpan:new{width = gap}, cells[4]},
-    }
-    if top > 0 then table.insert(grid, 1, VerticalSpan:new{width = top}) end
+    local grid = VerticalGroup:new({
+        allow_mirroring = false,
+        ao3_badges = true,
+        HorizontalGroup:new({ allow_mirroring = false, cells[1], HorizontalSpan:new({ width = gap }), cells[2] }),
+        VerticalSpan:new({ width = gap }),
+        HorizontalGroup:new({ allow_mirroring = false, cells[3], HorizontalSpan:new({ width = gap }), cells[4] }),
+    })
+    if top > 0 then table.insert(grid, 1, VerticalSpan:new({ width = top })) end
     -- Decode while still inside the registry's protected provider call, not
     -- later in the screen paint path. A damaged asset must not break browsing.
     local ok = pcall(grid.getSize, grid)
@@ -148,7 +165,7 @@ function M.grid(data, w, h, ctx)
         pcall(grid.free, grid)
         return nil
     end
-    return grid, {frame = false}
+    return grid, { frame = false }
 end
 
 function M.install()
@@ -178,8 +195,7 @@ function M.install()
         -- That inner SpineWidget has no face-out flag, so propagate the
         -- slipcase's scope through its nested fallback calls as well.
         local ok_box, Box = pcall(require, "lib/bookshelf_series_box_widget")
-        if ok_box and type(Box._initSlipcase) == "function"
-            and Box._ao3_badge_context ~= context then
+        if ok_box and type(Box._initSlipcase) == "function" and Box._ao3_badge_context ~= context then
             Box._ao3_badge_context = context
             local original = Box._initSlipcase
             Box._initSlipcase = function(self, ...)

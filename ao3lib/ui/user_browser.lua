@@ -16,22 +16,22 @@ local AO3UserBrowser = {
     menu_layers = {},
 }
 
-local UserWindow = KeyValuePage:extend{
+local UserWindow = KeyValuePage:extend({
     title = "",
     kv_pairs = {},
-}
+})
 
 -- Series lists use the same readable font with less vertical padding.
 -- Profile and collection pages retain KOReader's normal row spacing.
 function UserWindow:_populateItems()
     if self._ao3_compact and not self._ao3_compact_applied and self.item_height then
-        local height=self.item_height*self.items_per_page
-        local minimum=math.ceil((self.items_font_size or 18)*1.6)
-        local row_height=math.max(minimum,math.floor(self.item_height*.75))
-        self.items_per_page=math.max(self.items_per_page,math.floor(height/row_height))
-        self.item_height=math.floor(height/self.items_per_page)
-        self.pages=math.ceil(#self.kv_pairs/self.items_per_page)
-        self._ao3_compact_applied=true
+        local height = self.item_height * self.items_per_page
+        local minimum = math.ceil((self.items_font_size or 18) * 1.6)
+        local row_height = math.max(minimum, math.floor(self.item_height * 0.75))
+        self.items_per_page = math.max(self.items_per_page, math.floor(height / row_height))
+        self.item_height = math.floor(height / self.items_per_page)
+        self.pages = math.ceil(#self.kv_pairs / self.items_per_page)
+        self._ao3_compact_applied = true
     end
     return KeyValuePage._populateItems(self)
 end
@@ -50,51 +50,70 @@ end
 function AO3UserBrowser:GoUpInMenu()
     local previousState = self.menu_layers[#self.menu_layers]
     self.menu_layers[#self.menu_layers] = nil
-    if previousState then
-        self:loadPage(previousState.title, previousState.kv_pairs, false, previousState.show_page)
-    end
+    if previousState then self:loadPage(previousState.title, previousState.kv_pairs, false, previousState.show_page) end
 end
 
-
 function AO3UserBrowser:show(userData, ui, fanfic)
-    local session = setmetatable({userData=userData, ui=ui, Fanfic=fanfic, menu_layers={}},
-        {__index=AO3UserBrowser})
+    local session = setmetatable(
+        { userData = userData, ui = ui, Fanfic = fanfic, menu_layers = {} },
+        { __index = AO3UserBrowser }
+    )
     session:reloadProfile()
     return session
-
 end
 
 function AO3UserBrowser:generateMenuTable()
     local kv_pairs = {}
 
-    local bookmarks=require('ao3lib.users.bookmarks')
-    local user_actions=require('ao3lib.ui.user_actions')
-    local bookmarked=bookmarks.contains(self.userData.username)
-    local user_display_name = (self.userData.username == self.userData.pseud and self.userData.username or self.userData.pseud .. " (" .. self.userData.username .. ")")
+    local bookmarks = require("ao3lib.users.bookmarks")
+    local user_actions = require("ao3lib.ui.user_actions")
+    local bookmarked = bookmarks.contains(self.userData.username)
+    local user_display_name = (
+        self.userData.username == self.userData.pseud and self.userData.username
+        or self.userData.pseud .. " (" .. self.userData.username .. ")"
+    )
     local bookmark_user_item = {
-        (bookmarked and "★ " or "☆ ")..user_actions.bookmarkLabel(bookmarked),
+        (bookmarked and "★ " or "☆ ") .. user_actions.bookmarkLabel(bookmarked),
         "",
         callback = function()
-            user_actions.toggle(self.userData,function() self:reloadProfile() end)
+            user_actions.toggle(self.userData, function()
+                self:reloadProfile()
+            end)
         end,
         separator = true,
     }
 
     table.insert(kv_pairs, bookmark_user_item)
-    table.insert(kv_pairs, {_("Manage subscription"), "", callback=Network.wrap(function()
-        require("ao3lib.ui.subscriptions").manage(self.Fanfic,"User",self.userData.username,user_display_name)
-    end)})
+    table.insert(kv_pairs, {
+        _("Manage subscription"),
+        "",
+        callback = Network.wrap(function()
+            require("ao3lib.ui.subscriptions").manage(self.Fanfic, "User", self.userData.username, user_display_name)
+        end),
+    })
 
-    table.insert(kv_pairs, {_("Manage mute"), "", callback=Network.wrap(function()
-        local result=require('ao3lib.ao3.client'):getMutedUsers()
-        if not result.success then UIManager:show(InfoMessage:new{text=result.error});return end
-        local muted=false
-        for _,entry in ipairs(result.users) do
-            if entry.name:lower()==self.userData.username:lower() then muted=true;break end
-        end
-        require('ao3lib.ao3.mute_cache').remember(result)
-        require('ao3lib.ui.muted_users').change(self.userData.username,not muted,function() self:reloadProfile() end)
-    end)})
+    table.insert(kv_pairs, {
+        _("Manage mute"),
+        "",
+        callback = Network.wrap(function()
+            local result = require("ao3lib.ao3.client"):getMutedUsers()
+            if not result.success then
+                UIManager:show(InfoMessage:new({ text = result.error }))
+                return
+            end
+            local muted = false
+            for _, entry in ipairs(result.users) do
+                if entry.name:lower() == self.userData.username:lower() then
+                    muted = true
+                    break
+                end
+            end
+            require("ao3lib.ao3.mute_cache").remember(result)
+            require("ao3lib.ui.muted_users").change(self.userData.username, not muted, function()
+                self:reloadProfile()
+            end)
+        end),
+    })
 
     local pseuds_item = {
         "Other Pseuds:",
@@ -162,7 +181,6 @@ function AO3UserBrowser:generateMenuTable()
         "Works by fandom:",
         "",
         separator = true,
-
     }
 
     table.insert(kv_pairs, fandom_title_item)
@@ -173,11 +191,10 @@ function AO3UserBrowser:generateMenuTable()
             "",
             callback = function()
                 self:openFanficBrowserForCategory("works", fandom.count, fandom.id)
-            end
+            end,
         }
         table.insert(kv_pairs, fandom_item)
     end
-
 
     return kv_pairs
 end
@@ -198,9 +215,7 @@ end
 
 function AO3UserBrowser:loadPage(title, menu_table, keeping_current_page, restored_page)
     local set_page = restored_page or 1
-    if keeping_current_page and self.AO3UserWindow then
-        set_page = self.AO3UserWindow.show_page
-    end
+    if keeping_current_page and self.AO3UserWindow then set_page = self.AO3UserWindow.show_page end
     local previous = self.AO3UserWindow
 
     self.AO3UserWindow = UserWindow:new({
@@ -214,10 +229,17 @@ function AO3UserBrowser:loadPage(title, menu_table, keeping_current_page, restor
         show_page = set_page,
     })
     require("ao3lib.ui.navigation").bind(self.Fanfic, self.AO3UserWindow, {
-        replace=previous,
-        identity=#self.menu_layers==0 and require('ao3lib.ui.navigation').key('user',self.userData.username,self.userData.pseud or self.userData.username) or nil,
-        back=function()
-            if #self.menu_layers > 0 then self:GoUpInMenu(); return true end
+        replace = previous,
+        identity = #self.menu_layers == 0 and require("ao3lib.ui.navigation").key(
+            "user",
+            self.userData.username,
+            self.userData.pseud or self.userData.username
+        ) or nil,
+        back = function()
+            if #self.menu_layers > 0 then
+                self:GoUpInMenu()
+                return true
+            end
             return false
         end,
     })
@@ -226,24 +248,31 @@ function AO3UserBrowser:loadPage(title, menu_table, keeping_current_page, restor
 end
 
 function AO3UserBrowser:openFanficBrowserForCategory(category, total, fandom_id)
-    if Network.defer(function() self:openFanficBrowserForCategory(category, total, fandom_id) end) then return end
-    local success, works, getNextPage = self.Fanfic:getWorksFromUserPage(self.userData.username, self.userData.pseud, category, fandom_id)
+    if Network.defer(function()
+        self:openFanficBrowserForCategory(category, total, fandom_id)
+    end) then
+        return
+    end
+    local success, works, getNextPage =
+        self.Fanfic:getWorksFromUserPage(self.userData.username, self.userData.pseud, category, fandom_id)
     if success then
-        works.total =  works.total or total or 0
+        works.total = works.total or total or 0
         self.Fanfic:onShowFanficBrowser(works, getNextPage)
     end
 end
 
 function AO3UserBrowser:openUserSeriesList()
-    return require('ao3lib.ui.series_list').show(self.Fanfic,self.userData)
+    return require("ao3lib.ui.series_list").show(self.Fanfic, self.userData)
 end
 
 function AO3UserBrowser:openUserCollectionsList()
-    return require('ao3lib.ui.collection_list').show(self.Fanfic,self.userData)
+    return require("ao3lib.ui.collection_list").show(self.Fanfic, self.userData)
 end
 
 function AO3UserBrowser:openPseudsList()
-    if Network.defer(function() self:openPseudsList() end) then return end
+    if Network.defer(function()
+        self:openPseudsList()
+    end) then return end
     local success, pseuds = self.Fanfic:getPseudsForUser(self.userData.username)
     if success then
         local pseuds_menu_kv = {}
@@ -272,11 +301,9 @@ function AO3UserBrowser:openPseudsList()
                     end
                 end),
             })
-
         end
 
         pseuds_menu_kv[#pseuds_menu_kv].separator = true
-
 
         self:GoDownInMenu("Other Pseuds", pseuds_menu_kv)
     else

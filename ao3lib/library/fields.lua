@@ -5,7 +5,7 @@ local M = {}
 function M.list(value, split_commas)
     if type(value) == "table" then return value end
     if type(value) ~= "string" then return {} end
-    if not split_commas then return {value} end
+    if not split_commas then return { value } end
     local result = {}
     for item in value:gmatch("([^,]+)") do
         result[#result + 1] = require("util").trim(item)
@@ -25,23 +25,27 @@ function M.cleanList(value, split)
     if type(value) == "string" then
         if split then
             local parts = {}
-            for part in value:gmatch("[^,\n]+") do parts[#parts+1] = part end
+            for part in value:gmatch("[^,\n]+") do
+                parts[#parts + 1] = part
+            end
             value = parts
-        else value = {value} end
+        else
+            value = { value }
+        end
     end
     for _, item in ipairs(type(value) == "table" and value or {}) do
         if type(item) == "string" then
             item = item:match("^%s*(.-)%s*$")
             if item ~= "" and not seen[item] then
                 seen[item] = true
-                out[#out+1] = item
+                out[#out + 1] = item
             end
         end
     end
     return out
 end
 
-local epub_lists = {"authors", "categories", "warnings", "fandoms", "relationships", "characters", "tags"}
+local epub_lists = { "authors", "categories", "warnings", "fandoms", "relationships", "characters", "tags" }
 
 -- Keep display strings and missing fields intact. Only legacy author/category
 -- strings can be split safely; commas are significant in individual AO3 tags.
