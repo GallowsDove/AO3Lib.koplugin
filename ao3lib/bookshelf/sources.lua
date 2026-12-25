@@ -73,6 +73,8 @@ local function ensureScan(force, done)
     end
     if not force and not state.dirty and os.time()-state.completed<60 then return end
     state.busy, state.dirty=true, false
+    local initial=state.works==nil
+    local epub_revision=initial and Epub.revision and Epub.revision()
     trace("discovery started", "forced", tostring(not not force))
     local generation=state.generation
     local function publish(works)
@@ -85,13 +87,19 @@ local function ensureScan(force, done)
     end
     local function finish(works,err)
         if generation~=state.generation then return end
+        publish(works)
         local changed=force or not same(state.works,works)
+        -- The first scan has no previous discovery snapshot. Compare it to
+        -- the warm catalog instead, unless EPUB metadata changed mid-scan.
+        if initial and cache and not force and not err and epub_revision
+                and epub_revision==Epub.revision() and cache:matchesPaths(state.paths) then
+            changed=false
+        end
         local count=0
         for _ in pairs(works or {}) do count=count+1 end
         trace("discovery finished", "works", count, "changed", tostring(not not changed),
             "error", tostring(err or "none"))
         state.works=works
-        publish(works)
         if changed then revision=revision+1 end
         if err then state.dirty=true;require("logger").warn("AO3 shelf discovery:",err) end
         state.busy, state.completed=false, os.time()
@@ -254,8 +262,15 @@ function M.install(repository)
         warmCache=function()
             -- The worker prepares the saved grouped shelves as well as the
             -- defaults, using the same EPUB catalog for all of them.
-            if state.busy then cache:bootstrap({kind="ao3_authors"},default_priority)
-            else cache:groups({kind="ao3_authors"},nil,default_priority,0,1) end
+            if state.busy then
+                -- Bookshelf's initial metadata sweep invalidates generation zero.
+                -- Its listener will warm the shelf, or discovery will finish first.
+                if not state.works and Repo.onDataGeneration and Repo.dataGeneration
+                        and Repo.dataGeneration()==0 then return end
+                cache:bootstrap({kind="ao3_authors"},default_priority)
+            else
+                cache:groups({kind="ao3_authors"},nil,default_priority,0,1)
+            end
         end
         local scheduled=false
         scheduleWarm=function()

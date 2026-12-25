@@ -189,6 +189,18 @@ function M.new(options)
         if self.catalog_stamp~=self.stamp then request({}) end
         return clones(self.catalog)
     end
+    -- Discovery and the startup worker enumerate paths in different orders.
+    -- Only a published catalog from the current generation can be reused.
+    function self:matchesPaths(paths)
+        if self.catalog_stamp~=options.stamp() or #self.catalog~=#paths then return false end
+        local remaining={}
+        for _,book in ipairs(self.catalog) do remaining[book.filepath]=true end
+        for _,path in ipairs(paths) do
+            if not remaining[path] then return false end
+            remaining[path]=nil
+        end
+        return true
+    end
     function self:bootstrap(source,priority)
         return request({kind=source.kind,source=source,priority=priority},true)
     end

@@ -44,3 +44,52 @@ page,total=Repo.getBySource({kind='ao3_fandoms'},{},sort,0,10)
 assert(total==1 and page[1].book_count==2,
     'Completed discovery must replace the bootstrap with the full library')
 print('PASS: cached AO3 shelves become available during slow discovery and refresh afterward')
+
+-- Reproduce the PocketBook startup order: native metadata settles while
+-- discovery is running, then the scan confirms the already published paths.
+local Epub=require('ao3lib.library.epub')
+local version=0
+Epub.revision=function() return version end
+Epub.cachedPaths=function() return {'/books/one.epub','/books/two.epub'} end
+local function startup(change)
+    package.loaded['ao3lib.bookshelf.sources']=nil
+    local generation,epoch,ready=0,0
+    local repo={
+        getBySource=function(source) return Sources.list(source.kind) end,
+        lightMetaFor=function() return {} end,
+        cacheEpoch=function() return epoch end,
+        dataGeneration=function() return generation end,
+        onDataGeneration=function(_,fn) ready=fn end,
+    }
+    local before=H.forks
+    assert(require('ao3lib.bookshelf.sources').install(repo))
+    H.drain()
+    assert(H.forks==before,'Generation zero should not build a disposable catalog')
+    if change~='no event' then
+        generation,epoch=1,3
+        ready();ready()
+        H.drain()
+        assert(H.forks==before+1)
+        local preview=repo.getBySource({kind='ao3_fandoms'},{},sort,0,10)
+        assert(preview[1].book_count==2)
+    end
+    local found={{path='/books/two.epub'},{path='/books/one.epub'}}
+    if change=='metadata' then
+        books['/books/one.epub'].title='New title'
+        version=version+1
+    elseif change=='replacement' then
+        books['/books/new.epub']=books['/books/one.epub']
+        found[2].path='/books/new.epub'
+    end
+    finish_scan(found)
+    H.drain()
+    local results=repo.getBySource({kind='ao3_fandoms'},{},sort,0,10)
+    assert(results[1].book_count==2)
+    local expected=(change=='metadata' or change=='replacement') and 2 or 1
+    assert(H.forks==before+expected,'Unexpected number of startup workers: '..tostring(change))
+end
+startup()
+startup('no event')
+startup('metadata')
+startup('replacement')
+print('PASS: startup reuses matching shelves and refreshes changed paths or metadata')
