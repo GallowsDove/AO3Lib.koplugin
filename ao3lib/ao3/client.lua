@@ -605,14 +605,18 @@ local function tagPath(tag_name)
     return '/tags/'..encodeHelper:urlEncode(tag_name:gsub('/', '*s*'):gsub('&', '*a*'):gsub('%.', '*d*'))..'/works'
 end
 
-function AO3LibClient:getFavoriteTags(silent)
-    local status,root=fetchSessionPage()
+local function favoriteTags(status,root,silent)
     if not status.success then return status end
     if not status.logged_in then return {success=false,auth_required=not silent,error='Please sign in to view favorite tags.'} end
     local tags=require('ao3lib.ao3.favorite_tags').list(root,
         function(value) return encodeHelper:parseFromHTML(value) end)
     if not tags then return {success=false,error='AO3 returned an unexpected favorite-tags page.'} end
     return {success=true,tags=tags,username=status.username}
+end
+
+function AO3LibClient:getFavoriteTags(silent)
+    local status,root=fetchSessionPage()
+    return favoriteTags(status,root,silent)
 end
 
 function AO3LibClient:getFavoriteTagState(name)
@@ -661,8 +665,7 @@ function AO3LibClient:setFavoriteTag(name,want_favorite)
     return {success=true,favorited=want_favorite}
 end
 
-function AO3LibClient:getMutedUsers(silent)
-    local status=self:GetSessionStatus()
+local function mutedUsers(status,silent)
     if not status.success then return status end
     if not status.logged_in then return {success=false,auth_required=not silent,error='Please sign in to manage muted users.'} end
     local username=status.username
@@ -680,6 +683,19 @@ function AO3LibClient:getMutedUsers(silent)
         page=next_page
     until not page
     return {success=true,users=all,username=username}
+end
+
+function AO3LibClient:getMutedUsers(silent)
+    return mutedUsers(self:GetSessionStatus(),silent)
+end
+
+-- Keep the parsed homepage inside the worker. Either list may fail independently.
+function AO3LibClient:getAccountHighlights()
+    local status,root=fetchSessionPage()
+    if not status.success or not status.logged_in then return {success=false,error=status.error or 'Not signed in.'} end
+    local tags_ok,favorites=pcall(favoriteTags,status,root,true)
+    local users_ok,mutes=pcall(mutedUsers,status,true)
+    return {success=true,favorites=tags_ok and favorites or nil,mutes=users_ok and mutes or nil}
 end
 
 function AO3LibClient:setMutedUser(name,want_muted)

@@ -70,3 +70,40 @@ assert(not result.success and not result.auth_required,'Silent highlighting must
 result=Client:getFavoriteTags()
 assert(not result.success and result.auth_required,'Explicit favorite browsing must still offer login')
 print('PASS: AO3 favorites homepage, empty state, authenticated create/delete, encoded tag paths and limit errors')
+
+-- Both work-view caches should share a single homepage in one detached job.
+signed_out=false
+local jobs={}
+package.loaded['ui/network/manager']={isConnected=function() return true end}
+package.loaded['ui/uimanager']={nextTick=function(_,fn) jobs[#jobs+1]=fn end}
+local background=require('ao3lib.ao3.background')
+background.available=function() return true end
+background.wrap=function(fn,options)
+    assert(options.silent and options.detached)
+    background.available=function() return false end
+    fn()
+    background.available=function() return true end
+end
+local favorites=require('ao3lib.ao3.favorite_cache')
+local mutes=require('ao3lib.ao3.mute_cache')
+local mute_page=node(nil,nil,{['#main']={node()},
+    form={node{action='/users/Writer/muted/users/confirm_mute'}},
+    ['li.user.pseud.blurb']={node(nil,nil,{a={node{href='/users/Muted/pseuds/Muted'},
+        node{href='/users/Writer/muted/users/12/confirm_unmute'}}})}})
+local parse=require('htmlparser').parse
+require('htmlparser').parse=function(body)
+    if body=='FAVORITE FORM' then return mute_page end
+    return parse(body)
+end
+local before=#requests
+mutes.ensure();favorites.ensure()
+assert(#jobs==1 and mutes.pending())
+table.remove(jobs,1)()
+assert(#requests==before+2 and requests[before+1].url=='https://archiveofourown.org')
+assert(requests[before+2].url:find('/users/Writer/muted/users?page=1',1,true))
+assert(favorites.contains('Slow Burn') and mutes.contains('Muted') and not mutes.pending())
+favorites.invalidate();mutes.invalidate()
+mute_page=node()
+favorites.ensure();mutes.ensure();table.remove(jobs,1)()
+assert(favorites.contains('Slow Burn') and not mutes.pending() and not mutes.contains('Muted'))
+print('PASS: one homepage for both account caches and independent mute-list failure')

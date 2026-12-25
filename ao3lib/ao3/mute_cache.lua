@@ -53,14 +53,11 @@ function M.ensure()
     if not background.available() then return end
     loading=true;last_attempt=os.time()
     local ticket=generation
-    require('ui/uimanager'):nextTick(function()
+    require('ao3lib.ao3.highlight_refresh').queue('mutes',function() return ticket==generation end,function(result)
         if ticket~=generation then return end
-        background.wrap(function()
-            local ok,result=pcall(function() return require('ao3lib.ao3.client'):getMutedUsers(true) end)
-            if ticket~=generation then return end
-            loading=false
-            if ok and result and result.success then M.remember(result) else notify() end
-        end,{silent=true,detached=true})
+        loading=false
+        if currentDomain()~=active_domain then M.invalidate();return end
+        if result and result.success then M.remember(result) else notify() end
     end)
 end
 return M
