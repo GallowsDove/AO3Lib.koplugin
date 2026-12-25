@@ -59,13 +59,12 @@ function M.parseUserSeriesPage(root)
     local series_list = {}
     local elements = root:select("li.series")
 
-    local count = 1
-
     for _, element in ipairs(elements) do
         local titleElement = element:select(".heading > a")[1]
-        if titleElement then
-            local href = titleElement.attributes.href
-            local id = tonumber(href:match("/series/(%d+)"))
+        local href = titleElement and titleElement.attributes and titleElement.attributes.href
+        local path = type(href) == "string" and href:gsub("^https?://[^/]+", ""):gsub("[?#].*$", "")
+        local id = path and tonumber(path:match("^/series/(%d+)/?$"))
+        if id then
             local title = Parser.parseFromHTML(titleElement:getcontent())
 
             local authorElement = element:select(".heading > a[rel='author']")[1]
@@ -144,8 +143,7 @@ function M.parseUserSeriesPage(root)
                 bookmark_count = bookmark_count,
             }
 
-            table.insert(series_list, count, series)
-            count = count + 1
+            series_list[#series_list + 1] = series
         end
     end
 

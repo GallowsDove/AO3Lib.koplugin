@@ -129,3 +129,23 @@ assert(not WorkModel.new(Browser, work).series)
 print(
     "PASS: series in work listings and full metadata; multiple memberships; positions; HTML decoding; absent/older metadata"
 )
+
+local function listingEntry(href, attributes)
+    local link = node({ href = href }, "Story series")
+    if attributes == false then link.attributes = nil end
+    return node(nil, "", { [".heading > a"] = { link } })
+end
+local series = SeriesParser.parseUserSeriesPage(node(nil, "", {
+    ["#main"] = { node() },
+    ["li.series"] = {
+        listingEntry(nil),
+        listingEntry("/series/12"),
+        listingEntry(nil, false),
+        listingEntry("/series/123bad"),
+        listingEntry("/users/Writer"),
+        listingEntry("https://archiveofourown.org/series/34?view_adult=true"),
+    },
+}))
+assert(#series == 2 and series[1].id == 12 and series[2].id == 34)
+assert(series[1].title == "Story series" and not series[1].author and series[1].work_count == 0)
+print("PASS: malformed series links do not hide valid entries on the same page")
