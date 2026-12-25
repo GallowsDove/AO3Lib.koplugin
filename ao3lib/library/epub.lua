@@ -416,6 +416,16 @@ function M.accept(entry)
     return result(path,entry)
 end
 function M.revision() return cache_revision end
+local hits, misses, failures = 0, 0, 0
+function M.metrics()
+    local works, other = 0, 0
+    for __, entry in pairs(cache or {}) do
+        if type(entry) == "table" and entry.work then works = works + 1 else other = other + 1 end
+    end
+    return {loaded=cache~=nil, works=works, other=other, hits=hits, misses=misses,
+        failures=failures, dirty=cache_dirty, saving=cache_worker}
+end
+
 function M.read(path)
     if type(path) ~= "string" or not path:lower():match("%.epub$") then return end
     local stat = lfs.attributes(path)
@@ -424,10 +434,13 @@ function M.read(path)
     local entry = entries[path]
     if not entry or (entry.work and entry.metadata_version ~= METADATA_VERSION)
             or entry.size ~= stat.size or entry.mtime ~= stat.modification or entry.change ~= stat.change then
+        misses = misses + 1
         local work, ok = scan(path)
-        if not ok then return end -- Do not persist a transient archive failure.
+        if not ok then failures = failures + 1; return end -- Retry transient archive failures.
         entry = { size = stat.size, mtime = stat.modification, change = stat.change, work = work or false, metadata_version=METADATA_VERSION }
         remember(path,entry)
+    else
+        hits = hits + 1
     end
     return result(path,entry)
 end

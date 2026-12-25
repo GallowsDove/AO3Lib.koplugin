@@ -184,6 +184,9 @@ function M.show(owner,checkFilenameTemplate)
         }}
         UI:show(dialog)
     end}
+    rows[#rows+1]={text=_('Performance…'),callback=function()
+        require('ao3lib.ui.performance').show()
+    end}
     owner.menuWidget:GoDownInMenu(_('Settings'),rows)
 end
 return M

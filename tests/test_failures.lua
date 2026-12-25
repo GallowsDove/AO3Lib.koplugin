@@ -82,6 +82,11 @@ fails(Client:getUserData('Writer','Writer'),'maintenance')
 assert(parses==before)
 enqueue(response(500,'error'))
 fails(Client:searchByTag('tag','title'),'500')
+local search_start=#calls
+enqueue(response(429,'rate limit',{['retry-after']='120'}))
+fails(Client:searchByParameters({['work_search[title]']='Story'},1),'HTTP 429). Retry after 120 seconds')
+assert(#calls==search_start+1 and calls[#calls].url:find('/works/search?',1,true),
+    'A rate-limited filter search must not issue extra requests')
 enqueue(response(429,'rate limit'))
 fails(Client:searchForUsers('Writer'),'429')
 enqueue(response(404,'not found'))

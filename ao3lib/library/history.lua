@@ -18,6 +18,12 @@ local function historyStamp()
     return table.concat({s.size or 0,s.modification or 0,s.change or 0,s.ino or 0}, ":")
 end
 
+function DownloadedFanfics.metrics()
+    local count = 0
+    for __ in pairs(downloaded_fanfics) do count = count + 1 end
+    return {loaded=loaded_stamp~=nil, count=count, dirty=progress_dirty, saving=worker~=nil}
+end
+
 function DownloadedFanfics.revision() return revision end
 
 local deepcopy = require("ao3lib.core.table").deepCopy

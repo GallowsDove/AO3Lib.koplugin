@@ -17,6 +17,11 @@ local function copy(works)
     end
     return out
 end
+function M.metrics()
+    local count=0
+    for __ in pairs(snapshot or {}) do count=count+1 end
+    return {loaded=snapshot~=nil,count=count}
+end
 function M.get(roots)
     if snapshot and signature==key(roots) then return copy(snapshot) end
 end

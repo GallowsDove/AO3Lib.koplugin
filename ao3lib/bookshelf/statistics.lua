@@ -5,6 +5,16 @@ local M = {}
 
 -- Share a single deferred tally across cards with the same scope and filters.
 local cache = {}
+local hits, misses = 0, 0
+function M.metrics()
+    local count, pending = 0, 0
+    for __, entry in pairs(cache) do
+        count = count + 1
+        if entry.listeners then pending = pending + 1 end
+    end
+    return {count=count, pending=pending, hits=hits, misses=misses}
+end
+
 function M.tally(ctx, metric, aggregate)
     local chip
     if M.get(ctx, "scope", "all") == "chip" then
@@ -19,7 +29,10 @@ function M.tally(ctx, metric, aggregate)
         if item.epoch ~= epoch or now-item.at >= 30 then cache[id] = nil end
     end
     local entry = cache[key]
-    if not entry then
+    if entry then
+        hits = hits + 1
+    else
+        misses = misses + 1
         entry = {at=now, epoch=epoch, listeners={}}
         cache[key] = entry
         require("ui/uimanager"):scheduleIn(0.05, function()

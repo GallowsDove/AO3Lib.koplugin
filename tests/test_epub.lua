@@ -107,6 +107,7 @@ local function fixture(path, id)
     }
 end
 fixture('/home/renamed.epub', '123')
+assert(not Epub.metrics().loaded and opens==0)
 local w = assert(Epub.read('/home/renamed.epub'))
 assert(w.id == '123' and w.path == '/home/renamed.epub')
 assert(w.title == 'Title & More' and w.author == 'Writer, Other Writer')
@@ -127,6 +128,8 @@ archives['/home/ordinary.epub']['Text/front matter.xhtml'] = '<p>Ordinary EPUB</
 assert(Epub.read('/home/ordinary.epub') == nil)
 local before = opens
 assert(Epub.read('/home/ordinary.epub') == nil and opens == before) -- negative cache
+local metrics=Epub.metrics()
+assert(metrics.works==1 and metrics.other==1 and metrics.hits==3 and metrics.misses==2)
 archives['/home/ordinary.epub']['Text/front matter.xhtml'] = preface('456')
 fs['/home/ordinary.epub'].modification = 20
 assert(Epub.read('/home/ordinary.epub').id == '456' and opens == before + 1)

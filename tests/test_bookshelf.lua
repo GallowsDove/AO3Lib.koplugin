@@ -177,7 +177,15 @@ local results = Repo.searchBooks('First Fandom A')
 assert(#results==1 and results[1].filepath==fp1)
 assert(#Repo.searchBooks('Coauthor')==1)
 local before = reads
+local clock=0
+stub('ui/time',{now=function() clock=clock+12;return clock end,to_ms=function(t) return t end})
 assert(#Repo.searchBooks('no-such-tag')==0)
+local metrics=require('ao3lib.bookshelf.search').metrics()
+assert(metrics.count==3 and metrics.bytes>0 and metrics.max_books==4096 and metrics.max_bytes==2097152)
+assert(metrics.last_hits==3 and metrics.last_misses==0 and metrics.last_added==0 and metrics.last_ms==12)
+local report=require('ao3lib.ui.performance').report()
+assert(report:find('Last AO3 pass: 12.0 ms',1,true) and not report:find('no-such-tag',1,true))
+package.loaded['ui/time']=nil
 assert(reads-before==2, 'Only ordinary and broken EPUBs should need another lookup')
 epubs[fp1].tags={'Changed externally'}
 stale[fp1]=true

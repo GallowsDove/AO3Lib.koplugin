@@ -55,12 +55,14 @@ local function finish() children[forks].done=true;tick() end
 local path='/history/fanfic_history.json'
 local History=require('ao3lib.library.history')
 History.recheckOnAccess()
+assert(not History.metrics().loaded and reads==0)
 assert(History.revision()==0 and History.flushPending() and reads==0)
 assert(not History.get('missing') and reads==1)
 local missing_reads=reads
 History.load()
 assert(reads==missing_reads,'An unchanged missing history file should not be reopened')
 History.add{id='1',path='/book.epub',chapter_data={{id='a'},{id='b'},{id='c'}}}
+assert(History.metrics().count==1 and History.metrics().dirty)
 local baseline=encodes
 local original=fs[path]
 local rev=History.revision()

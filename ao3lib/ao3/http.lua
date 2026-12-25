@@ -8,8 +8,14 @@ local function failure(status, headers, message)
         retry_later = status == nil or status == 429 or status >= 500 }
 end
 
-local function statusError(status)
-    if status == 429 then return "AO3 is rate-limiting requests (HTTP 429). Please try again later." end
+local function statusError(status, headers)
+    if status == 429 then
+        local delay = tostring(headers["retry-after"] or headers["Retry-After"] or "")
+        if delay:match("^%d+$") then
+            return "AO3 is rate-limiting requests (HTTP 429). Retry after " .. delay .. " seconds."
+        end
+        return "AO3 is rate-limiting requests (HTTP 429). Please try again later."
+    end
     if status == 503 then return "AO3 is temporarily unavailable or under maintenance (HTTP 503). Please try again later." end
     if status and status >= 500 then return "AO3 is temporarily unavailable (HTTP " .. status .. "). Please try again later." end
     return "AO3 request failed (HTTP " .. tostring(status or "unknown") .. ")."
@@ -111,7 +117,7 @@ function M.request(request, handler, retries)
             result.success = true
             return result
         else
-            return failure(status, headers, statusError(status))
+            return failure(status, headers, statusError(status, headers))
         end
     end
 end

@@ -13,6 +13,17 @@ local revision=0
 local published_epochs=0
 local warmCache, scheduleWarm
 local copy = require("ao3lib.core.table").shallowCopy
+function M.metrics()
+    local groups = 0
+    if cache then
+        for __, query in pairs(cache.queries) do
+            if query.list then groups = groups + 1 end
+        end
+    end
+    return {paths=#state.paths, scanning=state.busy, groups=groups,
+        queued=cache and #cache.queue or 0, building=cache and cache.job~=nil}
+end
+
 local function trace(...)
     local ok,logger=pcall(require,"logger")
     if ok and logger.info then logger.info("AO3 shelf:",...) end

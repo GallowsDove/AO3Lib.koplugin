@@ -1126,10 +1126,8 @@ function CustomFilterMenu:executeSearch(submitted,conflict_confirmed,disable_bla
         }
         if #excluded>0 then parameters["work_search[excluded_tag_names]"]=table.concat(excluded,",") end
         local success,results,nextPage=self.fanfic:executeSearch(parameters)
-        if not success then
-            UIManager:show(InfoMessage:new{text=_("Failed to fetch results for the custom filter."),timeout=2})
-            return
-        end
+        -- The result-page adapter already displayed the specific server error.
+        if not success then return end
         self.fanfic:onShowFanficBrowser(results,nextPage,nil,{blacklist=not disable_blacklist})
     end)
 end

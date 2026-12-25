@@ -181,6 +181,19 @@ Menu:onSearchFanficMenu();widget.item_table[1].callback()
 for i,title in ipairs({'Alpha','alpha','beta','Zebra'}) do
     assert(widget.item_table[i+1].text==filter_icon..title)
 end
+-- A single saved-filter tap must leave the server error visible.
+local execute=fanfic.executeSearch
+local attempts,dialogs=0,#shown
+fanfic.executeSearch=function()
+    attempts=attempts+1
+    UI:show{text='HTTP 429'}
+    return false
+end
+widget.item_table[2].callback()
+assert(#jobs==1)
+table.remove(jobs,1)()
+assert(attempts==1 and #jobs==0 and #shown==dialogs+1 and shown[#shown].text=='HTTP 429')
+fanfic.executeSearch=execute
 -- Both statistic controls edit their own fields.
 Filter.filter={}
 Filter:WorkStatSubmenu()

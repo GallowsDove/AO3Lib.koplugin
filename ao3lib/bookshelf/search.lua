@@ -11,6 +11,15 @@ local MAX_BYTES, MAX_BOOKS = 2 * 1024 * 1024, 4096
 local cache, epoch, revision, skip_tags
 local bytes, count = 0, 0
 
+local hits, misses, searches, skipped = 0, 0, 0, 0
+local last_ms, last_hits, last_misses, last_added
+
+function M.metrics()
+    return {bytes=bytes, count=count, max_bytes=MAX_BYTES, max_books=MAX_BOOKS,
+        hits=hits, misses=misses, searches=searches, skipped=skipped, enabled=cache~=nil,
+        last_ms=last_ms, last_hits=last_hits, last_misses=last_misses, last_added=last_added}
+end
+
 local function result(repo, fp, data)
     local book = copy(repo.lightMetaFor(fp))
     book.filepath = fp
@@ -47,6 +56,7 @@ end
 local function lookup(repo, fp, fields, words)
     local text = cache and cache[fp]
     if text and Epub.isCurrent(fp) then
+        hits = hits + 1
         if not matches(text, words) then return end
     elseif text then
         cache[fp] = nil
@@ -58,10 +68,13 @@ local function lookup(repo, fp, fields, words)
     if not ok or not data then return end
     local book = result(repo, fp, data)
     if not text then
+        misses = misses + 1
         text = searchable(book, data, fields, repo._lower or string.lower)
         if cache and count < MAX_BOOKS and bytes + #text <= MAX_BYTES then
             cache[fp] = text
             bytes, count = bytes + #text, count + 1
+        elseif cache then
+            skipped = skipped + 1
         end
         if not matches(text, words) then return end
     end
@@ -69,11 +82,14 @@ local function lookup(repo, fp, fields, words)
 end
 
 function M.append(repo, out, query, limit)
+    local time = package.loaded["ui/time"]
+    local started = time and time.now and time.to_ms and time.now()
+    local before, reused, built = #out, hits, misses
     local tags_off = require("lib/bookshelf_settings_store").read("search_include_genres") == false
     local now = repo.cacheEpoch and repo.cacheEpoch()
     local version = Epub.revision and Epub.revision()
     if not now or not version or not Epub.isCurrent then
-        cache = nil
+        cache, bytes, count = nil, 0, 0
     elseif not cache or epoch ~= now or revision ~= version or skip_tags ~= tags_off then
         cache, bytes, count = {}, 0, 0
     end
@@ -96,6 +112,9 @@ function M.append(repo, out, query, limit)
     end
     -- Reading previously unseen EPUBs can advance the revision during this scan.
     if cache then revision = Epub.revision() end
+    searches = searches + 1
+    last_hits, last_misses, last_added = hits - reused, misses - built, #out - before
+    last_ms = started and time.to_ms(time.now() - started)
 end
 
 return M
