@@ -39,6 +39,14 @@ Client.kudosWork = function(_, id)
     return { success = true }
 end
 local work = { id = "123", title = "Remote story" }
+local function action(rows, label)
+    for _, row in ipairs(rows) do
+        for _, button in ipairs(row) do
+            if button.text == label then return button.callback end
+        end
+    end
+    error("Missing action: " .. label)
+end
 local function menu()
     local dialog = Actions.show(work)
     local labels = {}
@@ -56,19 +64,19 @@ local function menu()
     assert(not labels["Delete local copy"] and not labels["Open for reading"] and not labels["Check for updates"])
     return dialog
 end
-local d = menu()
-d.buttons[2][1].callback()
+action(menu().buttons, "Subscribe to work")()
+assert(not package.loaded["ao3lib.ui.reader"], "Browser actions should not load the reader")
 assert(work.subscriptionID == "99" and #mutations == 1 and not mutations[1].sub and writes == 0)
 target.subscription_id = "100" -- account state changed outside this menu
-menu().buttons[2][1].callback()
+action(menu().buttons, "Unsubscribe from work")()
 assert(mutations[2].sub == "100" and work.subscriptionID == false and writes == 0)
 -- A stale Subscribe label must never unsubscribe an already-subscribed work.
-menu().buttons[2][1].callback()
+action(menu().buttons, "Subscribe to work")()
 assert(#mutations == 2 and work.subscriptionID == "100")
 target = { success = false, error = "Maintenance" }
-menu().buttons[2][1].callback()
+action(menu().buttons, "Unsubscribe from work")()
 assert(#mutations == 2 and shown.text == "Maintenance")
-menu().buttons[1][1].callback()
+action(menu().buttons, "Mark for Later")()
 assert(work.markedForLater and writes == 0, "Remote account actions must not create a downloaded-library entry")
 stored = {
     id = "123",
@@ -80,7 +88,7 @@ stored = {
     },
 }
 work.markedForLater = false
-menu().buttons[1][1].callback()
+action(menu().buttons, "Mark for Later")()
 assert(writes == 1 and stored.markedForLater and stored.read and stored.chapter_data[1].read)
 assert(stored.bookmarkContent.notes == "Preserve me" and stored.subscriptionID == nil)
 -- Title holds use the same account menu regardless of download state; taps
@@ -89,13 +97,13 @@ local Browser = require("ao3lib.ui.work_browser")
 Browser.Fanfic = {}
 local rows = Browser:generateTable({}, { work }, function() end, function() end)
 rows[1].hold_callback()
-assert(shown.buttons[2][1].text == "Unsubscribe from work")
+assert(action(shown.buttons, "Unsubscribe from work"))
 rows[1].callback()
 assert(shown.buttons[1][1].text == "Check for updates")
 stored = nil
 rows = Browser:generateTable({}, { work }, function() end, function() end)
 rows[1].hold_callback()
-assert(shown.buttons[1][1].text == "Mark as Read")
+assert(action(shown.buttons, "Mark as Read"))
 print(
     "PASS: account-only title menu; subscribe/unsubscribe with live IDs; stale state and outages; remote-only actions; preserving downloaded state; unchanged short tap"
 )
@@ -108,8 +116,59 @@ Comments.show = function(owner, work)
 end
 local owner = { menu_stack = {} }
 local account = Actions.show(work, owner)
-for _, row in ipairs(account.buttons) do
-    if row[1].text == "Read comments" then row[1].callback() end
-end
+action(account.buttons, "Read comments")()
 assert(commentOwner == owner and commentWork == work)
 Comments.show = showComments
+
+-- Reader and browser actions both honor the displayed intent and the live ID.
+local Reader = require("ao3lib.ui.reader")
+stored = { id = "123", subscriptionID = "stale", title = "Local story", chapter_data = { { read = true } } }
+Reader.current_fanfic = stored
+local function readerAction(label)
+    return action(Reader:workManagementButtons(function() end), label)
+end
+target = { success = true, subscription_id = "live" }
+local unsubscribe = readerAction("Unsubscribe from work")
+Reader.current_fanfic = { id = "456" }
+unsubscribe()
+assert(#mutations == 3 and mutations[3].sub == "live" and not stored.subscriptionID)
+assert(Reader.current_fanfic.subscriptionID == nil and writes == 2)
+Reader.current_fanfic = stored
+readerAction("Subscribe to work")()
+assert(#mutations == 3 and stored.subscriptionID == "live" and writes == 3)
+target = { success = false, error = "Maintenance" }
+readerAction("Unsubscribe from work")()
+assert(shown.text == "Maintenance" and stored.subscriptionID == "live" and writes == 3 and #mutations == 3)
+
+-- Use the fetched bookmark ID even when the listing had no bookmark.
+package.loaded["ao3lib.ui.bookmark_dialog"] = {
+    new = function(_, options)
+        options.onShowKeyboard = function() end
+        return options
+    end,
+}
+Client.getUsersWorkBookmark = function(_, id)
+    assert(id == "123")
+    return { success = true, bookmark_id = "42", bookmark_data = { notes = "Original" } }
+end
+local saved = false
+Client.updateBookmark = function(_, id, bookmark_id, notes, tags, collections, private, rec, kind)
+    assert(id == "123" and bookmark_id == "42" and notes == "Changed" and kind ~= "series")
+    return { success = saved, error = "Could not save" }
+end
+Client.deleteBookmark = function(_, id)
+    assert(id == "42")
+    return { success = true }
+end
+action(menu().buttons, "Bookmark work")()
+local editor = shown
+assert(editor.bookmark_notes_original == "Original" and stored.bookmarkID == "42")
+assert(not editor.save_dialog_callback({ notes = "Changed" }))
+assert(stored.bookmarkContent.notes == "Original" and writes == 4)
+saved = true
+assert(editor.save_dialog_callback({ notes = "Changed" }))
+assert(work.bookmarkID == "42" and stored.bookmarkContent.notes == "Changed" and writes == 5)
+readerAction("Edit Bookmark")()
+assert(shown.delete_dialog_callback())
+assert(not stored.bookmarkID and not next(stored.bookmarkContent) and stored.chapter_data[1].read)
+print("PASS: shared reader and browser actions preserve intent, target work and bookmark state")

@@ -6,7 +6,6 @@ local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local Event = require("ui/event")
 local DownloadedFanfics = require("ao3lib.library.history")
-local InfoMessage = require("ui/widget/infomessage")
 local logger = require("ao3lib.core.logger")
 
 local FFIUtil = require("ffi/util")
@@ -45,199 +44,11 @@ function FanficReader:isActiveReader(ui)
         and ui.document.file == self.current_fanfic.path
 end
 
-function FanficReader:saveAccountState(fields)
-    if not self.account_only then
-        DownloadedFanfics.update(self.current_fanfic, false)
-        return
-    end
-    local stored = DownloadedFanfics.checkIfStored(self.current_fanfic.id)
-    if stored then
-        for _, key in ipairs(fields) do
-            stored[key] = self.current_fanfic[key]
-        end
-        DownloadedFanfics.update(stored, false)
-    end
-end
-
 function FanficReader:workManagementButtons(close)
-    return {
-        {
-            {
-                text = self.current_fanfic.markedForLater and _("Mark as Read") or _("Mark for Later"),
-                callback = Network.wrap(function()
-                    local request_result = require("ao3lib.ao3.client"):markForLaterWork(
-                        self.current_fanfic.id,
-                        self.current_fanfic.markedForLater
-                    )
-
-                    if request_result.success then
-                        self.current_fanfic.markedForLater = not self.current_fanfic.markedForLater
-                        self:saveAccountState({ "markedForLater" })
-                        UIManager:show(InfoMessage:new({
-                            text = self.current_fanfic.markedForLater and _("Work marked for later")
-                                or _("Work marked as read"),
-                        }))
-                    else
-                        UIManager:show(InfoMessage:new({
-                            text = T(_("Error: %1"), request_result.error),
-                        }))
-                    end
-
-                    close()
-                end),
-            },
-        },
-        {
-            {
-                text = self.current_fanfic.subscriptionID and _("Unsubscribe from work") or _("Subscribe to work"),
-                callback = Network.wrap(function()
-                    local request_result = require("ao3lib.ao3.client"):setWorkSubscription(
-                        self.current_fanfic.id,
-                        self.current_fanfic.subscriptionID
-                    )
-                    if request_result.success then
-                        if request_result.subscription_id then
-                            self.current_fanfic.subscriptionID = request_result.subscription_id
-                        else
-                            self.current_fanfic.subscriptionID = false
-                        end
-                        self:saveAccountState({ "subscriptionID" })
-
-                        UIManager:show(InfoMessage:new({
-                            text = self.current_fanfic.subscriptionID and _("Subscribed to work")
-                                or _("Unsubscribed from work"),
-                        }))
-                    else
-                        UIManager:show(InfoMessage:new({
-                            text = T(_("Error: %1"), request_result.error),
-                        }))
-                    end
-
-                    close()
-                end),
-            },
-        },
-        {
-            {
-                text = self.current_fanfic.bookmarkID and _("Edit Bookmark") or _("Bookmark work"),
-                callback = Network.wrap(function()
-                    local Client = require("ao3lib.ao3.client")
-                    local request_result = Client:getUsersWorkBookmark(self.current_fanfic.id)
-                    if request_result.success then
-                        self.current_fanfic.bookmarkContent = request_result.bookmark_data
-
-                        if request_result.bookmark_id then
-                            self.current_fanfic.bookmarkID = request_result.bookmark_id
-                        else
-                            self.current_fanfic.bookmarkID = false
-                        end
-                        self:saveAccountState({ "bookmarkID", "bookmarkContent" })
-                    else
-                        local info_message = InfoMessage:new({
-                            text = T(_("Error: %1"), request_result.error),
-                        })
-                        info_message[1].ignore = "height"
-                        UIManager:show(info_message)
-                        return
-                    end
-
-                    local fanficBookmark_dialog = require("ao3lib.ui.bookmark_dialog"):new({
-                        current_fanfic = self.current_fanfic,
-                        bookmark_notes_original = self.current_fanfic.bookmarkContent
-                                and self.current_fanfic.bookmarkContent.notes
-                            or nil,
-                        bookmark_tags_original = self.current_fanfic.bookmarkContent
-                                and self.current_fanfic.bookmarkContent.tags
-                            or nil,
-                        bookmark_collections_original = self.current_fanfic.bookmarkContent
-                                and self.current_fanfic.bookmarkContent.collections
-                            or nil,
-                        bookmark_private = self.current_fanfic.bookmarkContent
-                                and self.current_fanfic.bookmarkContent.private
-                            or false,
-                        bookmark_rec = self.current_fanfic.bookmarkContent and self.current_fanfic.bookmarkContent.rec
-                            or false,
-                        save_dialog_callback = function(bookmark_data)
-                            local request_result = Client:updateBookmark(
-                                self.current_fanfic.id,
-                                self.current_fanfic.bookmarkID,
-                                bookmark_data.notes,
-                                bookmark_data.tags,
-                                bookmark_data.collections,
-                                bookmark_data.private,
-                                bookmark_data.rec
-                            )
-
-                            if request_result.success then
-                                local originalBMID = self.current_fanfic.bookmarkID
-
-                                self.current_fanfic.bookmarkContent = bookmark_data
-
-                                if request_result.bookmark_id then
-                                    self.current_fanfic.bookmarkID = request_result.bookmark_id
-                                else
-                                    self.current_fanfic.bookmarkID = false
-                                end
-                                self:saveAccountState({ "bookmarkID", "bookmarkContent" })
-
-                                UIManager:show(InfoMessage:new({
-                                    text = originalBMID and _("Updated Bookmark") or _("Created Bookmark"),
-                                }))
-                                return true
-                            else
-                                logger.dbg("Error saving bookmark: " .. request_result.error)
-                                UIManager:show(InfoMessage:new({
-                                    text = T(_("Error: %1"), request_result.error),
-                                }))
-                                return false
-                            end
-                        end,
-                        delete_dialog_callback = function()
-                            local request_result = Client:deleteBookmark(self.current_fanfic.bookmarkID)
-
-                            if request_result.success then
-                                self.current_fanfic.bookmarkID = false
-                                self.current_fanfic.bookmarkContent = {}
-                                self:saveAccountState({ "bookmarkID", "bookmarkContent" })
-
-                                UIManager:show(InfoMessage:new({
-                                    text = _("Deleted Bookmark"),
-                                }))
-                                return true
-                            else
-                                logger.dbg("Error deleting bookmark: " .. request_result.error)
-                                UIManager:show(InfoMessage:new({
-                                    text = T(_("Error: %1"), request_result.error),
-                                }))
-                                return false
-                            end
-                        end,
-
-                        search_collections_callback = function(collection_name)
-                            local request_result = Client:searchForCollections(collection_name)
-
-                            if request_result.success then
-                                return request_result.collections
-                            else
-                                logger.dbg("Error searching collections: " .. request_result.error)
-                                UIManager:show(InfoMessage:new({
-                                    text = T(_("Error: %1"), request_result.error),
-                                }))
-                                return nil
-                            end
-                        end,
-                    })
-                    fanficBookmark_dialog.close_widget_callback = function()
-                        UIManager:close(fanficBookmark_dialog)
-                    end
-                    UIManager:show(fanficBookmark_dialog)
-                    fanficBookmark_dialog:onShowKeyboard()
-
-                    close()
-                end),
-            },
-        },
-    }
+    local work = self.current_fanfic
+    return require("ao3lib.ui.account_actions").managementButtons(work, close, function()
+        DownloadedFanfics.update(work, false)
+    end)
 end
 
 function FanficReader:addToMainMenu(menu_items)
@@ -263,7 +74,7 @@ function FanficReader:addToMainMenu(menu_items)
         },
     }
     local function commentOwner()
-        self.comments_owner = self.plugin_owner or self.comments_owner or { ui = self._reader_ui, menu_stack = {} }
+        self.comments_owner = self.comments_owner or { ui = self._reader_ui, menu_stack = {} }
         return self.comments_owner
     end
     local function showCommentDialog(chapter_index)
@@ -297,23 +108,13 @@ function FanficReader:addToMainMenu(menu_items)
             UIManager:show(dialog)
         end,
     }
+    local work = self.current_fanfic
     menu_items.AO3Lib_kudos_work = {
         text = _("Give kudos to work ♥"),
         sorting_hint = "main",
         keep_menu_open = true,
         callback = Network.wrap(function()
-            local request_result = require("ao3lib.ao3.client"):kudosWork(self.current_fanfic.id)
-
-            if request_result.success then
-                UIManager:show(InfoMessage:new({
-                    text = _("Thank you for leaving kudos!"),
-                }))
-                return
-            end
-
-            UIManager:show(InfoMessage:new({
-                text = T(_("Error: %1"), request_result.error),
-            }))
+            require("ao3lib.ui.account_actions").kudos(work)
         end),
     }
 
