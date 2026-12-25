@@ -113,12 +113,45 @@ end)
 H.drain()
 assert(observed == result and not result.success)
 package.loaded["ao3lib.ao3.mute_cache"] = nil
--- Account POSTs are attempted only once, including an error response.
+-- Recovery runs in the parent. Only the retry can see the refreshed login.
+local Session = require("ao3lib.ao3.session")
+local domain = "https://archiveofourown.org"
+local recoveries = 0
+package.loaded["ao3lib.ui.auth"] = {
+    recover = function(client)
+        assert(client == Client and not H.inChild())
+        recoveries = recoveries + 1
+        Session:setCookies({ ["set-cookie"] = "session=renewed; Path=/" }, domain)
+        return true
+    end,
+}
 Client.getSessionStatus = function()
-    return { success = true, logged_in = true }
+    return { success = true, logged_in = Session:getCookies(nil, domain) == "session=renewed" }
 end
 Client.requestAO3Token = function()
     return { success = true, token = "token" }
+end
+status = 302
+local initial = H.read(requests)
+Network.run(function()
+    result = Client:markForLaterWork("123", false)
+end)
+H.drain()
+assert(result.success and recoveries == 1 and H.read(requests):sub(#initial + 1) == "POST\n")
+-- If the fresh login is still rejected, never recursively prompt or post.
+Client.getSessionStatus = function()
+    return { success = true, logged_in = false }
+end
+initial = H.read(requests)
+Network.run(function()
+    result = Client:markForLaterWork("123", false)
+end)
+H.drain()
+assert(result.auth_required and recoveries == 2 and H.read(requests) == initial)
+package.loaded["ao3lib.ui.auth"] = nil
+-- Account POSTs are attempted only once, including an error response.
+Client.getSessionStatus = function()
+    return { success = true, logged_in = true }
 end
 slow = false
 status = 503

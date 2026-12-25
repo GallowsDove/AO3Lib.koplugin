@@ -10,6 +10,7 @@ local UserParser = require("ao3lib.ao3.user_parser")
 local CollectionParser = require("ao3lib.ao3.collection_parser")
 local BookmarkParser = require("ao3lib.ao3.bookmark_parser")
 local Http = require("ao3lib.ao3.http")
+local Session = require("ao3lib.ao3.session")
 
 local function getAO3URL()
     return Config:readSetting("AO3_domain")
@@ -17,7 +18,7 @@ end
 
 local AO3LibClient = {}
 
-local HTTPQueryHandler = {}
+local download_progress
 
 local function urlEncode(str)
     if str then
@@ -40,11 +41,11 @@ function AO3LibClient:requestAO3Token()
     logger.dbg("AO3Lib.koplugin: Requesting AO3 token...")
     local tokenRequestURL = getAO3URL() .. "/token_dispenser.json"
 
-    local headers = HTTPQueryHandler:getDefaultHeaders()
+    local headers = Session.getDefaultHeaders()
     headers["Accept"] = "application/json, text/javascript, */*; q=0.01"
     headers["Accept-Encoding"] = nil
 
-    local request_result, html_body = Http.get(HTTPQueryHandler, tokenRequestURL, { headers = headers })
+    local request_result, html_body = Http.get(Session, tokenRequestURL, { headers = headers })
 
     if not request_result.success then
         return {
@@ -89,7 +90,7 @@ end
 function AO3LibClient:startLoggedInSession(username, password, remember_me)
     local homepage_url = getAO3URL()
 
-    local request_result = Http.get(HTTPQueryHandler, homepage_url)
+    local request_result = Http.get(Session, homepage_url)
 
     if not request_result.success then
         return {
@@ -102,7 +103,7 @@ function AO3LibClient:startLoggedInSession(username, password, remember_me)
     local ao3_token = requireToken(self)
     if not ao3_token.success then return ao3_token end
 
-    local request_result = Http.postForm(HTTPQueryHandler, homepage_url .. "/users/login", {
+    local request_result = Http.postForm(Session, homepage_url .. "/users/login", {
         ["authenticity_token"] = ao3_token.token,
         ["user[login]"] = username,
         ["user[password]"] = password,
@@ -121,7 +122,7 @@ function AO3LibClient:startLoggedInSession(username, password, remember_me)
     local redirect_url =
         require("socket.url").absolute(homepage_url, request_result.response_headers["location"] or homepage_url)
 
-    local request_result, body_content = Http.get(HTTPQueryHandler, redirect_url)
+    local request_result, body_content = Http.get(Session, redirect_url)
 
     if not request_result.success then
         return {
@@ -150,7 +151,7 @@ function AO3LibClient:endLoggedInSession()
 
     local logout_url = T("%1/users/logout", getAO3URL())
 
-    local request_result = Http.postForm(HTTPQueryHandler, logout_url, {
+    local request_result = Http.postForm(Session, logout_url, {
         ["_method"] = "delete",
         ["authenticity_token"] = authenticity_token.token,
     })
@@ -165,7 +166,7 @@ function AO3LibClient:endLoggedInSession()
 
     local redirect_url =
         require("socket.url").absolute(getAO3URL(), request_result.response_headers["location"] or getAO3URL())
-    local request_result, body_content = Http.get(HTTPQueryHandler, redirect_url)
+    local request_result, body_content = Http.get(Session, redirect_url)
     if not request_result.success then
         return {
             success = false,
@@ -188,7 +189,7 @@ end
 
 local function fetchSessionPage()
     local homepage_url = getAO3URL()
-    local request_result, root = Http.getHTML(HTTPQueryHandler, homepage_url)
+    local request_result, root = Http.getHTML(Session, homepage_url)
 
     if not request_result.success then return request_result end
 
@@ -229,7 +230,7 @@ function AO3LibClient:getWorkMetadata(work_id)
     logger.dbg("AO3Lib.koplugin: Fetching metadata for work ID: " .. tostring(work_id))
     local url = T("%1/works/%2", getAO3URL(), work_id)
 
-    local request_result, html_root = Http.getHTML(HTTPQueryHandler, url, { cookies = { view_adult = "true" } })
+    local request_result, html_root = Http.getHTML(Session, url, { cookies = { view_adult = "true" } })
 
     if not request_result.success then
         return {
@@ -293,8 +294,8 @@ local function downloadNative(self, download_link, filepath, allow_replace, befo
             file = assert(io.open(partial, "wb"))
         end,
     }
-    if HTTPQueryHandler.progress then HTTPQueryHandler.progress(_("Downloading the EPUB from AO3…")) end
-    local ok, result = pcall(HTTPQueryHandler.performHTTPRequest, HTTPQueryHandler, request)
+    if download_progress then download_progress(_("Downloading the EPUB from AO3…")) end
+    local ok, result = pcall(Http.request, request, Session)
     local close_ok, closed, close_err = pcall(file.close, file)
     if not ok or not result.success or not close_ok or not closed then
         os.remove(partial)
@@ -368,7 +369,7 @@ function AO3LibClient:downloadEpub(source, filepath, allow_replace, before_commi
     if native.success or not Config:readSetting("html_download_fallback", false) or not source.html_link then
         return native
     end
-    if HTTPQueryHandler.progress then HTTPQueryHandler.progress(_("Downloading the HTML from AO3…")) end
+    if download_progress then download_progress(_("Downloading the HTML from AO3…")) end
     local partial, temp_err = staging
     if not partial then
         partial, temp_err = require("ao3lib.core.tempfile").reserve(filepath .. ".ao3-")
@@ -380,7 +381,7 @@ function AO3LibClient:downloadEpub(source, filepath, allow_replace, before_commi
     local function fetch(url, is_image)
         assert(type(url) == "string" and url:match("^https?://"), _("Invalid HTML or image URL"))
         local chunks, size = {}, 0
-        local result = HTTPQueryHandler:performHTTPRequest({
+        local result = Http.request({
             url = url,
             download_timeout = not is_image,
             sink = function(chunk)
@@ -391,7 +392,7 @@ function AO3LibClient:downloadEpub(source, filepath, allow_replace, before_commi
                 end
                 return 1
             end,
-        })
+        }, Session)
         if not result.success and not is_image then fetch_failure = result end
         assert(result.success, result.error or _("HTML download failed"))
         return table.concat(chunks)
@@ -410,7 +411,7 @@ function AO3LibClient:downloadEpub(source, filepath, allow_replace, before_commi
             source.id,
             fetch,
             source.html_link,
-            HTTPQueryHandler.progress
+            download_progress
         )
     end)
     if not ok then
@@ -472,7 +473,7 @@ function AO3LibClient:searchByParameters(parameters, page_no)
     local url = global_search and string.format("%s/works/search?commit=Search&%s", getAO3URL(), queryString)
         or string.format("%s/works?commit=Sort+and+Filter&%s", getAO3URL(), queryString)
 
-    local response_result, root = Http.getHTML(HTTPQueryHandler, url)
+    local response_result, root = Http.getHTML(Session, url)
 
     if not response_result.success then
         return {
@@ -513,7 +514,7 @@ function AO3LibClient:getFavoriteTagState(name)
     if not path then return { success = false, error = _("Invalid tag name.") } end
     local status = requireLogin(self:getSessionStatus(), _("Please sign in to manage favorite tags."))
     if not status.success then return status end
-    local result, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. path)
+    local result, root = Http.getHTML(Session, getAO3URL() .. path)
     if not result.success then return result end
 
     if Parser.isLoggedOut(root) then
@@ -544,12 +545,12 @@ function AO3LibClient:setFavoriteTag(name, want_favorite)
         data._method = "delete"
     end
 
-    local headers = HTTPQueryHandler:getDefaultHeaders()
+    local headers = Session.getDefaultHeaders()
     headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
     headers.Accept = "application/json, text/javascript, */*; q=0.01"
     headers["X-Requested-With"] = "XMLHttpRequest"
     headers["X-CSRF-Token"] = token.token
-    local result, body = Http.postForm(HTTPQueryHandler, getAO3URL() .. state.action, data, { headers = headers })
+    local result, body = Http.postForm(Session, getAO3URL() .. state.action, data, { headers = headers })
     if not result.success then
         if result.status == 422 then
             return {
@@ -588,8 +589,7 @@ local function mutedUsers(status, silent)
             return { success = false, error = _("AO3 returned invalid mute-list pagination.") }
         end
         seen[page] = true
-        local result, root =
-            Http.getHTML(HTTPQueryHandler, getAO3URL() .. "/users/" .. username .. "/muted/users?page=" .. page)
+        local result, root = Http.getHTML(Session, getAO3URL() .. "/users/" .. username .. "/muted/users?page=" .. page)
         if not result.success then return result end
         local entries, next_page = require("ao3lib.ao3.muted_users").page(root, username)
         if not entries then return { success = false, error = _("AO3 returned an unexpected muted-users page.") } end
@@ -633,7 +633,7 @@ function AO3LibClient:setMutedUser(name, want_muted)
     local base = "/users/" .. list.username .. "/muted/users"
     local confirm = want_muted and (base .. "/confirm_mute?muted_id=" .. urlEncode(name))
         or (base .. "/" .. existing.id .. "/confirm_unmute")
-    local response, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. confirm)
+    local response, root = Http.getHTML(Session, getAO3URL() .. confirm)
     if not response.success then return response end
     local action = require("ao3lib.ao3.muted_users").confirm(root, base, not want_muted)
     if not action then return { success = false, error = _("AO3 did not provide the expected mute confirmation.") } end
@@ -642,9 +642,9 @@ function AO3LibClient:setMutedUser(name, want_muted)
     local fields = { authenticity_token = token.token }
     if not want_muted then fields._method = "delete" end
 
-    local headers = HTTPQueryHandler:getDefaultHeaders()
+    local headers = Session.getDefaultHeaders()
     headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
-    response = Http.postForm(HTTPQueryHandler, getAO3URL() .. action, fields, { headers = headers })
+    response = Http.postForm(Session, getAO3URL() .. action, fields, { headers = headers })
     if not response.success then return response end
     local updated = self:getMutedUsers()
     if not updated.success then return updated end
@@ -667,7 +667,7 @@ function AO3LibClient:searchByTag(tag_name, sort_by, page_no)
     if not path then return { success = false, error = _("Invalid tag name.") } end
     local url = getAO3URL() .. path .. T("?page=%1&work_search[sort_column]=%2", page, sort_column)
 
-    local request_result, root = Http.getHTML(HTTPQueryHandler, url)
+    local request_result, root = Http.getHTML(Session, url)
 
     if not request_result.success then
         return {
@@ -711,7 +711,7 @@ function AO3LibClient:searchForTags(search_query, tag_type)
         tag_type
     )
 
-    local request_result, html_root = Http.getHTML(HTTPQueryHandler, url)
+    local request_result, html_root = Http.getHTML(Session, url)
 
     if not request_result.success then
         return {
@@ -736,7 +736,7 @@ function AO3LibClient:getWorksFromSeries(series_id, page_no)
     page_no = page_no or 1
     local url = T("%1/series/%2?page=%3", getAO3URL(), series_id, page_no)
 
-    local request_result, root = Http.getHTML(HTTPQueryHandler, url)
+    local request_result, root = Http.getHTML(Session, url)
 
     if not request_result.success then
         return {
@@ -765,7 +765,7 @@ function AO3LibClient:getWorksFromCollection(collection_id, page_no)
     page_no = page_no or 1
     local url = T("%1/collections/%2/works?page=%3", getAO3URL(), collection_id, page_no)
 
-    local request_result, root = Http.getHTML(HTTPQueryHandler, url)
+    local request_result, root = Http.getHTML(Session, url)
 
     if not request_result.success then
         return {
@@ -790,7 +790,7 @@ function AO3LibClient:getBookmarksFromCollection(collection_id, page_no)
     page_no = tonumber(page_no) or 1
     if page_no < 1 or page_no % 1 ~= 0 then return { success = false, error = _("Invalid page.") } end
     local result, root =
-        Http.getHTML(HTTPQueryHandler, getAO3URL() .. "/collections/" .. collection_id .. "/bookmarks?page=" .. page_no)
+        Http.getHTML(Session, getAO3URL() .. "/collections/" .. collection_id .. "/bookmarks?page=" .. page_no)
     if not result.success then return { success = false, error = result.error } end
     return { success = true, works = BookmarkParser.parseUserBookmarks(root) }
 end
@@ -799,7 +799,7 @@ function AO3LibClient:getCollectionInfo(collection_id)
     if not tostring(collection_id or ""):match("^[%w_%-]+$") then
         return { success = false, error = _("Invalid collection ID.") }
     end
-    local response, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. "/collections/" .. collection_id)
+    local response, root = Http.getHTML(Session, getAO3URL() .. "/collections/" .. collection_id)
     if not response.success then return { success = false, error = response.error } end
 
     local info = CollectionParser.parseCollection(root, collection_id)
@@ -830,7 +830,7 @@ function AO3LibClient:getWorksFromUserPage(username, pseud, category, fandom_id,
 
     url = url .. "?" .. pageQuery(parameters)
 
-    local request_result, root = Http.getHTML(HTTPQueryHandler, url)
+    local request_result, root = Http.getHTML(Session, url)
 
     if not request_result.success then
         return {
@@ -880,7 +880,7 @@ function AO3LibClient:getWorksFromAccountHistory(marked_for_later, page_no)
 
     url = url .. "?" .. pageQuery(parameters)
 
-    local request_result, root = Http.getHTML(HTTPQueryHandler, url)
+    local request_result, root = Http.getHTML(Session, url)
 
     if not request_result.success then
         return {
@@ -907,7 +907,7 @@ function AO3LibClient:getUserSeries(username, pseud, page_no)
     )
     local url = T("%1/users/%2/pseuds/%3/series?page=%4", getAO3URL(), username, pseud, page_no)
 
-    local request_result, root = Http.getHTML(HTTPQueryHandler, url)
+    local request_result, root = Http.getHTML(Session, url)
 
     if not request_result.success then
         return {
@@ -936,7 +936,7 @@ function AO3LibClient:getUserCollections(username, page_no)
     )
     local url = T("%1/users/%2/collections?page=%3", getAO3URL(), username, page_no)
 
-    local request_result, root = Http.getHTML(HTTPQueryHandler, url)
+    local request_result, root = Http.getHTML(Session, url)
 
     if not request_result.success then
         return {
@@ -961,7 +961,7 @@ end
 function AO3LibClient:getUserData(username, pseud)
     local url = T("%1/users/%2/pseuds/%3", getAO3URL(), username, pseud)
 
-    local request_result, root = Http.getHTML(HTTPQueryHandler, url)
+    local request_result, root = Http.getHTML(Session, url)
 
     if request_result.status == 404 then
         return {
@@ -990,7 +990,7 @@ end
 function AO3LibClient:getUserPseuds(username)
     local url = T("%1/users/%2/pseuds", getAO3URL(), username)
 
-    local request_result, root = Http.getHTML(HTTPQueryHandler, url)
+    local request_result, root = Http.getHTML(Session, url)
 
     if request_result.status == 404 then
         return {
@@ -1018,7 +1018,7 @@ end
 function AO3LibClient:getAccountPseudID(username)
     local url = T("%1/users/%2/pseuds/%2/edit", getAO3URL(), username)
 
-    local request_result, root = Http.getHTML(HTTPQueryHandler, url)
+    local request_result, root = Http.getHTML(Session, url)
 
     if request_result.status == 404 then
         return {
@@ -1071,7 +1071,7 @@ function AO3LibClient:searchForUsers(search_query, page_no)
     local url =
         string.format("%s/people/search?people_search%%5Bquery%%5D=%s&page=%d", getAO3URL(), encoded_query, page_no)
 
-    local request_result, html_root = Http.getHTML(HTTPQueryHandler, url)
+    local request_result, html_root = Http.getHTML(Session, url)
 
     if not request_result.success then
         return {
@@ -1102,12 +1102,12 @@ function AO3LibClient:searchForCollections(search_query)
 
     local url = string.format("%s/autocomplete/collection_title?term=%s", getAO3URL(), encoded_query)
 
-    local headers = HTTPQueryHandler:getDefaultHeaders()
+    local headers = Session.getDefaultHeaders()
     headers["Accept"] = "application/json, text/javascript, */*; q=0.01"
     headers["X-Requested-With"] = "XMLHttpRequest"
     headers["Accept-Encoding"] = nil
 
-    local request_result, results = Http.get(HTTPQueryHandler, url, { headers = headers })
+    local request_result, results = Http.get(Session, url, { headers = headers })
 
     if not request_result.success then
         return {
@@ -1146,7 +1146,7 @@ function AO3LibClient:kudosWork(work_id)
 
     local kudos_url = T("%1/kudos.js", getAO3URL())
 
-    local request_result = Http.postForm(HTTPQueryHandler, kudos_url, {
+    local request_result = Http.postForm(Session, kudos_url, {
         ["authenticity_token"] = authenticity_token,
         ["kudo[commentable_id]"] = tostring(work_id),
         ["kudo[commentable_type]"] = "Work",
@@ -1175,12 +1175,12 @@ function AO3LibClient:getHiddenTags(work_id, kind)
         return { success = false, error = _("Invalid tag request.") }
     end
 
-    local headers = HTTPQueryHandler:getDefaultHeaders()
+    local headers = Session.getDefaultHeaders()
     headers.Accept = "text/javascript"
     -- Rails protects JavaScript GET responses from non-XHR requests too.
     headers["X-Requested-With"] = "XMLHttpRequest"
     local url = getAO3URL() .. "/tags/show_hidden.js?creation_type=Work&creation_id=" .. work_id .. "&tag_type=" .. kind
-    local result, body = Http.get(HTTPQueryHandler, url, { headers = headers })
+    local result, body = Http.get(Session, url, { headers = headers })
     if not result.success then return result end
     local fragment = require("ao3lib.ao3.hidden_tags").fragment(body, tostring(work_id), kind)
     if not fragment then
@@ -1203,7 +1203,7 @@ function AO3LibClient:getComments(work_id, chapter_id, page_no, thread_id)
     if not path then return { success = false, error = _("Invalid work or chapter ID.") } end
     local page = math.max(1, math.floor(tonumber(page_no) or 1))
     local result, root = Http.getHTML(
-        HTTPQueryHandler,
+        Session,
         getAO3URL() .. path .. "?show_comments=true&page=" .. page,
         { cookies = { view_adult = "true" } }
     )
@@ -1233,7 +1233,7 @@ function AO3LibClient:commentOnWork(content, work_id, chapter_id, parent_id)
     -- Using the dedicated new form makes accepted posts redirect to /comments/ID,
     -- including moderated posts. A redirect to login is never treated as success.
     local form_url = getAO3URL() .. path .. "/new"
-    local fetched, root = Http.getHTML(HTTPQueryHandler, form_url, { cookies = { view_adult = "true" } })
+    local fetched, root = Http.getHTML(Session, form_url, { cookies = { view_adult = "true" } })
     if not fetched.success then return fetched end
 
     local form = Comments.form(root, parent_id or chapter_id or work_id, path)
@@ -1250,15 +1250,11 @@ function AO3LibClient:commentOnWork(content, work_id, chapter_id, parent_id)
         controller_name = "comments",
         commit = "Comment",
     }
-    local headers = HTTPQueryHandler:getDefaultHeaders()
+    local headers = Session.getDefaultHeaders()
 
     headers.Referer = form_url
-    local posted = Http.postForm(
-        HTTPQueryHandler,
-        getAO3URL() .. path,
-        data,
-        { headers = headers, cookies = { view_adult = "true" } }
-    )
+    local posted =
+        Http.postForm(Session, getAO3URL() .. path, data, { headers = headers, cookies = { view_adult = "true" } })
     local location = posted.response_headers and posted.response_headers.location
     local absolute = location and require("socket.url").absolute(getAO3URL(), location)
     local id = absolute and absolute:match("^" .. getAO3URL():gsub("(%W)", "%%%1") .. "/comments/(%d+)$")
@@ -1293,7 +1289,7 @@ function AO3LibClient:markForLaterWork(work_id, later_or_read)
     -- Mark As Read True, Mark For Later False
     local kudos_url = T("%1/works/%2/%3", getAO3URL(), work_id, later_or_read and "mark_as_read" or "mark_for_later")
 
-    local request_result = Http.postForm(HTTPQueryHandler, kudos_url, {
+    local request_result = Http.postForm(Session, kudos_url, {
         ["authenticity_token"] = authenticity_token,
         ["_method"] = "patch",
     })
@@ -1343,13 +1339,13 @@ function AO3LibClient:setSubscription(kind, target_id, subscription_id)
         }
     end
 
-    local headers = HTTPQueryHandler:getDefaultHeaders()
+    local headers = Session.getDefaultHeaders()
     headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
     headers["Accept"] = "application/json, text/javascript, */*; q=0.01"
     headers["X-Requested-With"] = "XMLHttpRequest"
     headers["X-CSRF-Token"] = authenticity_token
 
-    local result, response_text = Http.postForm(HTTPQueryHandler, url, form, { headers = headers })
+    local result, response_text = Http.postForm(Session, url, form, { headers = headers })
 
     if result.success and result.status == 201 then
         local json = require("dkjson")
@@ -1399,7 +1395,7 @@ function AO3LibClient:getSubscriptionTarget(kind, value)
     if not path then return { success = false, error = _("Invalid subscription target.") } end
     local status = requireLogin(self:getSessionStatus(), _("Please sign in to manage subscriptions."))
     if not status.success then return status end
-    local result, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. path)
+    local result, root = Http.getHTML(Session, getAO3URL() .. path)
     if not result.success then return result end
     local target = parser.form(root, kind)
     if not target then
@@ -1420,7 +1416,7 @@ function AO3LibClient:getSubscriptions(page_no, kind)
     local page = math.max(1, math.floor(tonumber(page_no) or 1))
     local url = getAO3URL() .. "/users/" .. urlEncode(status.username) .. "/subscriptions?page=" .. page
     if kind then url = url .. "&type=" .. filters[kind] end
-    local result, root = Http.getHTML(HTTPQueryHandler, url)
+    local result, root = Http.getHTML(Session, url)
     if not result.success then return result end
     return require("ao3lib.ao3.subscriptions").list(root, Parser.parseFromHTML, page)
         or {
@@ -1441,7 +1437,7 @@ local function getBookmarkEntries(kind, id, page)
     page = tonumber(page) or 1
     if page < 1 or page % 1 ~= 0 then return { success = false, error = _("Invalid page.") } end
     local result, root = Http.getHTML(
-        HTTPQueryHandler,
+        Session,
         getAO3URL() .. "/" .. (kind == "work" and "works" or "series") .. "/" .. id .. "/bookmarks?page=" .. page
     )
     if not result.success then return { success = false, error = result.error } end
@@ -1463,7 +1459,7 @@ function AO3LibClient:getUsersWorkBookmark(work_id)
 
     local url = T("%1/works/%2/bookmarks", getAO3URL(), work_id)
 
-    local result, root = Http.getHTML(HTTPQueryHandler, url)
+    local result, root = Http.getHTML(Session, url)
 
     if not result.success then
         return {
@@ -1481,7 +1477,7 @@ function AO3LibClient:getUsersWorkBookmark(work_id)
     end
 
     local bookmark_form_url = getAO3URL() .. href
-    local result, root = Http.getHTML(HTTPQueryHandler, bookmark_form_url)
+    local result, root = Http.getHTML(Session, bookmark_form_url)
 
     if not result.success then
         return {
@@ -1504,7 +1500,7 @@ function AO3LibClient:getUsersSeriesBookmark(series_id)
     if not tostring(series_id or ""):match("^%d+$") then return { success = false, error = _("Invalid series ID.") } end
     local status = requireLogin(self:getSessionStatus(), _("Please sign in to manage bookmarks."))
     if not status.success then return status end
-    local result, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. "/series/" .. series_id)
+    local result, root = Http.getHTML(Session, getAO3URL() .. "/series/" .. series_id)
     if not result.success then return { success = false, error = result.error } end
 
     local bookmark_data, bookmark_id = BookmarkParser.parseSeriesBookmark(root, series_id)
@@ -1550,11 +1546,11 @@ function AO3LibClient:updateBookmark(work_id, bookmark_id, notes, tags, collecti
         form_data["bookmark[pseud_id]"] = tostring(pseud_result.pseud_id)
     end
 
-    local headers = HTTPQueryHandler:getDefaultHeaders()
+    local headers = Session.getDefaultHeaders()
     headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
     headers["X-CSRF-Token"] = authenticity_token
 
-    local result, body_content = Http.postForm(HTTPQueryHandler, url, form_data, { headers = headers })
+    local result, body_content = Http.postForm(Session, url, form_data, { headers = headers })
 
     if result.success and (result.status == 302 or result.status == 200) then
         local error_message = BookmarkParser.formError(body_content)
@@ -1591,11 +1587,11 @@ function AO3LibClient:deleteBookmark(bookmark_id)
         ["_method"] = "delete",
     }
 
-    local headers = HTTPQueryHandler:getDefaultHeaders()
+    local headers = Session.getDefaultHeaders()
     headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
     headers["X-CSRF-Token"] = authenticity_token
 
-    local result = Http.postForm(HTTPQueryHandler, url, form_data, { headers = headers })
+    local result = Http.postForm(Session, url, form_data, { headers = headers })
 
     if result.success and result.status == 302 then return {
         success = true,
@@ -1605,78 +1601,6 @@ function AO3LibClient:deleteBookmark(bookmark_id)
         success = false,
         error = result.error or T(_("Failed to update bookmark. Status: %1"), result.status or _("unknown error")),
     }
-end
-
--- HTTPQueryHandler
-HTTPQueryHandler.cookies = {}
-
-local CookieJar = require("ao3lib.ao3.cookies")
-
-function HTTPQueryHandler:saveCookiesToConfig()
-    if self.in_worker then
-        self.cookies_dirty = true
-        return
-    end
-    Config:saveSetting("cookies", self.cookies)
-end
-
-function HTTPQueryHandler:loadCookiesFromConfig()
-    if self.in_worker then return end
-    local savedCookies = Config:readSetting("cookies")
-    if savedCookies then self.cookies = savedCookies end
-end
-
-function HTTPQueryHandler:getCookies(custom_cookies, url)
-    self:loadCookiesFromConfig()
-    local cookieHeader = {}
-    local request_domain = url:match("^(https?://[^/]+)")
-    local cookies_for_this_domain = self.cookies[request_domain] or {}
-
-    for __, cookie in pairs(cookies_for_this_domain) do
-        if CookieJar.matches(cookie, url) then table.insert(cookieHeader, T("%1=%2", cookie.name, cookie.value)) end
-    end
-
-    if custom_cookies then
-        for key, value in pairs(custom_cookies) do
-            table.insert(cookieHeader, T("%1=%2", key, value))
-        end
-    end
-
-    return table.concat(cookieHeader, "; ")
-end
-
-function HTTPQueryHandler:setCookies(response_headers, request_url)
-    local request_domain = request_url:match("^(https?://[^/]+)")
-    if response_headers["set-cookie"] then
-        local set_cookie_value = response_headers["set-cookie"]
-        local parsed_cookies = CookieJar.parse(set_cookie_value, request_url)
-
-        for _, current_cookie in ipairs(parsed_cookies) do
-            if not self.cookies[request_domain] then self.cookies[request_domain] = {} end
-            if CookieJar.expired(current_cookie) then
-                self.cookies[request_domain][current_cookie.name] = nil
-            else
-                self.cookies[request_domain][current_cookie.name] = current_cookie
-            end
-        end
-
-        self:saveCookiesToConfig()
-    end
-end
-
-function HTTPQueryHandler.getDefaultHeaders()
-    return {
-        ["User-Agent"] = "Mozilla/5.0 (platform; rv:gecko-version) Gecko/gecko-trail Firefox/firefox-version",
-        ["Accept"] = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        ["Accept-Language"] = "en-US,en;q=0.5",
-        ["Sec-GPC"] = 1,
-        ["Connection"] = "keep-alive",
-        ["DNT"] = "1", -- Do Not Track
-    }
-end
-
-function HTTPQueryHandler:performHTTPRequest(request, retries)
-    return Http.request(request, self, retries)
 end
 
 local payloads = {
@@ -1733,7 +1657,7 @@ for name, operation in pairs(AO3LibClient) do
     AO3LibClient[name] = function(...)
         if name == "startLoggedInSession" or name == "endLoggedInSession" then notifyAccountCaches("invalidate") end
         local Background = require("ao3lib.ao3.background")
-        if not HTTPQueryHandler.in_worker and Background.available() then
+        if not Session.inWorker() and Background.available() then
             assert(coroutine.running(), "AO3 request requires a network continuation")
             local args = { n = select("#", ...), ... }
             local staged, reservation
@@ -1745,18 +1669,17 @@ for name, operation in pairs(AO3LibClient) do
                 end
                 staged = reservation .. ".part"
             end
-            local cookies = Config:readSetting("cookies", {})
+            local cookies = Session.loadCookies()
             local packet, err = Background.await(function(progress)
-                HTTPQueryHandler.in_worker = true
-                HTTPQueryHandler.cookies = cookies
-                if staged then HTTPQueryHandler.progress = progress end
+                Session.beginWorker(cookies)
+                if staged then download_progress = progress end
                 local result
                 if staged then
                     result = operation(args[1], args[2], args[3], args[4], nil, staged)
                 else
                     result = operation(unpack(args, 1, args.n))
                 end
-                return { result = result, cookies = HTTPQueryHandler.cookies_dirty and HTTPQueryHandler.cookies or nil }
+                return { result = result, cookies = Session.changedCookies() }
             end, {
                 progress = staged ~= nil,
                 text = (name:match("^get") or name:match("^search") or staged)
@@ -1772,10 +1695,7 @@ for name, operation in pairs(AO3LibClient) do
             if not packet then
                 return { success = false, unexpected_response = true, error = err or _("AO3 request failed.") }
             end
-            if packet.cookies and not Background.isDetached() then
-                HTTPQueryHandler.cookies = packet.cookies
-                Config:saveSetting("cookies", packet.cookies)
-            end
+            if packet.cookies and not Background.isDetached() then Session.saveCookies(packet.cookies) end
             local result = packet.result
             if staged and result and result.success then
                 local allowed, reason = true
