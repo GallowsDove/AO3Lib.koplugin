@@ -23,7 +23,7 @@ local Fanfic = WidgetContainer:extend{
 function Fanfic:init()
     require("ao3lib.ui.icons").install()
     require("ao3lib.library.delete_hooks").install()
-    DownloadedFanfics.load() -- Reader activation needs saved chapter progress.
+    DownloadedFanfics.recheckOnAccess()
     if self.ui.name == "ReaderUI" then
         local FanficReader = require("ao3lib.ui.reader")
         FanficReader.plugin_owner=self

@@ -11,7 +11,7 @@ local groups = {
 }
 local metrics = {
     {"works", _("Works")}, {"words", _("Words")}, {"finished", _("Finished works")},
-    {"unread", _("Unread works")}, {"kudos", _("Average kudos")},
+    {"unread", _("Unread works")},
 }
 local styles = {{"bars", _("Bars")}, {"table", _("Table")}, {"podium", _("Podium")}}
 
@@ -24,14 +24,12 @@ local function rank(books, group, metric)
     if metric == "finished" or metric == "unread" then
         books = require("lib/bookshelf_book_repository").applyFilter(books, {statuses={[metric]=true}})
     end
-    local history = metric == "kudos" and require("ao3lib.library.history")
     local totals, ranked = {}, {}
     for __, book in ipairs(books) do
         local fields = book._ao3_fields or {}
         local names = group == "language" and {book.lang} or fields[group]
         local value = 1
-        if metric == "words" then value = number(fields.wordcount)
-        elseif history then value = number(history.kudos(fields.id)) end
+        if metric == "words" then value = number(fields.wordcount) end
         if value and names then
             local seen = {}
             for __, name in ipairs(names) do
@@ -40,18 +38,14 @@ local function rank(books, group, metric)
                     seen[key] = true
                     local row = totals[key]
                     if not row then
-                        row = {name=name, key=key, value=0, count=0}
+                        row = {name=name, key=key, value=0}
                         totals[key] = row
                         ranked[#ranked+1] = row
                     end
                     row.value = row.value+value
-                    row.count = row.count+1
                 end
             end
         end
-    end
-    if history then
-        for __, row in ipairs(ranked) do row.value = row.value/row.count end
     end
     table.sort(ranked, function(a,b)
         if a.value == b.value then return a.key < b.key end
@@ -62,22 +56,32 @@ local function rank(books, group, metric)
     return ranked
 end
 
+local function selectedMetric(ctx)
+    local metric = Stats.get(ctx, "metric", "works")
+    for __, item in ipairs(metrics) do
+        if metric == item[1] then return metric end
+    end
+    return "works"
+end
+
 function M.render(ctx)
     local Charts = require("ao3lib.bookshelf.charts")
     local group = Stats.get(ctx, "group", "ao3_fandoms")
-    local metric = Stats.get(ctx, "metric", "works")
+    local metric = selectedMetric(ctx)
     local key = "rankings:"..group..":"..metric
     local data = Stats.tally(ctx, key, function(books) return rank(books, group, metric) end)
     if not data then return Charts.message(ctx, _("Ranking works…")) end
     if data.error then return Charts.message(ctx, _("AO3 library unavailable")) end
     if #data == 0 then
-        return Charts.message(ctx, metric == "kudos" and _("No matching works with saved kudos")
-            or _("No matching ranking data"))
+        return Charts.message(ctx, _("No matching ranking data"))
     end
     return Charts.rankings(ctx, data, Stats.get(ctx, "chart", "bars"), Stats.get(ctx, "limit", 5))
 end
 
 function M.show_settings(ctx)
+    if ctx.config and Stats.get(ctx, "metric", "works") ~= selectedMetric(ctx) then
+        ctx.config:set("ao3_metric", "works")
+    end
     Stats.settings(ctx, require("ao3lib.bookshelf.modules").rankings, function(buttons, pairsOf, option)
         pairsOf("group", groups, "ao3_fandoms")
         buttons[#buttons+1] = {{text=_("Rank by"), enabled=false}}

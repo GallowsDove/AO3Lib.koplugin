@@ -54,7 +54,9 @@ local function tick() assert(#tasks>0);table.remove(tasks,1).fn() end
 local function finish() children[forks].done=true;tick() end
 local path='/history/fanfic_history.json'
 local History=require('ao3lib.library.history')
-History.load()
+History.recheckOnAccess()
+assert(History.revision()==0 and History.flushPending() and reads==0)
+assert(not History.get('missing') and reads==1)
 local missing_reads=reads
 History.load()
 assert(reads==missing_reads,'An unchanged missing history file should not be reopened')
@@ -105,8 +107,9 @@ local external=copy(encoded[fs[path]])
 external['4'].chapter_data[1].read=false
 encoded.external=external;fs[path]='external'
 warm_reads=reads
-History.load()
-assert(reads==warm_reads+1 and not History.get('4').chapter_data[1].read,'External file changes must still reload history')
+History.recheckOnAccess()
+assert(reads==warm_reads)
+assert(not History.get('4').chapter_data[1].read and reads==warm_reads+1,'External file changes must still reload history')
 History.load();assert(reads==warm_reads+1)
 -- Updates wait without blocking and only resume after the newest snapshot wins.
 local resumed
@@ -125,6 +128,16 @@ tick();finish()
 assert(resumed and resumed[1] and coroutine.status(co)=='dead')
 assert(encoded[fs[path]]['4'].title=='Updated title' and encoded[fs[path]]['5'])
 assert(encoding_context[encodes]=='child')
+-- A cold write must merge with the existing file, even without a prior lookup.
+package.loaded['ao3lib.library.history']=nil
+History=require('ao3lib.library.history')
+local cold_reads=reads
+History.add{id='6'}
+assert(reads==cold_reads+1 and History.get('5') and History.getAll()['6'])
+assert(History.flushPending() and encoded[fs[path]]['5'] and reads==cold_reads+1)
+package.loaded['ao3lib.library.history']=nil
+History=require('ao3lib.library.history')
+assert(History.get('5') and History.get('6') and reads==cold_reads+2)
 io,os=real_io,real_os
 print('PASS: zero page-turn serialization/I/O; immediate progress/revision; coalescing; stale worker/delete protection; reload safety; failed child/fork; close/suspend checkpoint')
 print('PASS: warm reader opens avoid history parsing; cache tracks background saves and external changes')

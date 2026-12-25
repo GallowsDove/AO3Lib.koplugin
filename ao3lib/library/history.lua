@@ -5,13 +5,13 @@ local lfs = require("libs/libkoreader-lfs")
 
 local DownloadedFanfics = {}
 
-local history_file_path = Persistent.path("fanfic_history.json")
+local history_file_path
 local downloaded_fanfics = {}
 local revision = 0
 local progress_dirty, save_scheduled, worker
 local waiters = {}
 local startBackgroundSave
-local loaded_stamp
+local loaded_stamp, recheck
 local function historyStamp()
     local s = lfs.attributes(history_file_path)
     if not s then return "missing" end
@@ -23,6 +23,17 @@ function DownloadedFanfics.revision() return revision end
 local deepcopy = require("ao3lib.core.table").deepCopy
 
 local Fields = require("ao3lib.library.fields")
+
+-- Reader and FileManager share this module. Check for external changes
+-- on the next access, without statting the file for every book in a card.
+function DownloadedFanfics.recheckOnAccess()
+    recheck = true
+end
+
+-- Revision checks and clean flushes must not read the history file.
+local function ensureLoaded()
+    if recheck or not loaded_stamp then DownloadedFanfics.load() end
+end
 
 local function writeHistory(destination, temporary)
     local content, encode_err = json.encode(downloaded_fanfics, { indent = true })
@@ -61,6 +72,7 @@ end
 -- Explicit shutdown and recovery checkpoints remain synchronous. An older
 -- worker can only publish through the parent, which checks its revision.
 function DownloadedFanfics.save()
+    ensureLoaded()
     revision = revision + 1
     if save_scheduled then
         require("ui/uimanager"):unschedule(startBackgroundSave)
@@ -182,7 +194,9 @@ end
 function DownloadedFanfics.load()
     -- Reader/FileManager instances share this module. Do not replace pending
     -- in-memory progress with an older on-disk snapshot during a reader switch.
+    recheck = false
     if progress_dirty then return end
+    history_file_path = history_file_path or Persistent.path("fanfic_history.json")
     local stamp = historyStamp()
     if loaded_stamp == stamp then return end
     local file, err = io.open(history_file_path, "r")
@@ -215,29 +229,20 @@ end
 
 -- Get all downloaded fanfics
 function DownloadedFanfics.getAll()
+    ensureLoaded()
     return deepcopy(downloaded_fanfics)
 end
 
 -- Saved state only; callers must establish file identity separately.
--- Statistics only need scalar fields, not copies of whole chapter histories.
-function DownloadedFanfics.counters(fanficId)
-    local work = downloaded_fanfics[tostring(fanficId)]
-    if not work then return {} end
-    return {kudos=work.kudos, bookmarks=work.bookmarks, comments=work.comments, hits=work.hits}
-end
-
-function DownloadedFanfics.kudos(fanficId)
-    local work = downloaded_fanfics[tostring(fanficId)]
-    return work and work.kudos
-end
-
 function DownloadedFanfics.get(fanficId)
+    ensureLoaded()
     return deepcopy(downloaded_fanfics[tostring(fanficId)])
 end
 
 -- Identity has already been verified from the EPUB. History contributes
 -- reading progress and richer online metadata, never identity.
 function DownloadedFanfics.rememberLocal(work, defer_save)
+    ensureLoaded()
     local id = tostring(work.id)
     local current = downloaded_fanfics[id]
     local merged = current and deepcopy(current) or deepcopy(work)
@@ -275,6 +280,7 @@ end
 
 -- Add a new fanfic to the downloaded list
 function DownloadedFanfics.add(fanfic)
+    ensureLoaded()
     Fields.normalize(fanfic, {"fandoms", "relationships", "characters", "tags"})
     downloaded_fanfics[tostring(fanfic.id)] = fanfic
     changed(true)
@@ -283,6 +289,7 @@ end
 
 -- Update an existing fanfic in the downloaded list
 function DownloadedFanfics.update(fanfic, notSave)
+    ensureLoaded()
     Fields.normalize(fanfic, {"fandoms", "relationships", "characters", "tags"})
     downloaded_fanfics[tostring(fanfic.id)] = fanfic
     changed(not notSave)
@@ -291,6 +298,7 @@ end
 
 -- Delete a fanfic from the downloaded list
 function DownloadedFanfics.delete(fanficId)
+    ensureLoaded()
     if not downloaded_fanfics[tostring(fanficId)] then
         return false
     end
@@ -300,6 +308,7 @@ function DownloadedFanfics.delete(fanficId)
 end
 
 function DownloadedFanfics.markChapterAsRead(fanficId, chapter_id)
+    ensureLoaded()
     local work = downloaded_fanfics[tostring(fanficId)]
     if not work or not work.chapter_data or not work.chapter_data[chapter_id] then return nil end
     if not work.chapter_data[chapter_id].read then
@@ -312,6 +321,7 @@ function DownloadedFanfics.markChapterAsRead(fanficId, chapter_id)
 end
 
 function DownloadedFanfics.markWorkAsRead(fanficId)
+    ensureLoaded()
     local work = downloaded_fanfics[tostring(fanficId)]
     if not work then return nil end
     if not work.read then
@@ -324,6 +334,7 @@ function DownloadedFanfics.markWorkAsRead(fanficId)
 end
 
 function DownloadedFanfics.checkIfStored(fanficId)
+    ensureLoaded()
     local work = downloaded_fanfics[tostring(fanficId)]
     if not work then return end
     local epub = require("ao3lib.library.epub").read(work.path)
@@ -335,6 +346,7 @@ end
 
 
 function DownloadedFanfics.relocate(id, oldPath, newPath, defer_save)
+    ensureLoaded()
     local work = downloaded_fanfics[tostring(id)]
     if not work or (work.path ~= oldPath and work.path ~= newPath) then
         return nil, "AO3 record changed since preview"

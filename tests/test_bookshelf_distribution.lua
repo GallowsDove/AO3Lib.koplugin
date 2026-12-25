@@ -191,7 +191,6 @@ assert(#matches==1 and matches[1].filepath=="last.epub")
 
 -- Rankings share the chart renderer and the per-card source/filter controls.
 mod=cards.rankings
-stub("ao3lib.library.history",{kudos=function(id) return ({["1"]="1,201",["2"]="0"})[id] end})
 local Repo=require("lib/bookshelf_book_repository")
 Repo.applyFilter=function(list,f)
     if f.test then return {list[3]} end
@@ -226,7 +225,7 @@ ctx.config.ao3_metric="words"
 assert(ranking().labels[3][1]=="1,500")
 ctx.config.ao3_metric="kudos"
 result=ranking()
-assert(result.labels[2][1]=="Beta" and result.labels[6][1]=="600.5" and #result.labels==6)
+assert(result.labels[2][1]=="Alpha" and result.labels[3][1]=="3", "Obsolete metrics fall back to works")
 ctx.config.ao3_metric="finished"
 result=ranking()
 assert(result.labels[2][1]=="Alpha" and result.labels[5][1]=="Beta")

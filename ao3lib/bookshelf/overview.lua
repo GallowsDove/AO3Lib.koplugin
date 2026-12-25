@@ -14,7 +14,6 @@ local metrics = {
     {"unread_chapters", _("Unread chapters")}, {"remaining", _("Time left")}, {"pace", _("Est. WPM")},
     {"average", _("Words / work")}, {"median", _("Median words")}, {"per_chapter", _("Words / chapter")},
     {"longest", _("Longest (words)")}, {"shortest", _("Shortest (words)")},
-    {"kudos", _("Kudos")}, {"bookmarks", _("Bookmarks")}, {"comments", _("Comments")}, {"hits", _("Hits")},
 }
 local labels = {}
 for __, metric in ipairs(metrics) do labels[metric[1]] = metric[2] end
@@ -94,8 +93,6 @@ local function summarize(books, keys)
         want[key] = true
         if unique[key] then sets[key]={}; totals[key]=0 end
     end
-    local social = want.kudos or want.bookmarks or want.comments or want.hits
-    local history = social and require("ao3lib.library.history")
     local repo = require("lib/bookshelf_book_repository")
     for __, status in ipairs({"finished", "unread"}) do
         if want[status] then totals[status]=#repo.applyFilter(books, {statuses={[status]=true}}) end
@@ -136,9 +133,6 @@ local function summarize(books, keys)
         if want.unread_chapters and chapters then
             local progress = require("ao3lib.bookshelf.metadata").get(book.filepath, true, f)
             add(totals, "unread_chapters", progress.unread_chapters)
-        end
-        if social then
-            for key, value in pairs(history.counters(f.id)) do add(totals, key, number(value)) end
         end
     end
     if known > 0 then totals.average = totals.words/known end

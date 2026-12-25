@@ -61,6 +61,7 @@ local work = { id = '123', path = '/books/test.epub', title = 'Test', author = '
 local updates = 0
 stub('ao3lib.library.epub', { read = function(path) if path == work.path then return work end end })
 stub('ao3lib.library.history', {
+    recheckOnAccess = function() end,
     rememberLocal = function(epub) return epub end,
     checkIfStored = function(id) if id == work.id then return work end end,
     update = function() updates = updates + 1 end,
@@ -113,7 +114,6 @@ local plugin = Fanfic:extend{ ui = fm, menu_stack = {} }
 fm.name = 'FileManager'
 fm.menu = { registerToMainMenu = function() end }
 plugin.onDispatcherRegisterActions = function() end
-require('ao3lib.library.history').load = function() end
 assert(fm.file_chooser == nil and fm.row_builder == nil)
 plugin:init()
 assert(type(fm.row_builder) == 'function', 'AO3 action must register before file_chooser exists')
