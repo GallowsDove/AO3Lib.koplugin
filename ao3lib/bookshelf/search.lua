@@ -78,12 +78,15 @@ local function lookup(repo, fp, fields, words)
         end
         if not matches(text, words) then return end
     end
+    -- Results escape to Bookshelf. Detach borrowed authors only for matches.
+    if book.authors == data.ao3_authors then book.authors = copy(book.authors) end
     return book
 end
 
 function M.append(repo, out, query, limit)
     local time = package.loaded["ui/time"]
     local started = time and time.now and time.to_ms and time.now()
+    local catalog, fallback = Metadata.lookupCounts()
     local before, reused, built = #out, hits, misses
     local tags_off = require("lib/bookshelf_settings_store").read("search_include_genres") == false
     local now = repo.cacheEpoch and repo.cacheEpoch()
@@ -116,8 +119,9 @@ function M.append(repo, out, query, limit)
     last_hits, last_misses, last_added = hits - reused, misses - built, #out - before
     last_ms = started and time.to_ms(time.now() - started)
     if last_ms then
-        require("ao3lib.core.logger").perf("bookshelf search: hits=%d misses=%d added=%d cached=%d bytes=%d elapsed_ms=%.2f",
-            last_hits, last_misses, last_added, count, bytes, last_ms)
+        local used, reads = Metadata.lookupCounts()
+        require("ao3lib.core.logger").perf("bookshelf search: hits=%d misses=%d added=%d cached=%d bytes=%d elapsed_ms=%.2f catalog_hits=%d epub_reads=%d",
+            last_hits, last_misses, last_added, count, bytes, last_ms, used-catalog, reads-fallback)
     end
 end
 

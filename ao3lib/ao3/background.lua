@@ -20,13 +20,15 @@ function M.available()
     return type(ffiutil.runInSubProcess)=='function' and type(ffiutil.isSubProcessDone)=='function'
         and type(ffiutil.terminateSubProcess)=='function'
 end
-local function readResult(path)
+local function readResult(path,dict)
     local f=assert(io.open(path,'rb'))
     local size=f:seek('end');f:seek('set',0)
     if not size or size>64*1024*1024 then f:close();error('Background result exceeds size limit') end
     local bytes=f:read('*a');f:close()
     local read=logger.isPerformance() and logger.nowMs()
-    return require('string.buffer').decode(bytes),size,read
+    local buffer=require('string.buffer')
+    if dict then return buffer.new{dict=dict}:set(bytes):decode(),size,read end
+    return buffer.decode(bytes),size,read
 end
 function M.run(task,done,options)
     options=options or {}
@@ -72,10 +74,18 @@ function M.run(task,done,options)
         local ok,value=pcall(task,report)
         local packet={ok=ok}
         if ok then packet.value=value else packet.error=tostring(value) end
-        local encoded=require('string.buffer').encode(packet)
+        local encoding=started and logger.nowMs()
+        local buffer=require('string.buffer')
+        local dict=options.result_dict
+        local encoded=dict and buffer.new{dict=dict}:encode(packet):get() or buffer.encode(packet)
+        local writing=started and logger.nowMs()
         local file=assert(io.open(writing_path,'wb'))
         assert(file:write(encoded));assert(file:close())
         assert(os.rename(writing_path,result_path))
+        if started then
+            logger.perf("background result: bytes=%d encode_ms=%.2f write_ms=%.2f",
+                #encoded,writing-encoding,logger.nowMs()-writing)
+        end
         return true
     end)
     if not spawned or not pid then
@@ -99,7 +109,7 @@ function M.run(task,done,options)
         job.finished=true
         if job.cancelled then clean();return end
         local finished=started and logger.nowMs()
-        local ok,result,size,read=pcall(readResult,result_path)
+        local ok,result,size,read=pcall(readResult,result_path,options.result_dict)
         local decoded=started and logger.nowMs()
         -- Consumers may atomically move a staged download before cleanup.
         if ok and type(result)=='table' and result.ok then deliver(result.value)

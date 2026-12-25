@@ -2,11 +2,21 @@
 -- repository/sidecar fixtures provide local books without KOReader's UI.
 package.path = './?.lua;../bookshelf.koplugin/?.lua;' .. package.path
 local function stub(name, value) package.loaded[name] = value end
-stub('gettext', function(s) return s end)
+local translations = 0
+stub('gettext', function(s) translations=translations+1; return s end)
+local Fields = require('ao3lib.bookshelf.fields')
+assert(Fields.label('ao3_tags','complete')=='complete' and translations==0)
+assert(Fields.label('ao3_completion','complete')=='Complete')
+assert(Fields.label('ao3_unread','read')=='All downloaded chapters read')
+local initial_translations = translations
+assert(Fields.label('ao3_completion','unknown')=='Unknown')
+assert(Fields.label('ao3_unread','other')=='other' and translations==initial_translations)
 stub('lib/bookshelf_i18n', {gettext=function(s) return s end})
 local epubs, saved, sidecars = {}, {}, {}
 local reads, sidecar_reads, revision = 0, 0, 1
-stub('ao3lib.library.epub', {read=function(fp)
+local borrowed = 0
+stub('ao3lib.library.epub', {read=function(fp,_,borrow)
+    if borrow then borrowed=borrowed+1 end
     reads = reads+1
     if fp == '/broken.epub' then error('Corrupt archive') end
     return epubs[fp]
@@ -164,7 +174,13 @@ local before = Filter.signature(filter)
 revision=revision+1
 assert(Filter.signature(authors_only)==authors_signature,'Chapter progress must preserve author-only orders')
 assert(Filter.signature(filter) ~= before, 'Reading-state changes must invalidate filtered orders')
+local prior_borrowed = borrowed
 local choices = Repo.distinctFilterValues('ao3_authors')
+assert(borrowed>prior_borrowed and choices[1].sort_key==nil)
+epubs[fp3].tags={'zebra','apple','Banana'}
+local tags=Repo.distinctFilterValues('ao3_tags')
+assert(tags[1].label=='apple' and tags[2].label=='Banana' and tags[#tags].label=='zebra')
+epubs[fp3].tags=nil
 assert(#choices==3 and choices[1].value=='Anonymous' and choices[2].value=='Coauthor')
 assert(choices[3].value=='Writer' and choices[3].count==2)
 local counts = Repo.filterValueCounts('ao3_fandoms', {ao3_fandoms={['Fandom B']=true}, ao3_completion={complete=true}})
@@ -183,7 +199,15 @@ Repo.cacheEpoch = function() return epoch end
 Epub.revision = function() return version end
 assert(Filter.signature(authors_only)~=authors_signature,'EPUB changes must expire metadata filters')
 Epub.isCurrent = function(fp) return not stale[fp] end
+epubs[fp2].authors={'Writer'}
+epubs[fp2]._ao3_lists_normalized=true
+prior_borrowed=borrowed
 local results = Repo.searchBooks('First Fandom A')
+assert(borrowed>prior_borrowed)
+local matched=Repo.searchBooks('Second Fandom')
+assert(#matched==1 and matched[1].filepath==fp2)
+matched[1].authors[1]='Changed'
+assert(epubs[fp2].authors[1]=='Writer','Search exposed cached authors')
 assert(#results==1 and results[1].filepath==fp1)
 assert(#Repo.searchBooks('Coauthor')==1)
 local before = reads

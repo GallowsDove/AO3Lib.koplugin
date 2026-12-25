@@ -44,6 +44,11 @@ end
 -- Native Bookshelf records have no AO3 fields. Share one lookup across
 -- tokens, filters and covers in this UI pass, including non-AO3 EPUBs.
 local memo, tick, revision, size = {}, nil, nil, 0
+local reused, fallback = 0, 0
+function M.lookupCounts()
+    return reused, fallback
+end
+
 local function lookup(filepath)
     local epub = require("ao3lib.library.epub")
     local ui = package.loaded["ui/uimanager"]
@@ -55,8 +60,16 @@ local function lookup(filepath)
             return memo[filepath] or nil
         end
     end
-    local work = epub.read(filepath)
-    local fields = work and M.fromWork(work)
+    -- Avoid loading the source registry for standalone metadata consumers.
+    local sources = package.loaded["ao3lib.bookshelf.sources"]
+    local fields = sources and sources.catalogFields and sources.catalogFields(filepath)
+    if fields then
+        reused = reused + 1
+    else
+        fallback = fallback + 1
+        local work = epub.read(filepath, nil, true)
+        fields = work and M.fromWork(work)
+    end
     if now and epub.revision then
         if size >= 128 then memo, size = {}, 0 end
         memo[filepath], revision, size = fields or false, epub.revision(), size + 1

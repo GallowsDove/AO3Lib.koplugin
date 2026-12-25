@@ -156,9 +156,15 @@ stub('ffi/util', {realpath=function(path) return path end})
 local cached=Epub.candidatePaths({'/home'})
 local cached_set={};for _,path in ipairs(cached) do cached_set[path]=true end
 assert(cached_set['/home/renamed.epub'] and not cached_set['/home-sibling/renamed.epub'])
+local fingerprint={}
+fingerprint.size,fingerprint.mtime,fingerprint.change=Epub.cachedFingerprint('/home/renamed.epub')
+assert(Epub.isCurrent('/home/renamed.epub',fingerprint))
 fs['/home/renamed.epub'].modification=11
+assert(not Epub.isCurrent('/home/renamed.epub',fingerprint))
 assert(not Epub.cached('/home/renamed.epub'),'A changed EPUB cannot seed a shelf')
 fs['/home/renamed.epub'].modification=10
+fingerprint.mtime=9
+assert(not Epub.isCurrent('/home/renamed.epub',fingerprint),'A refreshed parent cache must reject an older catalog')
 -- Previously cached EPUBs acquire separate category values without modifying
 -- the book, while the negative cache and current-schema entries stay warm.
 persistent.preface_v1['/home/renamed.epub'].metadata_version=3

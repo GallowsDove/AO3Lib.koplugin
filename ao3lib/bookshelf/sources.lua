@@ -208,6 +208,9 @@ local function buildRecords(bootstrap_paths)
                 local now=logger.nowMs()
                 native_ms,mark=native_ms+now-mark,now
             end
+            if borrow and Epub.cachedFingerprint then
+                defaults.size,defaults.mtime,defaults.change=Epub.cachedFingerprint(path)
+            end
             record._ao3_defaults=defaults
             record._ao3_fields=Metadata.fromWork(work)
             if started then fields_ms=fields_ms+logger.nowMs()-mark end
@@ -321,6 +324,7 @@ function M.install(repository)
                 local paths=Roots.configured()
                 return Epub.candidatePaths(paths)
             end,
+            summaries=Epub.cachedSummaries,
             build=buildRecords,refresh=refreshRecords,byTitle=byTitle,specs=groups,
             filtered=function(query)
                 return original(query.source,query.filter,nil,0,nil,{light_only=true}) or {}
@@ -409,6 +413,16 @@ function M.install(repository)
     Repo._fanfic_sources_installed=true
     if cache then ensureScan(false); if state.busy then warmCache() end end
     return true
+end
+
+-- Native Bookshelf records have no attached fields. Consult only the
+-- published catalog; a lookup must never schedule discovery or a rebuild.
+function M.catalogFields(path)
+    if not cache or cache.worker then return end
+    local book=cache:recordForPath(path)
+    if book and book._ao3_defaults.size and Epub.isCurrent(path,book._ao3_defaults) then
+        return book._ao3_fields
+    end
 end
 
 -- nil preserves the legacy synchronous path on runtimes without workers.

@@ -415,6 +415,18 @@ function M.candidatePaths(roots)
     if started then logger.perf("epub candidatePaths: elapsed_ms=%.2f", logger.nowMs()-started) end
     return out
 end
+-- Pin only immutable strings already resident before a shelf worker forks.
+-- A later cache invalidation cannot change how the parent decodes its result.
+function M.cachedSummaries()
+    local summaries = {}
+    for path, entry in pairs(cache or {}) do
+        if entry.work and type(entry.work.summary) == "string" then
+            summaries[path] = entry.work.summary
+        end
+    end
+    return summaries
+end
+
 local function result(path,entry,borrow)
     if not entry or not entry.work then return end
     local work=copyWork(entry,borrow)
@@ -429,9 +441,21 @@ local function remember(path,entry)
     cache_revision=cache_revision+1
     scheduleFlush()
 end
--- Validate derived data without copying the cached work.
-function M.isCurrent(path)
-    return current(path, getCache()[path])
+-- Capture the fingerprint of the entry just read by a catalog worker.
+-- Never stat again here: a replacement could arrive between the two reads.
+function M.cachedFingerprint(path)
+    local entry = cache and cache[path]
+    if entry and entry.work then return entry.size, entry.mtime, entry.change end
+end
+
+-- A worker snapshot can be older than both the file and the parent cache.
+function M.isCurrent(path, expected)
+    local entry = getCache()[path]
+    if expected and (not entry or not entry.work or entry.size ~= expected.size
+            or entry.mtime ~= expected.mtime or entry.change ~= expected.change) then
+        return false
+    end
+    return current(path, entry)
 end
 
 -- Warm cache only: library discovery never opens an uncached EPUB in the UI.

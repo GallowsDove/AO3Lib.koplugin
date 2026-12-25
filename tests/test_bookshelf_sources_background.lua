@@ -10,8 +10,25 @@ local reads,lookups=0,0
 package.loaded["ao3lib.library.history"]={revision=function() return history_revision end}
 local works={}
 for i=1,200 do works['/books/'..i..'.epub']={id=i,title='Book '..i,authors={'Author '..i%5},fandoms=i%2==0 and {'Fandom'} or {}} end
-package.loaded["ao3lib.library.epub"]={read=function(path,_,borrow)
+works['/books/1.epub'].summary='Cached fallback'
+works['/books/6.epub'].summary='New summary'
+works['/books/11.epub'].summary='Worker only'
+works['/books/16.epub'].summary='Matching summary'
+native['/books/1.epub']={description='Native override'}
+local stale
+package.loaded["ao3lib.library.epub"]={cachedFingerprint=function(path)
+    assert(H.inChild() and works[path])
+    return 100,200,300
+end,isCurrent=function(path,expected)
+    assert(expected.size==100 and expected.mtime==200 and expected.change==300)
+    return path~=stale
+end,cachedSummaries=function()
+    assert(not H.inChild())
+    return {['/books/1.epub']='Cached fallback',['/books/6.epub']='Old summary',
+        ['/books/16.epub']='Matching summary'}
+end,read=function(path,_,borrow)
     assert(borrow,"Catalog workers should share EPUB metadata")
+    if not H.inChild() and path==stale then return {id=1,title='Updated on disk'} end
     assert(H.inChild(),'EPUB metadata read on UI thread')
     reads=reads+1
     return works[path]
@@ -94,6 +111,16 @@ local payloads={}
 background.run=function(task,done,opts)
     return run(task,function(result,err)
         if result then
+            if result.catalog then
+                for _,book in ipairs(result.catalog) do
+                    local defaults=book._ao3_defaults
+                    if book.filepath=='/books/16.epub' then
+                        assert(defaults.cached_summary and not defaults.description and not book.description)
+                    elseif book.filepath=='/books/6.epub' then
+                        assert(defaults.description=='New summary' and not book.description)
+                    end
+                end
+            end
             payloads[#payloads+1]={
                 catalog=result.catalog and #result.catalog,
                 members=result.members and type(result.members.ao3_fandoms.Fandom[1]),
@@ -156,6 +183,17 @@ assert(timing and timing:find('rebuild=true records=200 prepare_ms=%d+%.%d+ grou
 log.setLevel('info')
 assert(payloads[1].catalog==200 and payloads[1].members=='number'
     and payloads[1].book=='number' and not payloads[1].paths)
+-- Native records reuse the published fields without another EPUB read or job.
+local metadata=require('ao3lib.bookshelf.metadata')
+local path='/books/1.epub'
+local hits,reads_before=metadata.lookupCounts()
+local published=assert(Extension.catalogFields(path))
+assert(metadata.get(path)==published and not Extension.catalogFields('/outside.epub'))
+stale=path
+assert(metadata.get(path).title=='Updated on disk','Changed EPUB reused the old catalog')
+stale=nil
+local used,read_count=metadata.lookupCounts()
+assert(used==hits+1 and read_count==reads_before+1 and H.forks==1)
 local fandoms,fandom_total=Repo.getBySource(fandom_source,{},fandom_sort,0,10)
 assert(fandom_total==2 and #fandoms==2 and fandoms[1].book_count==100,
     'The device-style AO3 fandom shelf must be populated on its first fetch')
@@ -213,7 +251,12 @@ assert(total==1 and page[1].title=='Author 1' and page[1].book_count==40)
 for i,book in ipairs(page[1].books) do
     assert(book.filepath==page[1].filepaths[i] and works[book.filepath].authors[1]=='Author 1')
 end
-assert(#Extension.members('ao3_authors','Author 1')==40)
+local members=Extension.members('ao3_authors','Author 1')
+assert(#members==40)
+for _,book in ipairs(members) do
+    local expected=book.filepath=='/books/1.epub' and 'Native override' or works[book.filepath].summary
+    assert(book.description==expected and not book._ao3_defaults)
+end
 assert(#Extension.members('ao3_fandoms','unused',true)==100)
 assert(H.forks==2,'Opening a group recalculated all members')
 -- Caller annotations on group rows must not pollute cached groups.
@@ -255,6 +298,7 @@ Repo.getBySource(source,nil,nil,0,10);H.drain()
 assert(report.reads==0 and report.lookups==1 and not report.catalog and not report.members)
 assert(report.list==true,'Default author groups should reuse their previous order')
 local index,patch=next(report.changes)
+assert(patch.description=='Cached fallback','Native refresh lost the restored EPUB description')
 assert(patch.filepath==changed_path and not next(report.changes,index) and not patch._ao3_fields)
 page,total=Repo.getBySource(source,nil,nil,0,10)
 assert(page[2].title=='Author 1' and page[2].latest==1234)
@@ -330,6 +374,7 @@ works[changed_path].authors={'Changed author'}
 Sources.get('ao3_downloaded').refresh(nil,nil,function() end);H.drain()
 assert(report.members.ao3_authors and not report.members.ao3_fandoms)
 assert(#Extension.members('ao3_authors','Changed author')==1)
+assert(metadata.get(changed_path).ao3_authors[1]=='Changed author')
 assert(#Extension.members('ao3_authors','Author 1')==39)
 assert(#Extension.members('ao3_fandoms','unused',true)==100)
 background.run=run
@@ -339,6 +384,7 @@ Repo.getBySource(source,nil,nil,0,2)
 folder='/different';works={}
 page,total=Repo.getBySource(source,nil,nil,0,2)
 assert(scans==4)
+assert(not Extension.catalogFields(changed_path),'Old-root metadata survived the catalog reset')
 assert(total==0 and #page==0,'Old-root books leaked into a new source')
 H.drain()
 page,total=Repo.getBySource(source,nil,nil,0,10)

@@ -15,11 +15,21 @@ function M.list()
         {key="ao3_unread", title=_("Reading status"), label=_("AO3 unread chapters"), no_search=true},
     }
 end
+
+-- Most values are literal AO3 text. Only status codes need translation.
+local labels = {}
 function M.label(key, value)
-    local labels = {
-        ao3_completion={complete=_("Complete"), in_progress=_("Work in Progress"), unknown=_("Unknown")},
-        ao3_unread={unread=_("Has unread chapters"), read=_("All downloaded chapters read"), unknown=_("Unknown")},
-    }
-    return labels[key] and labels[key][value] or value
+    local choices = labels[key]
+    if not choices then
+        if key == "ao3_completion" then
+            choices = {complete=_("Complete"), in_progress=_("Work in Progress"), unknown=_("Unknown")}
+        elseif key == "ao3_unread" then
+            choices = {unread=_("Has unread chapters"), read=_("All downloaded chapters read"), unknown=_("Unknown")}
+        else
+            return value
+        end
+        labels[key] = choices
+    end
+    return choices[value] or value
 end
 return M

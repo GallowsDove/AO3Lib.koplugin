@@ -42,7 +42,7 @@ local report=Epub.profile('test')
 local function accept(path,id)
     local stat=stats[path]
     assert(Epub.accept{path=path,size=stat.size,mtime=stat.modification,change=stat.change,
-        metadata_version=4,work={id=id,title='Work'}})
+        metadata_version=4,work={id=id,title='Work',summary='Summary '..id}})
 end
 accept('/books/1.epub','1')
 assert(Epub.isCurrent('/books/1.epub'))
@@ -60,7 +60,9 @@ local saved=store.read(filename)
 assert(saved['/books/1.epub'] and saved['/books/2.epub'] and H.forks==2,
     'A changed cache must discard stale output and publish a fresh snapshot')
 -- A synchronous checkpoint supersedes any already-running worker.
+local summaries=Epub.cachedSummaries()
 Epub.invalidate('/books/1.epub',true);H.tick()
+assert(summaries['/books/1.epub']=='Summary 1' and not Epub.cachedSummaries()['/books/1.epub'])
 accept('/books/1.epub','1')
 allow_parent=true;Epub.flush();allow_parent=false
 H.drain()

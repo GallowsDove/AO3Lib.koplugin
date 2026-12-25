@@ -4,6 +4,44 @@ local _ = require('gettext')
 local logger = require("ao3lib.core.logger")
 local M = {}
 local copy = require("ao3lib.core.table").shallowCopy
+-- LuaJIT encodes recurring table keys as dictionary indexes. The worker and
+-- parent share this order through fork; no dictionary is sent over the wire.
+local result_dict = {
+    "filepath", "filename", "format", "title", "author", "authors", "description", "lang",
+    "series_name", "series_num", "extra_series", "author_sort", "title_sort", "calibre",
+    "genres", "genre_sources", "_ao3_fields", "_ao3_defaults", "cached_summary", "size", "mtime", "change",
+    "id", "series_ids", "wordcount", "chapters", "ao3_authors", "ao3_categories",
+    "ao3_ratings", "ao3_warnings", "ao3_fandoms", "ao3_relationships", "ao3_characters",
+    "ao3_tags", "ao3_completion", "books", "book_count", "latest",
+}
+
+-- Compact only after the worker finishes filtering and sorting. A changed
+-- EPUB or cold parent cache still sends its full fallback description once.
+local function compact(catalog, summaries)
+    local reused = 0
+    for _, book in ipairs(catalog) do
+        local defaults = book._ao3_defaults
+        if defaults.description then
+            if book.description == defaults.description then book.description = nil end
+            if summaries and summaries[book.filepath] == defaults.description then
+                defaults.description, defaults.cached_summary = nil, true
+                reused = reused + 1
+            end
+        end
+    end
+    return reused
+end
+
+local function restore(catalog, summaries)
+    for _, book in ipairs(catalog) do
+        local defaults = book._ao3_defaults
+        if defaults.cached_summary then
+            defaults.description, defaults.cached_summary = summaries[book.filepath], nil
+        end
+        if book.description == nil then book.description = defaults.description end
+    end
+end
+
 local function clone(book)
     local record=copy(book)
     record._ao3_defaults=nil
@@ -168,7 +206,7 @@ function M.new(options)
     end
     function self:clear()
         self.stamp=nil;self.view_stamp=nil;self.catalog_stamp=nil
-        self.catalog={};self.members_index=nil
+        self.catalog={};self.members_index=nil;self.positions=nil
         self.progress_paths,self.progress_generation,self.all_progress=nil,nil,nil
         self.queries={};self.previous={};synchronize()
     end
@@ -206,6 +244,8 @@ function M.new(options)
         local warm=self.view_stamp~=stamp
         trace('worker started',item.query.kind or 'catalog','query',queryId(item.id),'rebuild',tostring(rebuild))
         local submitted=logger.isPerformance() and logger.nowMs()
+        local summaries=rebuild and options.summaries and options.summaries()
+        local ready=submitted and logger.nowMs()
         self.job=Background.run(function()
             local started=submitted and logger.nowMs()
             self.worker=true
@@ -266,6 +306,14 @@ function M.new(options)
                 result.prepare_ms=prepared-started
                 result.group_ms=logger.nowMs()-prepared
             end
+            if result.catalog then
+                local packing=started and logger.nowMs()
+                local reused=compact(result.catalog,summaries)
+                if started then
+                    result.pack_ms=logger.nowMs()-packing
+                    result.reused=reused
+                end
+            end
             return result
         end,function(result,err)
             if epoch~=self.epoch then return end
@@ -276,7 +324,14 @@ function M.new(options)
                 local warmed=0
                 for _ in pairs(result.defaults or {}) do warmed=warmed+1 end
                 if result.catalog then
+                    local restoring=submitted and logger.nowMs()
+                    restore(result.catalog,summaries)
+                    if submitted then
+                        logger.perf("catalog transfer: summaries=%d snapshot_ms=%.2f pack_ms=%.2f restore_ms=%.2f",
+                            result.reused,ready-submitted,result.pack_ms,logger.nowMs()-restoring)
+                    end
                     self.catalog=result.catalog
+                    self.positions=nil
                     self.members_index=self.members_index or {}
                     for field,index in pairs(result.members) do self.members_index[field]=index end
                     self.catalog_stamp=structure
@@ -336,7 +391,17 @@ function M.new(options)
                 end
             end
             pump()
-        end,{valid=function() return epoch==self.epoch and options.stamp()==stamp end})
+        end,{result_dict=result_dict,valid=function() return epoch==self.epoch and options.stamp()==stamp end})
+    end
+    -- Position indexes survive in-place native metadata refreshes. A
+    -- replacement catalog (including a re-sort) drops the index above.
+    function self:recordForPath(path)
+        if self.catalog_stamp~=options.catalogStamp() then return end
+        if not self.positions then
+            self.positions={}
+            for i,book in ipairs(self.catalog) do self.positions[book.filepath]=i end
+        end
+        return self.catalog[self.positions[path]]
     end
     function self:records()
         if self.worker then return clones(self.worker_catalog) end

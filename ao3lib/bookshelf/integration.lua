@@ -138,6 +138,7 @@ function M.install()
     end
     local function counts(dim, filter, source)
         local started = logger.isPerformance() and logger.nowMs()
+        local reused, fallback = Metadata.lookupCounts()
         local candidates = records(source)
         local listed = started and logger.nowMs()
         if filter and Filter.isActive(filter) then candidates = Repo.applyFilter(candidates, filter) end
@@ -154,18 +155,26 @@ function M.install()
             end
         end
         if started then
-            logger.perf("filter counts: dimension=%s candidates=%d list_ms=%.2f filter_ms=%.2f count_ms=%.2f",
-                dim, #candidates, listed-started, filtered-listed, logger.nowMs()-filtered)
+            local hits, reads = Metadata.lookupCounts()
+            logger.perf("filter counts: dimension=%s candidates=%d list_ms=%.2f filter_ms=%.2f count_ms=%.2f catalog_hits=%d epub_reads=%d",
+                dim, #candidates, listed-started, filtered-listed, logger.nowMs()-filtered, hits-reused, reads-fallback)
         end
         return out
     end
     Repo.distinctFilterValues = function(dim, source)
         if not isDimension(dim) then return repo_original.distinctFilterValues(dim, source) end
+        local values = counts(dim, nil, source)
+        local started = logger.isPerformance() and logger.nowMs()
         local choices = {}
-        for value, count in pairs(counts(dim, nil, source)) do
-            choices[#choices+1] = {value=value, label=label(dim, value), count=count}
+        for value, count in pairs(values) do
+            local display = label(dim, value)
+            choices[#choices+1] = {value=value, label=display, count=count, sort_key=display:lower()}
         end
-        table.sort(choices, function(a,b) return a.label:lower() < b.label:lower() end)
+        table.sort(choices, function(a,b) return a.sort_key < b.sort_key end)
+        for _, choice in ipairs(choices) do choice.sort_key = nil end
+        if started then
+            logger.perf("filter choices: dimension=%s values=%d label_sort_ms=%.2f", dim, #choices, logger.nowMs()-started)
+        end
         return choices
     end
     Repo.filterValueCounts = function(dim, filter, source)
