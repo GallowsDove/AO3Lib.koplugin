@@ -63,6 +63,7 @@ local function log(line)
     f:close()
 end
 local slow, status, body = false, 200, "SEARCH"
+local location
 local cookie_value = "updated"
 package.loaded["ssl.https"].request = function(req)
     assert(H.inChild(), "HTTPS ran in the UI process")
@@ -70,7 +71,7 @@ package.loaded["ssl.https"].request = function(req)
     if slow then H.sleep(80) end
     assert(req.sink(body))
     req.sink(nil)
-    return 1, status, { ["set-cookie"] = "session=" .. cookie_value .. "; Path=/; HttpOnly" }
+    return 1, status, { location = location, ["set-cookie"] = "session=" .. cookie_value .. "; Path=/; HttpOnly" }
 end
 local origin = { input = "Writer", item_table = {} }
 H.UI:show(origin)
@@ -131,7 +132,7 @@ end
 Client.requestAO3Token = function()
     return { success = true, token = "token" }
 end
-status = 302
+status, location = 302, "/works/123"
 local initial = H.read(requests)
 Network.run(function()
     result = Client:markForLaterWork("123", false)
@@ -148,11 +149,21 @@ Network.run(function()
 end)
 H.drain()
 assert(result.auth_required and recoveries == 2 and H.read(requests) == initial)
-package.loaded["ao3lib.ui.auth"] = nil
--- Account POSTs are attempted only once, including an error response.
+-- A session can expire between the login check and the POST. A second
+-- login redirect must stop the operation even if recovery reports success.
 Client.getSessionStatus = function()
     return { success = true, logged_in = true }
 end
+location = "/users/login"
+initial = H.read(requests)
+Network.run(function()
+    result = Client:markForLaterWork("123", false)
+end)
+H.drain()
+assert(result.auth_required and recoveries == 3 and H.read(requests):sub(#initial + 1) == "POST\nPOST\n")
+location = nil
+package.loaded["ao3lib.ui.auth"] = nil
+-- Account POSTs are attempted only once, including an error response.
 slow = false
 status = 503
 body = "<title>Maintenance</title>"

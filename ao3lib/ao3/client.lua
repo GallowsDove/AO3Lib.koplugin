@@ -45,13 +45,7 @@ function AO3LibClient:requestAO3Token()
 
     local request_result, html_body = Http.get(Session, tokenRequestURL, { headers = headers })
 
-    if not request_result.success then
-        return {
-            success = false,
-            error = request_result.error
-                or T(_("Failed to request AO3 token. Status: %1"), request_result.status or _("unknown error")),
-        }
-    end
+    if not request_result.success then return request_result end
 
     local json = require("dkjson")
     local success, token_data = pcall(json.decode, html_body)
@@ -78,11 +72,10 @@ end
 
 local function requireToken(client, message)
     local result = client:requestAO3Token()
-    if result.success then return result end
-    return {
-        success = false,
-        error = T(message or _("Failed to retrieve AO3 token: %1"), result.error or _("unknown error")),
-    }
+    if not result.success then
+        result.error = T(message or _("Failed to retrieve AO3 token: %1"), result.error or _("unknown error"))
+    end
+    return result
 end
 
 function AO3LibClient:startLoggedInSession(username, password, remember_me)
@@ -208,10 +201,8 @@ end
 local function checkedLogin(client, message)
     local status = client:getSessionStatus()
     if not status.success then
-        return {
-            success = false,
-            error = T(_("Failed to check login status: %1"), status.error or _("unknown error")),
-        }
+        status.error = T(_("Failed to check login status: %1"), status.error or _("unknown error"))
+        return status
     end
     return requireLogin(status, message)
 end
@@ -222,6 +213,30 @@ local function authenticatedForm(client, message, token_error)
     local token = requireToken(client, token_error)
     if not token.success then return token end
     return status, token.token
+end
+
+-- Only explicit login responses should trigger authentication recovery.
+-- Preserve transport failures and backoff headers without replaying a POST.
+local function postAccountForm(url, data, options)
+    local result, body = Http.postForm(Session, url, data, options)
+    if not result.success then return result end
+    local root, login_required
+    if result.status >= 300 and result.status < 400 then
+        local location = result.response_headers.location
+        local origin = getAO3URL()
+        local path = type(location) == "string" and location or ""
+        if path:sub(1, #origin) == origin then path = path:sub(#origin + 1) end
+        if not path:match("^/[^/]") and path ~= "/" then
+            return { success = false, unexpected_response = true, error = _("AO3 returned an unexpected redirect.") }
+        end
+        path = path:gsub("[?#].*$", "")
+        login_required = path:match("^/users/login/?$")
+    elseif result.status == 200 and body:match("^%s*<") then
+        root = Parser.parseHTML(body)
+        login_required = Parser.requiresLogin(root)
+    end
+    if login_required then return { success = false, auth_required = true, error = _("Please log in to continue.") } end
+    return result, body, root
 end
 
 function AO3LibClient:getWorkMetadata(work_id)
@@ -357,7 +372,7 @@ function AO3LibClient:setFavoriteTag(name, want_favorite)
     headers.Accept = "application/json, text/javascript, */*; q=0.01"
     headers["X-Requested-With"] = "XMLHttpRequest"
     headers["X-CSRF-Token"] = token.token
-    local result, body = Http.postForm(Session, getAO3URL() .. state.action, data, { headers = headers })
+    local result, body = postAccountForm(getAO3URL() .. state.action, data, { headers = headers })
     if not result.success then
         if result.status == 422 then
             return {
@@ -451,7 +466,7 @@ function AO3LibClient:setMutedUser(name, want_muted)
 
     local headers = Session.getDefaultHeaders()
     headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
-    response = Http.postForm(Session, getAO3URL() .. action, fields, { headers = headers })
+    response = postAccountForm(getAO3URL() .. action, fields, { headers = headers })
     if not response.success then return response end
     local updated = self:getMutedUsers()
     if not updated.success then return updated end
@@ -953,15 +968,13 @@ function AO3LibClient:kudosWork(work_id)
 
     local kudos_url = T("%1/kudos.js", getAO3URL())
 
-    local request_result = Http.postForm(Session, kudos_url, {
+    local request_result = postAccountForm(kudos_url, {
         ["authenticity_token"] = authenticity_token,
         ["kudo[commentable_id]"] = tostring(work_id),
         ["kudo[commentable_type]"] = "Work",
     })
 
-    if request_result.success and request_result.status == 201 then return {
-        success = true,
-    } end
+    if request_result.success and request_result.status == 201 then return { success = true } end
 
     if request_result.status == 422 then
         return {
@@ -970,10 +983,10 @@ function AO3LibClient:kudosWork(work_id)
         }
     end
 
+    if not request_result.success then return request_result end
     return {
         success = false,
-        error = request_result.error
-            or T(_("Failed to kudos work. Status: %1"), request_result.status or _("unknown error")),
+        error = T(_("Failed to kudos work. Status: %1"), request_result.status or _("unknown error")),
     }
 end
 
@@ -1060,8 +1073,7 @@ function AO3LibClient:commentOnWork(content, work_id, chapter_id, parent_id)
     local headers = Session.getDefaultHeaders()
 
     headers.Referer = form_url
-    local posted =
-        Http.postForm(Session, getAO3URL() .. path, data, { headers = headers, cookies = { view_adult = "true" } })
+    local posted = postAccountForm(getAO3URL() .. path, data, { headers = headers, cookies = { view_adult = "true" } })
     local location = posted.response_headers and posted.response_headers.location
     local absolute = location and require("socket.url").absolute(getAO3URL(), location)
     local id = absolute and absolute:match("^" .. getAO3URL():gsub("(%W)", "%%%1") .. "/comments/(%d+)$")
@@ -1069,14 +1081,14 @@ function AO3LibClient:commentOnWork(content, work_id, chapter_id, parent_id)
         return { success = true, comment_id = id }
     end
     if not posted.success then
-        return {
-            success = false,
-            submission_uncertain = true,
-            error = T(
+        if not posted.auth_required then
+            posted.submission_uncertain = true
+            posted.error = T(
                 _("%1 Check comments before trying again; it may already have been posted."),
                 posted.error or _("Could not confirm the comment.")
-            ),
-        }
+            )
+        end
+        return posted
     end
     return {
         success = false,
@@ -1094,21 +1106,19 @@ function AO3LibClient:markForLaterWork(work_id, later_or_read)
     if not login_status.success then return login_status end
 
     -- Mark As Read True, Mark For Later False
-    local kudos_url = T("%1/works/%2/%3", getAO3URL(), work_id, later_or_read and "mark_as_read" or "mark_for_later")
+    local mark_url = T("%1/works/%2/%3", getAO3URL(), work_id, later_or_read and "mark_as_read" or "mark_for_later")
 
-    local request_result = Http.postForm(Session, kudos_url, {
+    local request_result = postAccountForm(mark_url, {
         ["authenticity_token"] = authenticity_token,
         ["_method"] = "patch",
     })
 
-    if request_result.success and request_result.status == 302 then return {
-        success = true,
-    } end
+    if not request_result.success then return request_result end
+    if request_result.status == 302 then return { success = true } end
 
     return {
         success = false,
-        error = request_result.error
-            or T(_("Failed to mark work. Status: %1"), request_result.status or _("unknown error")),
+        error = T(_("Failed to mark work. Status: %1"), request_result.status or _("unknown error")),
     }
 end
 
@@ -1152,9 +1162,10 @@ function AO3LibClient:setSubscription(kind, target_id, subscription_id)
     headers["X-Requested-With"] = "XMLHttpRequest"
     headers["X-CSRF-Token"] = authenticity_token
 
-    local result, response_text = Http.postForm(Session, url, form, { headers = headers })
+    local result, response_text = postAccountForm(url, form, { headers = headers })
 
-    if result.success and result.status == 201 then
+    if not result.success then return result end
+    if result.status == 201 then
         local json = require("dkjson")
         local decoded, __, err = json.decode(response_text)
 
@@ -1172,7 +1183,7 @@ function AO3LibClient:setSubscription(kind, target_id, subscription_id)
             ),
         }
     end
-    if subscription_id and result.success and result.status == 200 then
+    if subscription_id and result.status == 200 then
         local decoded = require("dkjson").decode(response_text)
         if type(decoded) == "table" and type(decoded.item_success_message) == "string" then
             return { success = true }
@@ -1187,7 +1198,7 @@ function AO3LibClient:setSubscription(kind, target_id, subscription_id)
 
     return {
         success = false,
-        error = result.error or T(_("Failed to update subscription. Status: %1"), result.status or _("unknown error")),
+        error = T(_("Failed to update subscription. Status: %1"), result.status or _("unknown error")),
     }
 end
 
@@ -1317,28 +1328,10 @@ function AO3LibClient:getUsersSeriesBookmark(series_id)
     return { success = true, bookmark_id = bookmark_id, bookmark_data = bookmark_data }
 end
 
-local function bookmarkFailure(result, body, message)
-    if not result.success then return result end
-    local location = (result.response_headers or {}).location
-    if location then
-        local path = location:gsub("^https?://[^/]+", ""):gsub("[?#].*$", "")
-        if path:match("^/users/login/?$") then return { success = false, auth_required = true, error = message } end
-    end
-    if result.status == 200 then
-        local root = Parser.parseHTML(body)
-        if Parser.requiresLogin(root) then return { success = false, auth_required = true, error = message } end
-        local error_message = BookmarkParser.formError(root)
-        if error_message then
-            return { success = false, error = T(_("Failed to update bookmark. Error message: %1"), error_message) }
-        end
-    end
-end
-
 function AO3LibClient:updateBookmark(work_id, bookmark_id, notes, tags, collections, private, rec, kind)
     logger.dbg("AO3Lib.koplugin: Updating bookmark. Work ID: " .. tostring(work_id))
 
-    local login_message = _("User must be logged in to edit bookmarks.")
-    local login_status, authenticity_token = authenticatedForm(self, login_message)
+    local login_status, authenticity_token = authenticatedForm(self, _("User must be logged in to edit bookmarks."))
     if not login_status.success then return login_status end
 
     local url
@@ -1375,9 +1368,21 @@ function AO3LibClient:updateBookmark(work_id, bookmark_id, notes, tags, collecti
     headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
     headers["X-CSRF-Token"] = authenticity_token
 
-    local result, body = Http.postForm(Session, url, form_data, { headers = headers })
-    local failure = bookmarkFailure(result, body, login_message)
-    if failure then return failure end
+    local result, __, root = postAccountForm(url, form_data, { headers = headers })
+    if not result.success then return result end
+    if root then
+        local error_message = BookmarkParser.formError(root)
+        if error_message then
+            return { success = false, error = T(_("Failed to update bookmark. Error message: %1"), error_message) }
+        end
+    end
+    if result.status == 200 and not (root and root:select("#main")[1] and root:select(".notice")[1]) then
+        return {
+            success = false,
+            unexpected_response = true,
+            error = _("AO3 did not confirm the bookmark. Check your bookmarks before trying again."),
+        }
+    end
     if result.status == 302 or result.status == 200 then
         return {
             success = true,
@@ -1389,15 +1394,14 @@ function AO3LibClient:updateBookmark(work_id, bookmark_id, notes, tags, collecti
 
     return {
         success = false,
-        error = result.error or T(_("Failed to update bookmark. Status: %1"), result.status or _("unknown error")),
+        error = T(_("Failed to update bookmark. Status: %1"), result.status or _("unknown error")),
     }
 end
 
 function AO3LibClient:deleteBookmark(bookmark_id)
     logger.dbg("AO3Lib.koplugin: Deleting bookmark. Bookmark ID: " .. tostring(bookmark_id))
 
-    local login_message = _("User must be logged in to delete bookmarks.")
-    local login_status, authenticity_token = authenticatedForm(self, login_message)
+    local login_status, authenticity_token = authenticatedForm(self, _("User must be logged in to delete bookmarks."))
     if not login_status.success then return login_status end
 
     local url = T("%1/bookmarks/%2", getAO3URL(), bookmark_id)
@@ -1410,14 +1414,13 @@ function AO3LibClient:deleteBookmark(bookmark_id)
     headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
     headers["X-CSRF-Token"] = authenticity_token
 
-    local result, body = Http.postForm(Session, url, form_data, { headers = headers })
-    local failure = bookmarkFailure(result, body, login_message)
-    if failure then return failure end
+    local result = postAccountForm(url, form_data, { headers = headers })
+    if not result.success then return result end
     if result.status == 302 then return { success = true } end
 
     return {
         success = false,
-        error = result.error or T(_("Failed to update bookmark. Status: %1"), result.status or _("unknown error")),
+        error = T(_("Failed to update bookmark. Status: %1"), result.status or _("unknown error")),
     }
 end
 

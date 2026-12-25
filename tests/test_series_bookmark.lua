@@ -35,6 +35,7 @@ parser.parse = function()
 end
 require("ssl.https").request = function(req)
     request = { url = req.url, body = req.source and req.source() }
+    if req.method == "POST" then return 1, 302, { location = "/bookmarks/45" } end
     req.sink("ok")
     return 1, 200, {}
 end
@@ -69,7 +70,7 @@ assert(result.success and request.url:match("/bookmarks/45$") and request.body:f
 local node = dofile("tests/support/html.lua").node
 local location
 require("ssl.https").request = function(req)
-    req.sink(location and "" or "login")
+    req.sink(location and "" or '<body class="logged-out"></body>')
     if location then return 1, 302, { location = location } end
     return 1, 200, {}
 end
