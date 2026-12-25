@@ -2,7 +2,7 @@
 -- is loaded in a worker so opening a screen never parses it on the UI thread.
 local Roots=require('ao3lib.library.roots')
 local M={}
-local snapshot,signature
+local snapshot,signature,shared
 local revision=0
 local function accessible(root)
     return require('libs/libkoreader-lfs').attributes(root,'mode')=='directory'
@@ -20,10 +20,21 @@ function M.metrics()
     return {loaded=snapshot~=nil,count=count}
 end
 function M.get(roots)
-    if snapshot and signature==Roots.signature(roots) then return copy(snapshot) end
+    if not snapshot or signature~=Roots.signature(roots) then return end
+    -- Shelf scans only read metadata. Detach once when a mutable library
+    -- screen actually requests the snapshot, never during startup discovery.
+    if shared then
+        local logger=require('ao3lib.core.logger')
+        local started=logger.isPerformance() and logger.nowMs()
+        local deepCopy=require('util').tableDeepCopy
+        for id,work in pairs(snapshot) do snapshot[id]=deepCopy(work) end
+        shared=false
+        if started then logger.perf("library snapshot: detach_ms=%.2f",logger.nowMs()-started) end
+    end
+    return copy(snapshot)
 end
 function M.put(roots,works)
-    signature,snapshot=Roots.signature(roots),copy(works)
+    signature,snapshot,shared=Roots.signature(roots),copy(works),false
     M.active_roots={};for i,root in ipairs(roots or {}) do M.active_roots[i]=root end
     revision=revision+1
 end
@@ -68,9 +79,14 @@ function M.removeMissingUnder(folder)
         end
     end
 end
-function M.merge(roots,works)
-    if not snapshot then M.put(roots,works);return end
+function M.merge(roots,works,borrowed)
+    if not snapshot then
+        M.put(roots,works)
+        shared=borrowed
+        return
+    end
     if signature~=Roots.signature(roots) then return end
+    shared=shared or borrowed
     for id,work in pairs(copy(works)) do snapshot[id]=work end
     revision=revision+1
 end
@@ -100,7 +116,9 @@ function M.load(roots,done,valid)
     local Background=require('ao3lib.ao3.background')
     if not Background.available() then return end
     local started=revision
-    local initial=M.get(roots)
+    -- The worker receives its own process snapshot and serializes the result.
+    local initial
+    if snapshot and signature==Roots.signature(roots) then initial=copy(snapshot) end
     return Background.run(function()
         local Epub=require('ao3lib.library.epub')
         local lfs=require('libs/libkoreader-lfs')
@@ -109,7 +127,7 @@ function M.load(roots,done,valid)
         for id,work in pairs(found) do
             local stat,err,code=lfs.attributes(work.path)
             if stat and stat.mode=='file' then
-                local current=Epub.cached(work.path)
+                local current=Epub.cached(work.path,stat,true)
                 if current then found[id]=current
                 else
                     local entry=Epub.inspect(work.path)

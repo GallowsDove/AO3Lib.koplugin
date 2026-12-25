@@ -10,13 +10,15 @@ local reads,lookups=0,0
 package.loaded["ao3lib.library.history"]={revision=function() return history_revision end}
 local works={}
 for i=1,200 do works['/books/'..i..'.epub']={id=i,title='Book '..i,authors={'Author '..i%5},fandoms=i%2==0 and {'Fandom'} or {}} end
-package.loaded["ao3lib.library.epub"]={read=function(path)
+package.loaded["ao3lib.library.epub"]={read=function(path,_,borrow)
+    assert(borrow,"Catalog workers should share EPUB metadata")
     assert(H.inChild(),'EPUB metadata read on UI thread')
     reads=reads+1
     return works[path]
 end}
 local scans=0
-package.loaded["ao3lib.library.discovery"]={scan=function(_,done)
+package.loaded["ao3lib.library.discovery"]={scan=function(_,done,_,options)
+    assert(options.read_only and options.borrow_metadata)
     scans=scans+1
     local found={};for path,work in pairs(works) do found[#found+1]={path=path} end
     done(found)

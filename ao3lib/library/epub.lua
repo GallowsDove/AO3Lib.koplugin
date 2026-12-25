@@ -3,6 +3,7 @@
 local logger = require("ao3lib.core.logger")
 local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
+local shallowCopy = require("ao3lib.core.table").shallowCopy
 local Fields = require("ao3lib.library.fields")
 local Roots = require("ao3lib.library.roots")
 local M = {}
@@ -218,12 +219,14 @@ end
 
 -- Snapshot process totals so overlapping measurements never reset one another.
 local checks, stats, check_ms, copies, copy_ms, scans, scan_ms = 0, 0, 0, 0, 0, 0, 0
+local views, view_ms = 0, 0
 function M.profile(scope)
     if not logger.isPerformance() then return end
+    local v, elapsed = views, view_ms
     local c, s, t, n, d, a, r = checks, stats, check_ms, copies, copy_ms, scans, scan_ms
     return function()
-        logger.perf("epub: scope=%s checks=%d stats=%d validation_ms=%.2f copies=%d copy_ms=%.2f scans=%d scan_ms=%.2f",
-            scope, checks-c, stats-s, check_ms-t, copies-n, copy_ms-d, scans-a, scan_ms-r)
+        logger.perf("epub: scope=%s checks=%d stats=%d validation_ms=%.2f copies=%d copy_ms=%.2f scans=%d scan_ms=%.2f views=%d view_ms=%.2f",
+            scope, checks-c, stats-s, check_ms-t, copies-n, copy_ms-d, scans-a, scan_ms-r, views-v, view_ms-elapsed)
     end
 end
 
@@ -355,8 +358,15 @@ function M.invalidate(path, defer)
         else M.flush() end
     end
 end
-local function copyWork(entry)
+-- Internal read-only consumers can share nested metadata. Keep path and
+-- filename title overrides on a private top-level table in both modes.
+local function copyWork(entry, borrow)
     local started = logger.isPerformance() and logger.nowMs()
+    if borrow then
+        local work = shallowCopy(entry.work)
+        if started then views, view_ms = views+1, view_ms+logger.nowMs()-started end
+        return work
+    end
     local work = util.tableDeepCopy(entry.work)
     if started then copies, copy_ms = copies+1, copy_ms+logger.nowMs()-started end
     return work
@@ -405,9 +415,9 @@ function M.candidatePaths(roots)
     if started then logger.perf("epub candidatePaths: elapsed_ms=%.2f", logger.nowMs()-started) end
     return out
 end
-local function result(path,entry)
+local function result(path,entry,borrow)
     if not entry or not entry.work then return end
-    local work=copyWork(entry)
+    local work=copyWork(entry,borrow)
     work.path=path
     if work.title=="" then work.title=path:match("([^/]+)$") end
     return work
@@ -425,9 +435,9 @@ function M.isCurrent(path)
 end
 
 -- Warm cache only: library discovery never opens an uncached EPUB in the UI.
-function M.cached(path, stat)
+function M.cached(path, stat, borrow)
     local entry=getCache()[path]
-    if current(path,entry,stat) then return result(path,entry),true end
+    if current(path,entry,stat) then return result(path,entry,borrow),true end
     return nil,false
 end
 -- Worker-safe: no cache/history writes. Fingerprints travel with the result.
@@ -440,12 +450,12 @@ function M.inspect(path)
         metadata_version=METADATA_VERSION,work=work or false}
     if current(path,entry) then return entry end
 end
-function M.accept(entry)
+function M.accept(entry, borrow)
     if type(entry)~="table" or type(entry.path)~="string" or not current(entry.path,entry) then return end
     local path=entry.path
     entry.path=nil
     remember(path,entry)
-    return result(path,entry)
+    return result(path,entry,borrow)
 end
 function M.revision() return cache_revision end
 local hits, misses, failures = 0, 0, 0
@@ -458,7 +468,7 @@ function M.metrics()
         failures=failures, dirty=cache_dirty, saving=cache_worker}
 end
 
-function M.read(path, stat)
+function M.read(path, stat, borrow)
     if type(path) ~= "string" or not path:lower():match("%.epub$") then return end
     local started = logger.isPerformance() and logger.nowMs()
     if started and not stat then stats = stats+1 end
@@ -475,7 +485,7 @@ function M.read(path, stat)
     else
         hits = hits + 1
     end
-    return result(path,entry)
+    return result(path,entry,borrow)
 end
 
 return M

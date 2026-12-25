@@ -115,7 +115,7 @@ local function ensureScan(force, done)
     end
     local ok,err=pcall(function()
         require("ao3lib.library.discovery").scan(paths, finish,
-            function() return generation~=state.generation end, {read_only=true,
+            function() return generation~=state.generation end, {read_only=true,borrow_metadata=true,
                 progress=function(works)
                     if generation==state.generation and not cache then publish(works);notify() end
                 end})
@@ -190,10 +190,13 @@ local function buildRecords(bootstrap_paths)
     for i,path in ipairs(bootstrap_paths or state.paths) do paths[i]=path end
     table.sort(paths)
     local sorted=started and logger.nowMs()
+    -- Only forked builds serialize their records before handing them to
+    -- Bookshelf. In-process builds must own mutable lists.
+    local borrow=cache and cache.worker
     local read=bootstrap_paths and Epub.cached or Epub.read
     for __,path in ipairs(paths) do
         local mark=started and logger.nowMs()
-        local ok, work=pcall(read,path)
+        local ok, work=pcall(read,path,nil,borrow)
         if started then epub_ms=epub_ms+logger.nowMs()-mark end
         if ok and work and not seen[tostring(work.id)] then
             seen[tostring(work.id)]=true

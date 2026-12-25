@@ -130,6 +130,25 @@ assert(closed>0)
 -- differently rooted libraries isolated.
 for _,s in pairs(fs) do if s.mode=='file' then s.modification=1 end end
 local LocalCache=require('ao3lib.library.local_cache')
+-- Shelf discovery shares only nested fields. A subsequent mutable screen
+-- must not be able to edit the shelf snapshot or the persistent EPUB cache.
+logger.setLevel('performance')
+Library.scan({'/books'},function(works) final=works end,nil,{read_only=true,borrow_metadata=true})
+H.drain()
+assert(epub_timing:find('copies=0 ',1,true) and epub_timing:find('views=30 ',1,true),epub_timing)
+logger.setLevel('info')
+local path='/books/2.epub'
+local view=Epub.read(path,nil,true)
+assert(view~=final['2'] and view.series==final['2'].series)
+view.title='Changed'
+assert(Epub.cached(path).title~='Changed')
+local mutable=LocalCache.get({'/books'})
+mutable['2'].series[1].id=0
+assert(final['2'].series[1].id==42 and Epub.cached(path).series[1].id==42)
+assert(LocalCache.get({'/books'})['2']==mutable['2'],'Detach only once per shared snapshot')
+local independent=Epub.read(path)
+independent.authors[1]='Changed'
+assert(Epub.cached(path).authors[1]=='Writer')
 local seeded
 LocalCache.load({'/books'},function(found) seeded=found end)
 H.drain()

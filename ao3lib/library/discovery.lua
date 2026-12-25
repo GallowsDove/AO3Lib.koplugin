@@ -15,6 +15,7 @@ local MAX_UNCACHED = 20
 -- Cache lookups include size/mtime, so later scans only reopen changed EPUBs.
 function M.scan(roots, done, cancelled, options)
     options=options or {}
+    local borrow=options.read_only and options.borrow_metadata
     local stack, seen, found, errors = {}, {}, {}, {}
     local now=time.monotonic
     local started=logger.isDebug() and now()
@@ -68,7 +69,7 @@ function M.scan(roots, done, cancelled, options)
         if invalid() then Epub.flushAsync();return end
         if not err and #errors>0 then err=table.concat(errors,"; ") end
         local cache=package.loaded['ao3lib.library.local_cache']
-        if not err and not options.skip_merge and cache and cache.merge then cache.merge(roots,found) end
+        if not err and not options.skip_merge and cache and cache.merge then cache.merge(roots,found,borrow) end
         if options.read_only then Epub.flushAsync();done(found,err);return end
         local works,changed={},false
         for id,work in pairs(found) do
@@ -108,11 +109,11 @@ function M.scan(roots, done, cancelled, options)
                     local file_stat=stat.mode=="file" and stat or nil
                     if started then epubs=epubs+1 end
                     if Background.available() then
-                        local work,known=Epub.cached(path,file_stat)
+                        local work,known=Epub.cached(path,file_stat,borrow)
                         if work and not found[work.id] then found[work.id]=work end
                         if not known then uncached[#uncached+1]=path end
                     else
-                        local read_ok,work=pcall(Epub.read,path,file_stat)
+                        local read_ok,work=pcall(Epub.read,path,file_stat,borrow)
                         if read_ok and work and not found[work.id] then found[work.id]=work end
                     end
                 end
@@ -144,7 +145,7 @@ function M.scan(roots, done, cancelled, options)
                 if not entries then finish(tostring(err));return end
                 local import_start=profiling and now()
                 for _,entry in ipairs(entries) do
-                    local work=Epub.accept(entry)
+                    local work=Epub.accept(entry,borrow)
                     if work and not found[work.id] then found[work.id]=work end
                 end
                 if profiling then importing=importing+(now()-import_start) end
