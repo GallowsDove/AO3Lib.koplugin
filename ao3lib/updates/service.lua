@@ -66,7 +66,7 @@ local function snapshot()
         entries = session.entries,
         pending = pendingIds(),
         busy = running,
-        operation = session.operation,
+        operation = "check",
         pause_reason = session.pause_reason,
         retry_at = session.retry_at,
         explicit_stop = explicit_stop,
@@ -130,6 +130,18 @@ end
 local schedule = function(delay, fn)
     UI:scheduleIn(delay, fn)
 end
+local function restoreParked()
+    if not parked then return end
+    local retry_at = session.retry_at
+    queue, batch = parked.queue, parked.batch
+    session.done, session.total = parked.done, parked.total
+    session.pause_reason = parked.pause_reason or "Stopped by user."
+    session.retry_at = math.max(retry_at or 0, parked.retry_at or 0)
+    if session.retry_at == 0 then session.retry_at = nil end
+    notification_sent = parked.notification_sent
+    explicit_stop = true
+    parked = nil
+end
 local function persistResumeState()
     local state = Store.load()
     if type(state) ~= "table" then return end
@@ -144,17 +156,23 @@ local function persistResumeState()
     for _, entry in ipairs(session.entries) do
         byid[id(entry)] = entry
     end
-    queue = {}
-    for _, key in ipairs(state.pending or {}) do
-        if byid[key] then queue[#queue + 1] = byid[key] end
+    local function restoreQueue(pending)
+        local restored = {}
+        for _, key in ipairs(pending or {}) do
+            local entry = byid[key]
+            -- Rechecking would discard the reading state waiting to be saved.
+            if entry and entry.status ~= "state_error" then restored[#restored + 1] = entry end
+        end
+        return restored
     end
+    queue = restoreQueue(state.pending)
     for _, key in ipairs(state.batch or state.pending or {}) do
         batch[key] = true
     end
     if type(state.parked) == "table" then
         local saved = state.parked
         parked = {
-            queue = {},
+            queue = restoreQueue(saved.pending),
             batch = {},
             done = saved.done,
             total = saved.total,
@@ -162,20 +180,21 @@ local function persistResumeState()
             retry_at = saved.retry_at,
             notification_sent = saved.notification_sent,
         }
-        for _, key in ipairs(saved.pending or {}) do
-            if byid[key] then parked.queue[#parked.queue + 1] = byid[key] end
-        end
         for _, key in ipairs(saved.batch or {}) do
             parked.batch[key] = true
         end
     end
     if #queue > 0 then session.pause_reason = "Update checks were interrupted and are ready to resume." end
     session.retry_at = state.retry_at
-    session.operation = state.operation or "check"
-    explicit_stop = state.explicit_stop or false
+    -- Older snapshots copied the shared review session's operation. A paused
+    -- check queue could therefore be marked as a download. Require Continue
+    -- for ambiguous queues and only ever resume them as metadata checks.
+    session.operation = "check"
+    explicit_stop = state.explicit_stop or state.operation == "update"
     session.done = state.done or 0
     session.total = state.total or 0
     notification_sent = #queue == 0
+    if #queue == 0 then restoreParked() end
 end
 persistResumeState()
 local retry_timer
@@ -184,20 +203,15 @@ local function cancelTimer()
     retry_timer = nil
 end
 local function startNext()
-    if running or suspended or explicit_stop or session.closed then return end
+    if running or session.busy or suspended or explicit_stop or session.closed then return end
+    -- Review may have replaced a queued work while checks were paused.
+    while queue[1] and queue[1].status == "state_error" do
+        table.remove(queue, 1)
+        session.total = session.total - 1
+    end
     if #queue == 0 then
         showComplete()
-        if parked then
-            local retry_at = session.retry_at
-            queue, batch = parked.queue, parked.batch
-            session.done, session.total = parked.done, parked.total
-            session.pause_reason = parked.pause_reason or "Stopped by user."
-            session.retry_at = math.max(retry_at or 0, parked.retry_at or 0)
-            if session.retry_at == 0 then session.retry_at = nil end
-            notification_sent = parked.notification_sent
-            explicit_stop = true
-            parked = nil
-        end
+        restoreParked()
         checkpoint()
         notify()
         return
@@ -267,16 +281,12 @@ local function startNext()
     local entry = table.remove(queue, 1)
     active_entry = entry
     session.active_entry = entry
-    session.operation = session.operation or "check"
+    session.operation = "check"
     notify("start", entry)
     schedule(0, function()
         if token ~= generation or suspended or session.closed then return end
-        local operation = session.operation
         require("ao3lib.ao3.background").wrap(function()
-            local ok, result = pcall(
-                operation == "update" and Updates.apply or Updates.check,
-                operation == "update" and entry or entry.work
-            )
+            local ok, result = pcall(Updates.check, entry.work)
             if token ~= generation or suspended or session.closed then return end
             if not ok and require("ao3lib.ao3.background").isCancelled(result) then
                 requeueActive()
@@ -296,7 +306,7 @@ local function startNext()
                 return
             end
             -- A throttled check has no result yet, even on the last work.
-            local failure = ok and operation == "check" and result and result.failure
+            local failure = ok and result and result.failure
             if failure and failure.status == 429 then
                 local headers = failure.response_headers or {}
                 local delay = tonumber(headers["retry-after"] or headers["Retry-After"])
@@ -306,7 +316,7 @@ local function startNext()
                 session.busy = false
                 session.pause_reason = result.error or "AO3 rate limit reached."
                 session.retry_at = os.time()
-                    + math.max(math.ceil(delay), require("ao3lib.updates.pacing").delay(operation))
+                    + math.max(math.ceil(delay), require("ao3lib.updates.pacing").delay("check"))
                 session.auto_resume = true
                 checkpoint()
                 startNext()
@@ -317,10 +327,7 @@ local function startNext()
             session.active_entry = nil
             local previous_status = entry.status
             session.done = (session.done or 0) + 1
-            if not ok then
-                result = { status = "error", error = tostring(result), failure = { error = tostring(result) } }
-            end
-            if operation == "check" and ok then
+            if ok then
                 for k in pairs(entry) do
                     entry[k] = nil
                 end
@@ -328,25 +335,10 @@ local function startNext()
                     entry[k] = v
                 end
                 compact(entry)
-            elseif operation == "update" and ok and result.success then
-                entry.work = result.work
-                entry.status = "updated"
-                entry.selected = false
-                entry.error = nil
-                entry.failure = nil
-                entry.missing_images = result.missing_images
-                entry.move_error = result.move_error
             else
-                entry.status = result.status or "error"
-                entry.error = result.error
-                entry.failure = result.failure
-                    or {
-                        error = result.error,
-                        status = result.status,
-                        retry_later = result.retry_later,
-                        unexpected_response = result.unexpected_response,
-                        response_headers = result.response_headers,
-                    }
+                entry.status = "error"
+                entry.error = tostring(result)
+                entry.failure = { error = entry.error }
             end
             if entry.failure and entry.failure.status == 404 then entry.status = "unavailable" end
             if entry.failure and entry.failure.retry_later then
@@ -365,15 +357,9 @@ local function startNext()
                 notify()
             else
                 unsaved = unsaved + 1
-                if
-                    operation == "update"
-                    or unsaved >= CHECKPOINT_WORKS
-                    or os.time() - last_save >= CHECKPOINT_SECONDS
-                then
-                    checkpoint()
-                end
+                if unsaved >= CHECKPOINT_WORKS or os.time() - last_save >= CHECKPOINT_SECONDS then checkpoint() end
                 notify("result", entry, previous_status)
-                schedule(require("ao3lib.updates.pacing").delay(operation), function()
+                schedule(require("ao3lib.updates.pacing").delay("check"), function()
                     if token ~= generation then return end
                     running = false
                     session.busy = false
@@ -485,25 +471,6 @@ function M.retry(targets)
     end
     return M.check(targets)
 end
-function M.update(targets)
-    if running then return nil, "An update is already running." end
-    session.operation = "update"
-    session.pause_reason = nil
-    explicit_stop = false
-    local seen = {}
-    for _, entry in ipairs(targets or {}) do
-        if not seen[id(entry)] then
-            queue[#queue + 1] = entry
-            seen[id(entry)] = true
-        end
-    end
-    session.done = 0
-    session.total = #queue
-    notification_sent = false
-    checkpoint()
-    startNext()
-    return true
-end
 function M.pending()
     return queue
 end
@@ -540,8 +507,12 @@ function M.stop()
     notify()
 end
 function M.suspend()
-    cancelTimer()
     suspended = true
+    if session.busy and session.operation == "update" then
+        M.flush()
+        return
+    end
+    cancelTimer()
     generation = generation + 1
     requeueActive()
     running = false

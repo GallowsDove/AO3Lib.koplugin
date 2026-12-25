@@ -310,6 +310,39 @@ print(
     "PASS: single and multiple retries isolate the paused queue, preserve progress through restart, and honor Retry-After"
 )
 
+-- Version 1 snapshots could inherit the review session's download operation.
+persisted.operation = "update"
+persisted.retry_at = nil
+persisted.explicit_stop = false
+persisted.pending = {}
+for i = 1, 2 do
+    local entry = persisted.entries[i]
+    persisted.pending[i] = entry.work.id .. "\n" .. entry.work.path
+end
+persisted.entries[1].status = "state_error"
+package.loaded["ao3lib.updates.service"] = nil
+S = require("ao3lib.updates.service")
+session = S.get()
+local before = check_count
+assert(session.operation == "check" and #S.pending() == 1)
+S.resume()
+drain()
+assert(check_count == before and download_count == 0, "Legacy downloads require manual review")
+session.operation = "update"
+session.busy = true
+session.active_entry = session.entries[1]
+S.checkpoint()
+assert(persisted.operation == "check" and #persisted.pending == 1)
+S.suspend()
+S.resume()
+assert(session.busy and session.active_entry == session.entries[1], "Checks must not interrupt a review download")
+session:stop()
+assert(S.check(S.pending()))
+drain()
+assert(check_count == before + 1 and download_count == 0)
+assert(session.entries[1].status == "state_error" and #S.pending() == 0)
+print("PASS: saved replacement queues resume only as manual checks and preserve reading-state failures")
+
 local now = os.time()
 os.time = function()
     return now
