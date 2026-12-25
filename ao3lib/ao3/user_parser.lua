@@ -1,5 +1,4 @@
 local Parser = require("ao3lib.ao3.parser")
-local logger = require("ao3lib.core.logger")
 local _ = require("gettext")
 local T = require("ffi/util").template
 local M = {}
@@ -52,16 +51,24 @@ function M.parseSession(root)
     }
 end
 
+local function profileCount(root, selector, label)
+    -- The header may link to the same page without a count (My Bookmarks).
+    for _, link in ipairs(root:select(selector)) do
+        local text = Parser.parseFromHTML(link:getcontent()):gsub(",", "")
+        local count = text:match(label .. "%s*%((%d+)%)")
+        if count then return tonumber(count) end
+    end
+end
+
 function M.parseUserPage(root)
     Parser.validate(root, "div.primary > h2.heading")
-    -- Implementation for parsing user page goes here
     local user_fandoms = root:select("div #user-fandoms > ol > li")
 
     local fandom_list = {}
 
     for _, fandom in pairs(user_fandoms) do
         local name = Parser.unescapeText(fandom:select("a")[1]:getcontent())
-        local count = fandom:getcontent():gsub("<a[^>]*>.-</a>", ""):match("%((%d+)%)")
+        local count = fandom:getcontent():gsub("<a[^>]*>.-</a>", ""):gsub(",", ""):match("%((%d+)%)")
         local fandom_id = fandom:select("a")[1].attributes.href:match("fandom_id=(%d+)")
         if name then
             table.insert(fandom_list, { name = name, count = count and tonumber(count) or 0, id = fandom_id })
@@ -81,96 +88,16 @@ function M.parseUserPage(root)
         pseud = author_full
     end
 
-    local total_pseuds_search = T("a[href$='%1/pseuds']", username)
-    local total_pseuds_element = root:select(total_pseuds_search)[1]
-
-    local total_pseuds = nil
-    if total_pseuds_element then
-        local total_pseuds_text = total_pseuds_element:getcontent()
-        total_pseuds = total_pseuds_text:match("All Pseuds%s*%((%d+)%)")
-
-        total_pseuds = tonumber(total_pseuds)
-    end
-
-    local total_works_search = T("[href$='%1/works']", pseud)
-    local total_works_element = root:select(total_works_search)[1]
-
-    local total_works = nil
-    if total_works_element then
-        local total_works_text = total_works_element:getcontent()
-        total_works = total_works_text:match("Works%s*%((%d+)%)")
-
-        total_works = tonumber(total_works)
-    end
-
-    local total_series_search = T("[href$='%1/series']", pseud)
-    local total_series_element = root:select(total_series_search)[1]
-
-    local total_series = nil
-
-    if total_series_element then
-        local total_series_text = total_series_element:getcontent()
-        total_series = total_series_text:match("Series%s*%((%d+)%)")
-        logger.dbg(
-            "AO3Lib.koplugin: Found total series text: "
-                .. tostring(total_series_text)
-                .. ", extracted total series: "
-                .. tostring(total_series)
-        )
-
-        total_series = tonumber(total_series)
-    end
-
-    local total_bookmarks_search = T("[href$='%1/bookmarks']", pseud)
-    local total_bookmarks_element = root:select(total_bookmarks_search)[1]
-    local total_bookmarks = nil
-
-    if total_bookmarks_element then
-        local total_bookmarks_text = total_bookmarks_element:getcontent()
-        total_bookmarks = total_bookmarks_text:match("Bookmarks%s*%((%d+)%)")
-
-        -- Handle skipping the "My Bookmarks" element that appears in the header if the user is logged in
-        if not total_bookmarks then
-            total_bookmarks_element = root:select(total_bookmarks_search)[2]
-            total_bookmarks_text = total_bookmarks_element and total_bookmarks_element:getcontent() or ""
-            total_bookmarks = total_bookmarks_text:match("Bookmarks%s*%((%d+)%)")
-        end
-
-        total_bookmarks = tonumber(total_bookmarks)
-    end
-
-    local total_collections_search = T("[href$='%1/collections']", username)
-    local total_collections_element = root:select(total_collections_search)[1]
-    local total_collections = nil
-
-    if total_collections_element then
-        local total_collections_text = total_collections_element:getcontent()
-        total_collections = total_collections_text:match("Collections%s*%((%d+)%)")
-
-        total_collections = tonumber(total_collections)
-    end
-
-    local total_gifts_search = T("[href$='%1/gifts']", username)
-    local total_gifts_element = root:select(total_gifts_search)[1]
-    local total_gifts = nil
-
-    if total_gifts_element then
-        local total_gifts_text = total_gifts_element:getcontent()
-        total_gifts = total_gifts_text:match("Gifts%s*%((%d+)%)")
-
-        total_gifts = tonumber(total_gifts)
-    end
-
     return {
         username = username,
         pseud = pseud,
         fandoms = fandom_list,
-        total_pseuds = total_pseuds or 1,
-        total_works = total_works or 0,
-        total_series = total_series or 0,
-        total_bookmarks = total_bookmarks or 0,
-        total_collections = total_collections or 0,
-        total_gifts = total_gifts or 0,
+        total_pseuds = profileCount(root, T("a[href$='%1/pseuds']", username), "All Pseuds") or 1,
+        total_works = profileCount(root, T("[href$='%1/works']", pseud), "Works") or 0,
+        total_series = profileCount(root, T("[href$='%1/series']", pseud), "Series") or 0,
+        total_bookmarks = profileCount(root, T("[href$='%1/bookmarks']", pseud), "Bookmarks") or 0,
+        total_collections = profileCount(root, T("[href$='%1/collections']", username), "Collections") or 0,
+        total_gifts = profileCount(root, T("[href$='%1/gifts']", username), "Gifts") or 0,
     }
 end
 

@@ -116,10 +116,10 @@ function M.parseWorkCount(root)
         for _, heading in ipairs(root:select(selector)) do
             local text = M.parseFromHTML(heading:getcontent())
             local count = text:match("([%d,]+)%s+Found")
-                or text:match("of%s+([%d,]+)%s+[Ww]orks")
-                or text:match("of%s+([%d,]+)%s+[Bb]ookmarks")
-                or text:match("([%d,]+)%s+[Ww]orks")
-                or text:match("([%d,]+)%s+[Bb]ookmarks")
+                or text:match("of%s+([%d,]+)%s+[Ww]orks?%f[%A]")
+                or text:match("of%s+([%d,]+)%s+[Bb]ookmarks?%f[%A]")
+                or text:match("([%d,]+)%s+[Ww]orks?%f[%A]")
+                or text:match("([%d,]+)%s+[Bb]ookmarks?%f[%A]")
                 or text:match("History%s*%(([%d,]+)%)")
             if count then return tonumber((count:gsub(",", ""))) end
         end

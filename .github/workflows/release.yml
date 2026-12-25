@@ -47,6 +47,13 @@ jobs:
           sudo apt-get "${apt_options[@]}" install -y luajit python3-pil default-jre-headless
           curl --fail --location --retry 3 https://github.com/w3c/epubcheck/releases/download/v5.3.0/epubcheck-5.3.0.zip -o "$RUNNER_TEMP/epubcheck.zip"
           unzip -q "$RUNNER_TEMP/epubcheck.zip" -d "$RUNNER_TEMP/epubcheck"
+      - name: Extract KOReader HTML parser for offline fixtures
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --location --retry 3 https://github.com/koreader/koreader/releases/download/v2026.07.1/koreader_2026.07.1-1_amd64.deb -o koreader.deb
+          echo "0969a77c2ec3cb89d57fb762c11bec3af135d96fe0904db6df9878f47ab47f89  koreader.deb" | sha256sum --check
+          dpkg-deb --fsys-tarfile koreader.deb | tar -xf - ./usr/lib/koreader/common/htmlparser{,.lua}
+          echo "KOREADER_DIR=$RUNNER_TEMP/usr/lib/koreader" >> "$GITHUB_ENV"
       - name: Run regression tests and EPUBCheck
         working-directory: AO3Lib.koplugin
         run: python3 tools/check.py --epubcheck "$RUNNER_TEMP/epubcheck/epubcheck-5.3.0/epubcheck.jar"
