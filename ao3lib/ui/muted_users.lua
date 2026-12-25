@@ -14,23 +14,31 @@ local function report(result)
     return true
 end
 function M.change(name, muted, done)
-    local dialog
+    local dialog, closed
+    local function dismiss()
+        closed = true
+    end
+    local function close()
+        if closed then return end
+        dismiss()
+        UI:close(dialog)
+    end
     dialog = ButtonDialog:new({
         title = (muted and _("Mute user: ") or _("Unmute user: ")) .. name,
+        tap_close_callback = dismiss,
         buttons = {
             {
                 {
                     text = _("Cancel"),
-                    callback = function()
-                        UI:close(dialog)
-                    end,
+                    callback = close,
                 },
                 {
                     text = muted and _("Mute") or _("Unmute"),
                     callback = Network.wrap(function()
+                        if closed then return end
                         local result = require("ao3lib.ao3.client"):setMutedUser(name, muted)
-                        if report(result) then
-                            UI:close(dialog)
+                        if report(result) and not closed then
+                            close()
                             if done then done() end
                         end
                     end),
@@ -38,6 +46,11 @@ function M.change(name, muted, done)
             },
         },
     })
+    local onCloseWidget = dialog.onCloseWidget
+    dialog.onCloseWidget = function(self, ...)
+        dismiss()
+        if onCloseWidget then return onCloseWidget(self, ...) end
+    end
     UI:show(dialog)
 end
 function M.show(owner)
