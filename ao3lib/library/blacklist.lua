@@ -12,11 +12,7 @@ local fields = {
     Warning = "warnings",
 }
 M.options = Taxonomy.options
-local function normalized(value)
-    local name = tostring(value or ""):gsub("%s+", " "):match("^%s*(.-)%s*$"):lower()
-    if name == "creator choose not to use archive warnings" then name = "creator chose not to use archive warnings" end
-    return name
-end
+local normalized = Taxonomy.normalizedName
 function M.entries()
     local entries = Config:readSetting("tag_blacklist", {})
     return type(entries) == "table" and entries or {}
@@ -66,21 +62,13 @@ function M.conflicts(filter)
     return result
 end
 function M.exclusions(existing)
-    local values, seen = {}, {}
-    local function add(name)
-        if type(name) ~= "string" or normalized(name) == "" or seen[normalized(name)] then return end
-        seen[normalized(name)] = true
-        values[#values + 1] = name
-    end
-    for _, name in ipairs(existing or {}) do
-        add(name)
-    end
+    local names = {}
     if M.enabled() then
         for _, entry in ipairs(M.entries()) do
-            if fields[entry.type] then add(entry.name) end
+            if fields[entry.type] then names[#names + 1] = entry.name end
         end
     end
-    return values
+    return Taxonomy.mergeNames(existing, names)
 end
 function M.match(work)
     local result, seen = {}, {}

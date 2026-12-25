@@ -34,4 +34,29 @@ function M.name(kind, id)
     end
 end
 
+function M.normalizedName(value)
+    local name = tostring(value or ""):gsub("%s+", " "):match("^%s*(.-)%s*$"):lower()
+    if name == "creator choose not to use archive warnings" then name = "creator chose not to use archive warnings" end
+    return name
+end
+
+-- Compare normalized names, but keep the first spelling and order for AO3.
+function M.mergeNames(first, second)
+    local names, seen = {}, {}
+    local function append(values)
+        for _, value in ipairs(values or {}) do
+            if type(value) == "string" then
+                local key = M.normalizedName(value)
+                if key ~= "" and not seen[key] then
+                    seen[key] = true
+                    names[#names + 1] = value
+                end
+            end
+        end
+    end
+    append(first)
+    append(second)
+    return names
+end
+
 return M

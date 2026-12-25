@@ -6,6 +6,7 @@ local ButtonDialog = require("ui/widget/buttondialog")
 local InfoMessage = require("ui/widget/infomessage")
 local Config = require("ao3lib.core.config")
 local UIManager = require("ui/uimanager")
+local SearchParameters = require("ao3lib.ao3.search_parameters")
 local Taxonomy = require("ao3lib.ao3.taxonomy")
 local Widgets = require("ao3lib.ui.widgets")
 local _ = require("gettext")
@@ -734,53 +735,9 @@ function CustomFilterMenu:executeSearch(submitted, conflict_confirmed, disable_b
         return
     end
     Network.schedule(0, function()
-        local function join(values)
-            return values and #values > 0 and table.concat(values, ",") or nil
-        end
-        local excluded = {}
-        for _, field in ipairs({
-            "exclude_fandom_names",
-            "exclude_characters",
-            "exclude_relationships",
-            "exclude_additional_tags",
-        }) do
-            for _, value in ipairs(f[field] or {}) do
-                excluded[#excluded + 1] = value
-            end
-        end
-        local function excludeOptions(kind, values)
-            for _, id in ipairs(values or {}) do
-                local name = Taxonomy.name(kind, id)
-                if name then excluded[#excluded + 1] = name end
-            end
-        end
-        excludeOptions("Warning", f.exclude_warnings)
-        excludeOptions("Category", f.exclude_categories)
-        if not disable_blacklist then excluded = require("ao3lib.library.blacklist").exclusions(excluded) end
-        local parameters = {
-            ["work_search[title]"] = f.work_title,
-            ["work_search[complete]"] = f.completion_status,
-            ["work_search[crossover]"] = f.crossovers,
-            ["work_search[single_chapter]"] = f.single_chapter,
-            ["work_search[word_count]"] = f.word_count,
-            ["work_search[language_id]"] = f.language_id,
-            ["work_search[date_from]"] = f.date_from,
-            ["work_search[date_to]"] = f.date_to,
-            ["work_search[fandom_names]"] = join(f.fandom_names),
-            ["work_search[rating_ids]"] = f.rating,
-            ["work_search[archive_warning_ids][]"] = f.warnings,
-            ["work_search[category_ids][]"] = f.categories,
-            ["work_search[character_names]"] = join(f.characters),
-            ["work_search[relationship_names]"] = join(f.relationships),
-            ["work_search[freeform_names]"] = join(f.additional_tags),
-            ["work_search[hits]"] = f.hits,
-            ["work_search[kudos_count]"] = f.kudos,
-            ["work_search[comments_count]"] = f.comments,
-            ["work_search[bookmarks_count]"] = f.bookmarks,
-            ["work_search[sort_column]"] = f.sort_by or "revised_at",
-            ["work_search[sort_direction]"] = f.sort_direction or "desc",
-        }
-        if #excluded > 0 then parameters["work_search[excluded_tag_names]"] = table.concat(excluded, ",") end
+        local exclusions
+        if not disable_blacklist then exclusions = require("ao3lib.library.blacklist").exclusions() end
+        local parameters = SearchParameters.build(f, exclusions)
         local success, results, nextPage = self.fanfic:executeSearch(parameters)
         -- The result-page adapter already displayed the specific server error.
         if not success then return end
