@@ -69,6 +69,8 @@ function M.show(owner,checkFilenameTemplate)
                 changed=function() local overlay=package.loaded['ao3lib.ui.update_overlay'];if overlay then overlay.refresh() end end},
         }},
         {title=_('Advanced'),options={
+            {text=_('Include AO3 tags in Bookshelf search'),key='bookshelf_search_ao3_tags',type='Choice',default='follow',
+                choices={{'follow',_('Follow Bookshelf')},{'always',_('Always')},{'never',_('Never')}}},
             {text=_('Periodic library scan'),key='periodic_library_scan',type='Bool',default=false},
             {text=_('Library scan interval'),key=ScanInterval.key,type='Number',min=ScanInterval.min,max=ScanInterval.max,
                 default=ScanInterval.default,unit=_('min'),title=_('Library scan interval (minutes)'),value=ScanInterval.minutes},

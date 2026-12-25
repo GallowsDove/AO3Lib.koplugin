@@ -51,6 +51,9 @@ function M.report()
         if search.last_ms then add(_("Last AO3 pass: %.1f ms"), search.last_ms) end
         add(_("Last pass: %d reused, %d built, %d results added"),
             search.last_hits, search.last_misses, search.last_added)
+        if (search.last_refreshed or 0) > 0 then
+            add(_("Bookshelf fields refreshed: %d"), search.last_refreshed)
+        end
     else
         add(_("No searches yet"))
     end

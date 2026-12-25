@@ -120,6 +120,11 @@ function Repo.searchBooks(query, limit)
 end
 stub('lib/bookshelf_book_repository', Repo)
 local include_tags = true
+local tag_mode
+stub('ao3lib.core.config', {readSetting=function(_,key,default)
+    if key=='bookshelf_search_ao3_tags' then return tag_mode or default end
+    return default
+end})
 stub('lib/bookshelf_settings_store', {read=function(key)
     if key=='search_include_genres' then return include_tags end
 end})
@@ -232,6 +237,9 @@ assert(#Repo.searchBooks('Slow Burn')==1)
 books[fp1].series_name='New series'
 epoch=epoch+1
 assert(#Repo.searchBooks('new series Fandom')==1)
+local Search=require('ao3lib.bookshelf.search')
+assert(Search.metrics().last_refreshed==3 and Search.metrics().last_misses==0,
+    'Legacy cacheEpoch changes should refresh native text without rebuilding AO3 tags')
 books[fp1].series_name=nil
 epoch=epoch+1
 local native_light = Repo.lightMetaFor
@@ -244,11 +252,58 @@ assert(#Repo.searchBooks('F/M Explicit')==1 and #Repo.searchBooks('Alice Slow Bu
 assert(#Repo.searchBooks('Writer')==2, 'Native hits must not be duplicated')
 assert(#Repo.searchBooks('Fandom',1)==1)
 assert(#Repo.searchBooks('Fandom missing')==0 and #Repo.searchBooks('   ')==0)
+-- Native shelf publication drops lists but leaves all book fields intact.
+local generation=1
+Repo.dataGeneration=function() return generation end
+assert(#Repo.searchBooks('missing-tag')==0)
+local warm_bytes=Search.metrics().bytes
+local folded_tags=0
+Repo._lower=function(s)
+    if s:find('Slow Burn',1,true) then folded_tags=folded_tags+1 end
+    return s:lower()
+end
+epoch=epoch+1
+assert(#Repo.searchBooks('missing-tag')==0)
+assert(Search.metrics().last_hits==3 and Search.metrics().last_refreshed==0 and Search.metrics().bytes==warm_bytes)
+-- Refresh native fields lazily even if a limit hides the changed book on the first pass.
+generation,epoch=generation+1,epoch+1
+books[fp2].series_name='New collection'
+assert(#Repo.searchBooks('Fandom',1)==1 and Search.metrics().last_refreshed==1)
+assert(#Repo.searchBooks('collection C/D')==1)
+assert(Search.metrics().last_refreshed==2 and Search.metrics().last_misses==0 and folded_tags==0)
+assert(require('ao3lib.ui.performance').report():find('Bookshelf fields refreshed: 2',1,true))
+books[fp2].series_name=nil
+generation,epoch=generation+1,epoch+1
+assert(#Repo.searchBooks('collection C/D')==0 and Search.metrics().bytes==warm_bytes)
+Repo._lower=nil
+table.remove(paths,3)
+epoch=epoch+1
+assert(#Repo.searchBooks('missing-tag')==0 and Search.metrics().count==2)
+table.insert(paths,3,fp3)
+epoch=epoch+1
+assert(#Repo.searchBooks('missing-tag')==0 and Search.metrics().last_misses==1)
+Repo.dataGeneration=nil
 include_tags=false
 assert(#Repo.searchBooks('Fandom')==0 and #Repo.searchBooks('A/B')==0)
 assert(#Repo.searchBooks('Alice')==0 and #Repo.searchBooks('Slow Burn')==0)
 assert(#Repo.searchBooks('F/M Explicit')==1)
 assert(#Repo.searchBooks('Coauthor')==1)
+-- AO3 tags and native genres can be enabled independently, including in mixed queries.
+tag_mode='always'
+assert(#Repo.searchBooks('Fandom A/B Alice Slow Burn')==1)
+assert(#Repo.searchBooks('Fantasy Alice')==0)
+include_tags=true
+assert(#Repo.searchBooks('Fantasy Alice')==1)
+assert(Search.metrics().last_misses==0 and Search.metrics().last_refreshed==3)
+tag_mode='never'
+assert(#Repo.searchBooks('Alice')==0 and #Repo.searchBooks('Slow Burn')==0)
+assert(#Repo.searchBooks('Fantasy Explicit')==1)
+include_tags=false
+assert(#Repo.searchBooks('Fantasy Explicit')==0 and #Repo.searchBooks('Fandom')==0)
+assert(#Repo.searchBooks('Coauthor')==1)
+tag_mode='follow'
+include_tags=true
+assert(#Repo.searchBooks('Fantasy Alice')==1)
 print('PASS: runtime installation/idempotence; native behavior; combined/saved filters; signatures; counts/facets/source scope; offline search/deduplication/limits/tag setting; corrupt archives')
 
 -- Book details use the existing native modal and pill widgets. The extension

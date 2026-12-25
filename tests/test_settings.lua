@@ -156,6 +156,16 @@ assert(table.concat(events,',')=='tag menu,work menu,work menu,author open,brows
 print('PASS: existing rendered links honor independent and disabled bindings, including tag browsing')
 
 Menu:onOpenSettings();find('Advanced').callback()
+local tags='Include AO3 tags in Bookshelf search'
+assert(find(tags).mandatory=='Follow Bookshelf')
+find(tags).callback()
+assert(shown.buttons[1][1].checked_func())
+shown.buttons[2][1].callback()
+assert(values.bookshelf_search_ao3_tags=='always' and find(tags).mandatory=='Always')
+find(tags).callback();shown.buttons[3][1].callback()
+assert(values.bookshelf_search_ao3_tags=='never' and find(tags).mandatory=='Never')
+find(tags).callback();shown.buttons[1][1].callback()
+assert(values.bookshelf_search_ao3_tags=='follow' and find(tags).mandatory=='Follow Bookshelf')
 local scan='Periodic library scan'
 assert(find(scan).mandatory=='Off')
 find(scan).callback();shown.buttons[1][1].callback()
