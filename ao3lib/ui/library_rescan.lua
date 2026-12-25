@@ -4,12 +4,7 @@ local _=require('gettext')
 local M={}
 
 function M.show()
-    local roots={}
-    local function add(path)
-        if type(path)=='string' and path~='' then roots[#roots+1]=path end
-    end
-    add(require('ao3lib.core.config'):readSetting('fanfic_folder_path'))
-    add(require('apps/filemanager/filemanagerutil').getHomeFolder())
+    local roots=require('ao3lib.library.roots').configured()
     local cache=require('ao3lib.library.local_cache')
     local revision=cache.fileRevision()
     local cancelled,scan=false,nil

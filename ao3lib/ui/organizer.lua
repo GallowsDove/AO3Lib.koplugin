@@ -1,7 +1,7 @@
 local UIManager = require('ui/uimanager')
 local InfoMessage = require('ui/widget/infomessage')
 local TextViewer = require('ui/widget/textviewer')
-local Config = require('ao3lib.core.config')
+local Roots = require('ao3lib.library.roots')
 local Organizer = require('ao3lib.library.organizer')
 local _ = require('gettext')
 local M = {}
@@ -15,8 +15,7 @@ function M.show(fanfic)
         dismiss_callback=function() cancelled=true end,
     }
     UIManager:show(scanning)
-    local root = Config:readSetting('fanfic_folder_path')
-    local roots = {root, require('apps/filemanager/filemanagerutil').getHomeFolder()}
+    local roots, root = Roots.configured()
     require('ao3lib.library.discovery').scan(roots, function(works)
         scanning.dismiss_callback=nil
         UIManager:close(scanning)

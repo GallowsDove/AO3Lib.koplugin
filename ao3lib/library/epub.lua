@@ -2,6 +2,7 @@
 -- Never infer identity from filenames, arbitrary body links, or history.
 local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
+local Roots = require("ao3lib.library.roots")
 local M = {}
 local cache, settings, flush_scheduled, cache_dirty
 local cache_revision, cache_worker = 0, nil
@@ -325,22 +326,12 @@ end
 -- Include older positive entries as seeds: the worker re-inspects their EPUBs
 -- when cached() rejects the old metadata version, without a directory rescan.
 function M.indexWorks(roots)
-    local out,normalized={},{}
-    for _,root in ipairs(roots or {}) do
-        if type(root)=="string" and root~="" then
-            root=(require("ffi/util").realpath(root) or root):gsub("/+$","")
-            normalized[#normalized+1]=root=="" and "/" or root
-        end
-    end
+    local out,normalized={},Roots.normalize(roots)
     for path,entry in pairs(getCache()) do
-        if type(path)=="string" and type(entry)=="table" and type(entry.work)=="table" and entry.work.id then
-            for _,root in ipairs(normalized) do
-                if (root=="/" and path:sub(1,1)=="/") or path:sub(1,#root+1)==root.."/" then
-                    local work=util.tableDeepCopy(entry.work);work.path=path
-                    out[tostring(work.id)]=work
-                    break
-                end
-            end
+        if type(entry)=="table" and type(entry.work)=="table" and entry.work.id
+                and Roots.contains(normalized,path) then
+            local work=util.tableDeepCopy(entry.work);work.path=path
+            out[tostring(work.id)]=work
         end
     end
     return out
@@ -354,22 +345,11 @@ end
 -- Used in a background worker to seed library shelves before a directory walk
 -- completes. Only current, positive entries under the configured roots qualify.
 function M.cachedPaths(roots)
-    local out,normalized={},{}
-    for _,root in ipairs(roots or {}) do
-        if type(root)=="string" and root~="" then
-            root=(require("ffi/util").realpath(root) or root):gsub("/+$","")
-            normalized[#normalized+1]=root=="" and "/" or root
-        end
-    end
+    local out,normalized={},Roots.normalize(roots)
     for path,entry in pairs(getCache()) do
-        if type(path)=="string" and type(entry)=="table" and entry.work and entry.metadata_version==METADATA_VERSION then
-            for _,root in ipairs(normalized) do
-                if (root=="/" and path:sub(1,1)=="/")
-                        or path:sub(1,#root+1)==root.."/" then
-                    if current(path,entry) then out[#out+1]=path end
-                    break
-                end
-            end
+        if type(entry)=="table" and entry.work and entry.metadata_version==METADATA_VERSION
+                and Roots.contains(normalized,path) and current(path,entry) then
+            out[#out+1]=path
         end
     end
     return out

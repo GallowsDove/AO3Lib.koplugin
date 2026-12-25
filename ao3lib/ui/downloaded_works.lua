@@ -17,10 +17,7 @@ function M.show(plugin)
     local saved=Config:readSetting('downloaded_view') or {}
     local view=Filters.new(saved)
     local display=saved.display or 'list'
-    local roots={}
-    local function addRoot(path) if type(path)=='string' and path~='' then roots[#roots+1]=path end end
-    addRoot(Config:readSetting('fanfic_folder_path'))
-    addRoot(require('apps/filemanager/filemanagerutil').getHomeFolder())
+    local roots=require('ao3lib.library.roots').configured()
     local function valid()
         local active=window or (rendered and not rendered.closed and rendered.window)
         return not closed and active and (not UI.isWidgetShown or UI:isWidgetShown(active))

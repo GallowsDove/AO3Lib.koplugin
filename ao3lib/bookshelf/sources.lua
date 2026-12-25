@@ -1,6 +1,7 @@
 -- Local AO3 shelves. Discovery is incremental and read-only; Bookshelf keeps
 -- ownership of filtering, sorting, cover loading and opening local files.
 local _ = require("gettext")
+local Roots = require("ao3lib.library.roots")
 local Epub = require("ao3lib.library.epub")
 local Metadata = require("ao3lib.bookshelf.metadata")
 local M = {}
@@ -35,14 +36,6 @@ local function same(a,b)
     for k in pairs(b) do if a[k]==nil then return false end end
     return true
 end
-local function roots()
-    local paths={}
-    local function add(path) if type(path)=="string" and path~="" then paths[#paths+1]=path end end
-    add(require("ao3lib.core.config"):readSetting("fanfic_folder_path"))
-    add(require("apps/filemanager/filemanagerutil").getHomeFolder())
-    local parts={}; for __,path in ipairs(paths) do parts[#parts+1]=#path .. ":" .. path end
-    return paths, table.concat(parts,"|")
-end
 local function notify()
     if not Sources.revision and Repo and Repo.cacheEpoch and Repo.invalidateBookCache then
         -- Older Bookshelf versions only expire tile counts and covers on
@@ -68,7 +61,8 @@ local function finishWaiters()
     for __,fn in ipairs(waiters) do pcall(fn) end
 end
 local function ensureScan(force, done)
-    local paths, signature=roots()
+    local paths=Roots.configured()
+    local signature=Roots.signature(paths)
     if signature~=state.signature then
         state.generation=state.generation+1
         state.signature, state.paths, state.busy, state.dirty, state.works=signature, {}, false, true, nil
@@ -148,8 +142,8 @@ end
 -- Library maintenance already walked both roots. Reuse its successful result.
 function M.acceptScan(paths,works)
     if not Sources then return end
-    local current,signature=roots()
-    if not same(current,paths) then return end
+    local signature=Roots.signature(paths)
+    if signature~=Roots.signature(Roots.configured()) then return end
     if state.busy or signature~=state.signature then
         state.generation=state.generation+1
         if signature~=state.signature and cache then cache:clear() end
@@ -297,7 +291,7 @@ function M.install(repository)
             busy=function() return state.busy end,
             bootstrap=function()
                 if type(Epub.cachedPaths)~="function" then return {} end
-                local paths=roots()
+                local paths=Roots.configured()
                 return Epub.cachedPaths(paths)
             end,
             build=buildRecords,refresh=refreshRecords,byTitle=byTitle,specs=groups,

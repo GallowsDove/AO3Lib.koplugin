@@ -1,14 +1,11 @@
 -- Session snapshot shared by local-library screens. The persistent EPUB cache
 -- is loaded in a worker so opening a screen never parses it on the UI thread.
+local Roots=require('ao3lib.library.roots')
 local M={}
 local snapshot,signature
 local revision=0
-local function key(roots)
-    local parts={}
-    for _,root in ipairs(roots or {}) do
-        if type(root)=='string' then parts[#parts+1]=#root..':'..root end
-    end
-    return table.concat(parts,'|')
+local function accessible(root)
+    return require('libs/libkoreader-lfs').attributes(root,'mode')=='directory'
 end
 local function copy(works)
     local out={}
@@ -23,15 +20,15 @@ function M.metrics()
     return {loaded=snapshot~=nil,count=count}
 end
 function M.get(roots)
-    if snapshot and signature==key(roots) then return copy(snapshot) end
+    if snapshot and signature==Roots.signature(roots) then return copy(snapshot) end
 end
 function M.put(roots,works)
-    signature,snapshot=key(roots),copy(works)
+    signature,snapshot=Roots.signature(roots),copy(works)
     M.active_roots={};for i,root in ipairs(roots or {}) do M.active_roots[i]=root end
     revision=revision+1
 end
 function M.remove(roots,id)
-    if signature==key(roots) and snapshot then snapshot[tostring(id)]=nil;revision=revision+1 end
+    if signature==Roots.signature(roots) and snapshot then snapshot[tostring(id)]=nil;revision=revision+1 end
 end
 -- Only filesystem changes invalidate an in-flight manual scan. Cache loads
 -- and merges also bump revision, but do not change the files being scanned.
@@ -54,15 +51,15 @@ end
 -- snapshot. Consult the persistent EPUB index too, and verify each file.
 function M.removeMissingUnder(folder)
     if type(folder)~='string' or folder=='' then return end
-    local prefix=folder:gsub('/+$','')..'/'
+    local roots={folder}
     local candidates={}
     if snapshot then
         for _,work in pairs(snapshot) do
-            if type(work.path)=='string' and work.path:sub(1,#prefix)==prefix then candidates[work.path]=true end
+            if Roots.contains(roots,work.path) then candidates[work.path]=true end
         end
     end
     local Epub=require('ao3lib.library.epub')
-    for _,work in pairs(Epub.indexWorks({folder})) do candidates[work.path]=true end
+    for _,work in pairs(Epub.indexWorks(roots)) do candidates[work.path]=true end
     local lfs=require('libs/libkoreader-lfs')
     for path in pairs(candidates) do
         local stat,err,code=lfs.attributes(path)
@@ -73,7 +70,7 @@ function M.removeMissingUnder(folder)
 end
 function M.merge(roots,works)
     if not snapshot then M.put(roots,works);return end
-    if signature~=key(roots) then return end
+    if signature~=Roots.signature(roots) then return end
     for id,work in pairs(copy(works)) do snapshot[id]=work end
     revision=revision+1
 end
@@ -93,11 +90,7 @@ function M.index(path,done)
             if snapshot then
                 for id,old in pairs(snapshot) do if old.path==path then snapshot[id]=nil end end
                 -- Only update an already-loaded index whose roots contain it.
-                local roots=M.active_roots or {}
-                for _,root in ipairs(roots) do
-                    root=root:gsub('/+$','')
-                    if path:sub(1,#root+1)==root..'/' then snapshot[tostring(work.id)]=work;break end
-                end
+                if Roots.contains(M.active_roots,path) then snapshot[tostring(work.id)]=work end
             end
             revision=revision+1
             if done then done(work) end
@@ -127,12 +120,7 @@ function M.load(roots,done,valid)
                     end
                 end
             elseif not stat and (code==2 or (type(err)=='string' and err:find('No such file',1,true))) then
-                local accessible=false
-                for _,root in ipairs(roots) do
-                    local clean=root:gsub('/+$','')
-                    if work.path:sub(1,#clean+1)==clean..'/' and lfs.attributes(root,'mode')=='directory' then accessible=true;break end
-                end
-                if accessible then found[id]=nil;missing[#missing+1]={id=id,work=work} end
+                if Roots.contains(roots,work.path,accessible) then found[id]=nil;missing[#missing+1]={id=id,work=work} end
             end
         end
         return {found=found,changed=changed,missing=missing}
@@ -149,16 +137,11 @@ function M.load(roots,done,valid)
             local path=item.work.path
             local lfs=require('libs/libkoreader-lfs')
             local stat,why,code=lfs.attributes(path)
-            local accessible=false
-            for _,root in ipairs(roots) do
-                local clean=root:gsub('/+$','')
-                if path:sub(1,#clean+1)==clean..'/' and lfs.attributes(root,'mode')=='directory' then accessible=true;break end
-            end
-            if accessible and not stat and (code==2 or (type(why)=='string' and why:find('No such file',1,true))) then
+            if Roots.contains(roots,path,accessible) and not stat and (code==2 or (type(why)=='string' and why:find('No such file',1,true))) then
                 Epub.invalidate(path,true)
             else result.found[item.id]=item.work end
         end
-        M.put(roots,result.found);M.active_roots=roots
+        M.put(roots,result.found)
         done(result.found,nil)
     end,{valid=valid})
 end

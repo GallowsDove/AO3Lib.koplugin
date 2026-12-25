@@ -451,10 +451,7 @@ function M.show(fanfic, requested_scope)
         cancelled=true
         if cache_job and cache_job.cancel then cache_job:cancel() end
     end
-    local Config=require("ao3lib.core.config")
-    local roots={}
-    local function add(root) if type(root)=="string" and root~="" then roots[#roots+1]=root end end
-    add(Config:readSetting("fanfic_folder_path"));add(require("apps/filemanager/filemanagerutil").getHomeFolder())
+    local roots=require("ao3lib.library.roots").configured()
     local LocalCache=require("ao3lib.library.local_cache")
     local cached=LocalCache.get(roots)
     local session,menu,controls=openReview(fanfic,cached or {},false,nil,close,nil,requested_scope)
@@ -472,8 +469,7 @@ end
 -- Explicit maintenance action: scan locally first, then let the user review
 -- availability and select replacements, including otherwise unchanged works.
 function M.showNative(fanfic)
-    local Config=require("ao3lib.core.config")
-    local roots={Config:readSetting("fanfic_folder_path"),require("apps/filemanager/filemanagerutil").getHomeFolder()}
+    local roots=require("ao3lib.library.roots").configured()
     local cancelled, scan=false,nil
     local dialog=InfoMessage:new{text=_("Finding converted AO3 EPUBs…\n\nTap or press Back to cancel."),
         dismiss_callback=function() cancelled=true;if scan then scan.cancel() end end}
