@@ -39,10 +39,10 @@ Browser.Fanfic = {
     end,
     onShowFanficBrowser = function() end,
 }
-local function rows(w)
-    return Browser:generateTable({}, { w }, function() end, function() end)
+local function model(w)
+    return require("ao3lib.ui.work_model").new(Browser, w)
 end
-local html, actions = WorkView.html(work, rows(work))
+local html, actions = WorkView.html(work, model(work))
 assert(
     html:find('<table class="heading"><tr><td class="square">', 1, true)
         and html:find('<td class="heading-text"><h1>', 1, true),
@@ -53,14 +53,14 @@ assert(
     "The heading must fill the available width while keeping the badge column fixed"
 )
 local tapped = {}
-local tag_html, tag_actions = WorkView.html(work, rows(work), {
+local tag_html, tag_actions = WorkView.html(work, model(work), {
     tag_action = function(kind, name)
         tapped[#tapped + 1] = { kind, name }
     end,
 })
 assert(tag_html:find(">First tag</span></a>", 1, true) and tag_html:find(">Fandom</span></a>", 1, true))
 assert(tag_html:find('style="color:#000000;text-decoration:none"', 1, true))
-local highlighted = WorkView.html(work, rows(work), {
+local highlighted = WorkView.html(work, model(work), {
     tag_action = function() end,
     is_favorite = function(name)
         return name == "First tag" or name == "Fandom"
@@ -89,13 +89,13 @@ local local_work = {
     tag_names = { "Fluff, with a comma", "Comfort" },
 }
 local_work.summary = "<p>First &amp; second</p><p>Another paragraph</p>"
-local local_html = WorkView.html(local_work, { { "Local work" } }, { summary_html = true })
+local local_html = WorkView.html(local_work, {}, { summary_html = true })
 assert(
     local_html:find("<p>First &amp; second</p><p>Another paragraph</p>", 1, true),
     "EPUB summary markup must be converted to paragraphs without showing tags"
 )
 local local_actions = {}
-local _, local_links = WorkView.html(local_work, { { "Local work" } }, {
+local _, local_links = WorkView.html(local_work, {}, {
     tag_action = function(kind, name)
         local_actions[#local_actions + 1] = { kind = kind, name = name }
     end,
@@ -138,7 +138,7 @@ assert(authors == 1 and series == 1)
 local pending, fetches, presented = nil, 0, {}
 local ctx = {
     works = { work, total = 3 },
-    rows = rows,
+    model = model,
     network = function(fn)
         pending = fn
     end,
@@ -178,7 +178,7 @@ pending = nil
 assert(fetches == 1, "Closing before Wi-Fi connected still fetched a page")
 local during = WorkView.new({
     works = { work },
-    rows = rows,
+    model = model,
     network = function(fn)
         fn()
     end,
@@ -197,7 +197,7 @@ assert(during.index == 1 and #during.works == 1)
 local fail = true
 local retry = WorkView.new({
     works = { work },
-    rows = rows,
+    model = model,
     network = function(fn)
         fn()
     end,
@@ -215,7 +215,7 @@ retry:next()
 assert(retry.index == 2)
 local empty = WorkView.new({
     works = {},
-    rows = rows,
+    model = model,
     present = function(_, body)
         assert(body:find("No works found.", 1, true))
     end,

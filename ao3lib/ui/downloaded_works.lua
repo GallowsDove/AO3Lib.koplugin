@@ -291,7 +291,7 @@ function M.show(plugin)
                 if not window then stop() end
                 return false
             end,
-            rows = function(work)
+            model = function(work)
                 -- Use the same author/series navigation as online browsing,
                 -- with an isolated browser so children cannot replace callbacks.
                 local browser = setmetatable({
@@ -300,13 +300,13 @@ function M.show(plugin)
                         plugin:onShowAuthor(author)
                     end,
                 }, { __index = require("ao3lib.ui.work_browser") })
-                local rows = browser:generateTable({}, { work })
-                rows[1].callback = function()
+                local model = require("ao3lib.ui.work_model").new(browser, work)
+                model.title.callback = function()
                     local options = workOptions(work)
                     options.hide_details = true -- This page already shows the details.
                     require("ao3lib.ui.work_actions").show(plugin, work, options)
                 end
-                return rows
+                return model
             end,
             resume = resume,
         }

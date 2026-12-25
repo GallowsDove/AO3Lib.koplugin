@@ -104,10 +104,10 @@ local context = {
     },
     works = { { id = "one", title = "One", fandoms = { "Fav fandom" } }, { id = "two", title = "Two" } },
     summary_html = true,
-    rows = function(work)
+    model = function(work)
         return {
-            {
-                work.title,
+            title = {
+                text = work.title,
                 callback = function()
                     selected = work.id
                 end,
@@ -115,10 +115,8 @@ local context = {
                     held = work.id
                 end,
             },
-            {
-                "Autor",
-                field = "author",
-                "Writer",
+            author = {
+                text = "Writer",
                 callback = function()
                     author = author + 1
                 end,

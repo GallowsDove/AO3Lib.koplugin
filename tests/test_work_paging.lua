@@ -31,8 +31,8 @@ local ctx = {
     network = function(fn)
         pending = fn
     end,
-    rows = function(work)
-        return Browser:generateTable({}, { work }, function() end, function() end)
+    model = function(work)
+        return require("ao3lib.ui.work_model").new(Browser, work)
     end,
     present = function(state)
         presented[#presented + 1] = state.index
@@ -55,9 +55,9 @@ local overview = View.new({
     network = function(fn)
         fn()
     end,
-    rows = ctx.rows,
+    model = ctx.model,
     present = function(_, html, _, rows)
-        if rows[1][1] == "Series" then assert(html:find("Overview", 1, true)) end
+        if rows[1] and rows[1][1] == "Series" then assert(html:find("Overview", 1, true)) end
     end,
 })
 overview:render()
@@ -71,7 +71,7 @@ assert(overview.index == 248 and overview_requests[2] == 13)
 overview:goTo(1)
 assert(overview.index == 1)
 local empty_overview =
-    View.new({ works = { total = 0 }, series_info = { title = "Empty" }, rows = ctx.rows, present = function() end })
+    View.new({ works = { total = 0 }, series_info = { title = "Empty" }, model = ctx.model, present = function() end })
 assert(empty_overview:pageCount() == 1)
 empty_overview:next()
 assert(empty_overview.index == 1)
@@ -90,7 +90,7 @@ local collection_view = View.new({
     works = { total = 0 },
     collection_info = { id = "example", title = "Collection", work_count = 0, bookmark_count = 9 },
     plugin = collection_plugin,
-    rows = ctx.rows,
+    model = ctx.model,
     network = function(fn)
         fn()
     end,
@@ -156,6 +156,10 @@ Base.new = function(class, args)
     if class.goToPage then window:_populateItems() end
     return window
 end
+Browser.generateTable = function()
+    error("Formatted browsing must not build legacy rows")
+end
+
 -- A saved legacy view preference must still use the rendered browser and
 -- retain direct jumps and the numbered cache.
 Config.readSetting = function(_, key, default)
@@ -190,7 +194,7 @@ local series_view = Browser:show(
 )
 assert(series_view.index == 1 and series_view:pageCount() == 248 and series_view.window.rows[1][1] == "Series")
 series_view:next()
-assert(series_view.index == 2 and series_view.window.rows[1][1] == "Work 1")
+assert(series_view.index == 2 and series_view.window.html:find("Work 1", 1, true))
 -- Snapshot query parameters when registering a native search fetcher.
 local Fanfic = require("main")
 local client = package.loaded["ao3lib.ao3.client"]
@@ -229,7 +233,7 @@ local unknown = View.new({
     works = unknownFirst,
     fetch = unknownFetch,
     index = 20,
-    rows = ctx.rows,
+    model = ctx.model,
     present = function() end,
     network = function(fn)
         fn()
@@ -291,7 +295,7 @@ local muted = View.new({
     works = mutedFirst,
     fetch = mutedFetch,
     mutes = true,
-    rows = ctx.rows,
+    model = ctx.model,
     present = function(_, content)
         html = content
     end,
@@ -328,7 +332,7 @@ assert(muted.index == 2 and not pending)
 local allMuted = View.new({
     works = { { id = 1 } },
     mutes = true,
-    rows = ctx.rows,
+    model = ctx.model,
     present = function(_, content)
         html = content
     end,
@@ -339,7 +343,7 @@ local mutedSeries = View.new({
     works = { { id = 1 }, { id = 2, title = "Visible work" } },
     series_info = { title = "Series" },
     mutes = true,
-    rows = ctx.rows,
+    model = ctx.model,
     present = function() end,
 })
 mutedSeries:render()
@@ -350,7 +354,7 @@ mutedSeries:previous()
 assert(mutedSeries.index == 1)
 local downloaded = View.new({
     works = { { id = 1, title = "Downloaded work" } },
-    rows = ctx.rows,
+    model = ctx.model,
     present = function(_, content)
         html = content
     end,

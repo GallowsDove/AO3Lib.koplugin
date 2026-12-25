@@ -37,14 +37,14 @@ package.loaded["ao3lib.ui.user_actions"] = original
 local View = require("ao3lib.ui.work_view")
 local title_hold, author_hold = 0, 0
 local work = { id = "4", title = "Story", author = "Writer" }
-local rows = Browser:generateTable({}, { work }, function() end, function() end)
-rows[1].hold_callback = function()
+local model = require("ao3lib.ui.work_model").new(Browser, work)
+model.title.hold_callback = function()
     title_hold = title_hold + 1
 end
-rows[2].hold_callback = function()
+model.author.hold_callback = function()
     author_hold = author_hold + 1
 end
-local html, actions, holds = View.html(work, rows)
+local html, actions, holds = View.html(work, model)
 assert(html:find("ao3-action:1", 1, true) and html:find("ao3-action:2", 1, true))
 assert(holds[1] and holds[2])
 holds[1]()
@@ -115,7 +115,7 @@ chooser = shown[#shown]
 assert(chooser.buttons[3][1].enabled == false)
 chooser.buttons[2][1].callback()
 assert(managed_series[2] == 34 and managed_series[3] == "Two")
-local series_rows = Browser:generateTable({}, { multiple }, function() end, function() end)
-local _, _, series_holds = View.html(multiple, series_rows)
+local series_model = require("ao3lib.ui.work_model").new(Browser, multiple)
+local _, _, series_holds = View.html(multiple, series_model)
 assert(series_holds[3], "Rendered series link must expose the same hold action")
 print("PASS: single series opens directly; multi-series chooser and rendered hold manage the selected subscription")

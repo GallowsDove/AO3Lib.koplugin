@@ -22,8 +22,8 @@ local context = {
     network = function(fn)
         fn()
     end,
-    rows = function(work)
-        return { { work.title } }
+    model = function(work)
+        return {}
     end,
     present = function(_, html, links)
         rendered, actions = html, links

@@ -66,8 +66,8 @@ state = view.new({
     works = { { id = 1, author_accounts = { "Writer" } }, { id = 2 } },
     blacklist = true,
     mutes = true,
-    rows = function()
-        return { { "Visible", "work" } }
+    model = function()
+        return { title = { text = "Visible" } }
     end,
     present = function(_, h, a, r)
         html, actions, rows = h, a, r
@@ -77,5 +77,5 @@ state:render()
 assert(html:find("Muted author: Writer", 1, true) and html:find("A blacklisted tag", 1, true))
 assert(state:pageCount() == 2 and #rows == 2)
 actions[1]()
-assert(rows[1][1] == "Visible" and state:pageCount() == 2)
+assert(html:find("Visible", 1, true) and state:pageCount() == 2)
 print("PASS: combined mute and blacklist reasons, reveal and unchanged work count")

@@ -88,7 +88,7 @@ assert(series_rows[#series_rows - 1][1] == "Bookmarks:" and series_rows[#series_
 assert(series_rows[#series_rows][1] == "Status:" and series_rows[#series_rows][2] == "In Progress")
 local work = { id = "123", title = "Story", comments = "3", bookmarks = "4" }
 local calls = {}
-local html, actions = View.html(work, { { "Story" } }, {
+local html, actions = View.html(work, {}, {
     stat_action = function(kind, w)
         calls[#calls + 1] = { kind, w }
     end,
@@ -98,15 +98,11 @@ for _, action in ipairs(actions) do
     action()
 end
 assert(#calls == 2 and calls[1][1] == "bookmarks" and calls[2][1] == "comments" and calls[1][2] == work)
-local zero_html, zero_actions = View.html(
-    { id = "9", title = "Empty", comments = "0", bookmarks = "0" },
-    { { "Empty" } },
-    {
-        stat_action = function()
-            error("zero counts must not be clickable")
-        end,
-    }
-)
+local zero_html, zero_actions = View.html({ id = "9", title = "Empty", comments = "0", bookmarks = "0" }, {}, {
+    stat_action = function()
+        error("zero counts must not be clickable")
+    end,
+})
 assert(
     #zero_actions == 0
         and zero_html:find("<b>0</b> Bookmarks", 1, true)
@@ -120,7 +116,7 @@ local zero_rows = View.seriesRows({ id = 42, bookmarks = "0" }, function()
     error("zero bookmarks")
 end)
 assert(not zero_rows[#zero_rows].callback)
-local plain, no_actions = View.html({ title = "Unavailable", comments = "2", bookmarks = "3" }, { { "Unavailable" } }, {
+local plain, no_actions = View.html({ title = "Unavailable", comments = "2", bookmarks = "3" }, {}, {
     stat_action = function()
         error("missing ID must not be clickable")
     end,

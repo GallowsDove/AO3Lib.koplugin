@@ -1,10 +1,7 @@
-local Fields = require("ao3lib.library.fields")
+local WorkModel = require("ao3lib.ui.work_model")
 local Network = require("ao3lib.ao3.network")
 local ButtonDialog = require("ui/widget/buttondialog")
 local UIManager = require("ui/uimanager")
-local DownloadedFanfics = require("ao3lib.library.history")
-local InfoMessage = require("ui/widget/infomessage")
-local Config = require("ao3lib.core.config")
 local _ = require("gettext")
 local util = require("util")
 local FFIUtil = require("ffi/util")
@@ -33,11 +30,10 @@ function FanficBrowser:generateTable(kv_pairs, ficResults, updateFanficCallback,
         if b.notes and b.notes ~= "" then lines[#lines + 1] = T(_("Bookmark notes: %1"), b.notes) end
         return table.concat(lines, "\n")
     end
-    -- Helper function to check if a fanfic is already downloaded
-    local function isDownloaded(fanficId)
-        return DownloadedFanfics.checkIfStored(fanficId)
-    end
 
+    local function actionRow(label, action)
+        return { label, action.text, callback = action.callback, hold_callback = action.hold_callback }
+    end
     -- Populate the initial list of fanfics
     for __, v in pairs(ficResults) do
         if __ == "total" then goto continue end
@@ -63,225 +59,20 @@ function FanficBrowser:generateTable(kv_pairs, ficResults, updateFanficCallback,
             table.insert(kv_pairs, { "", "", separator = true })
             goto continue
         end
-        Fields.normalize(v, { "relationships", "characters", "tags", "fandoms", "warnings" }, true)
 
-        -- Check if the fanfic is already downloaded
-        local downloadedFanfic = isDownloaded(v.id)
-        local title = v.title
-
-        -- Add a lock symbol if the work is restricted
-        if v.is_restricted then title = "🔒 " .. title end
-
-        if downloadedFanfic then
-            title = "✓ " .. title -- Append the download symbol to the title
-        end
-
-        -- Add the fanfic to the list with appropriate callback
-
-        local title_item
-        title_item = {
-            title,
-            "",
-            hold_callback = function()
-                require("ao3lib.ui.work_account_actions").show(v, self.Fanfic)
-            end,
-            callback = function()
-                local downloadedFanfic = isDownloaded(v.id)
-                if downloadedFanfic then
-                    require("ao3lib.ui.work_actions").show(self.Fanfic, downloadedFanfic, {
-                        hide_details = true, -- The browser already displays this work's details.
-                        refresh = function()
-                            if self.browse_window and not self.browse_window._ao3_closed then
-                                self.browse_window:reload()
-                            end
-                        end,
-                    })
-                else
-                    if
-                        Config:readSetting("show_adult_warning")
-                        and (v.rating == "Explicit" or v.rating == "Mature" or v.rating == "Not Rated")
-                    then
-                        self:showAdultWarningDialog(v)
-                    else
-                        self:showDownloadDialog(v)
-                    end
-                end
-            end,
-        }
-
-        table.insert(kv_pairs, title_item)
-        local function authorActions()
-            local authors = {}
-            for name in tostring(v.author or ""):gmatch("[^,]+") do
-                name = util.trim(name)
-                if name ~= "" and name:lower() ~= "anonymous" then
-                    local account = name:match("%(([%w_%-]+)%)$")
-                    local pseud = account and util.trim(name:match("^(.-)%s*%(")) or name
-                    local index = #authors + 1
-                    authors[index] = { username = (v.author_accounts or {})[index] or account or pseud, pseud = pseud }
-                end
-            end
-            local function show(user)
-                require("ao3lib.ui.user_actions").show(user, self.Fanfic)
-            end
-            if #authors == 1 then
-                show(authors[1])
-                return
-            end
-            if #authors == 0 then return end
-            local dialog, buttons
-            buttons = {}
-            for __, user in ipairs(authors) do
-                buttons[#buttons + 1] = {
-                    {
-                        text = user.pseud,
-                        callback = function()
-                            UIManager:close(dialog)
-                            show(user)
-                        end,
-                    },
-                }
-            end
-            buttons[#buttons + 1] = {
-                {
-                    text = _("Cancel"),
-                    callback = function()
-                        UIManager:close(dialog)
-                    end,
-                },
-            }
-            dialog = ButtonDialog:new({ title = _("Choose author"), buttons = buttons })
-            UIManager:show(dialog)
-        end
-        -- Add additional details about the fanfic
-        table.insert(kv_pairs, {
-            "     " .. _("Author:"),
-            v.gifted_to and T(_("%1 (Gifted to: %2)"), v.author or _("Anonymous"), v.gifted_to) or v.author or _(
-                "Anonymous"
-            ),
-            field = "author",
-            hold_callback = authorActions,
-            callback = function()
-                local authors = {}
-                for author in tostring(v.author or ""):gmatch("([^,]+)") do
-                    author = util.trim(author)
-                    if author ~= "" then authors[#authors + 1] = author end
-                end
-                if #authors == 1 then
-                    self.showAuthorInfoCallback(authors[1])
-                    return
-                end
-
-                local buttons = {}
-
-                local dialog
-
-                if v.author then
-                    for author in string.gmatch(v.author, "([^,]+)") do
-                        table.insert(buttons, {
-                            {
-                                text = util.trim(author),
-                                callback = function()
-                                    UIManager:close(dialog)
-                                    self.showAuthorInfoCallback(util.trim(author))
-                                end,
-                            },
-                        })
-                    end
-                end
-
-                if v.gifted_to then
-                    for giftee in string.gmatch(v.gifted_to, "([^,]+)") do
-                        table.insert(buttons, {
-                            {
-                                text = T(_("%1 (Giftee)"), util.trim(giftee)),
-                                callback = function()
-                                    UIManager:close(dialog)
-                                    self.showAuthorInfoCallback(util.trim(giftee))
-                                end,
-                            },
-                        })
-                    end
-                end
-
-                -- If no buttons were created, just return
-                if #buttons == 0 then return end
-
-                table.insert(buttons, {
-                    {
-                        text = _("Close"),
-                        callback = function()
-                            UIManager:close(dialog)
-                        end,
-                    },
-                })
-
-                dialog = ButtonDialog:new({
-
-                    title = T(
-                        #authors > 1 and _("Work authors: %1") or _("Work author: %1"),
-                        v.author or _("Anonymous")
-                    ),
-                    buttons = buttons,
-                })
-                UIManager:show(dialog)
-            end,
-        })
+        local model = WorkModel.new(self, v)
+        local title = model.title
+        table.insert(kv_pairs, { title.text, "", callback = title.callback, hold_callback = title.hold_callback })
+        local author = actionRow("     " .. _("Author:"), model.author)
+        author.field = "author"
+        table.insert(kv_pairs, author)
         -- Each work occupies exactly 15 rows. Extra membership rows would
         -- split this work and shift every following work across page boundaries.
-        local memberships, labels = {}, {}
-        for __, series in ipairs(type(v.series) == "table" and v.series or {}) do
-            if type(series) == "table" and type(series.title) == "string" and series.title ~= "" then
-                memberships[#memberships + 1] = series
-                labels[#labels + 1] = series.position and T("#%1 %2", series.position, series.title) or series.title
-            end
-        end
-        if #memberships > 0 then
-            local function chooseSeries(action)
-                if #memberships == 1 then
-                    local series = memberships[1]
-                    if series.id then action(series) end
-                    return
-                end
-                local dialog, buttons
-                buttons = {}
-                for i, series in ipairs(memberships) do
-                    buttons[#buttons + 1] = {
-                        {
-                            text = labels[i],
-                            enabled = series.id ~= nil,
-                            callback = function()
-                                UIManager:close(dialog)
-                                action(series)
-                            end,
-                        },
-                    }
-                end
-                buttons[#buttons + 1] = {
-                    {
-                        text = _("Close"),
-                        callback = function()
-                            UIManager:close(dialog)
-                        end,
-                    },
-                }
-                dialog = ButtonDialog:new({ title = _("Series"), buttons = buttons })
-                UIManager:show(dialog)
-            end
-            local row = { field = "series", "     " .. _("Series:"), table.concat(labels, "; ") }
-            if #memberships > 1 or memberships[1].id then
-                row.callback = function()
-                    chooseSeries(function(series)
-                        require("ao3lib.ui.subscriptions").openSeries(self.Fanfic, series.id, series.title)
-                    end)
-                end
-                row.hold_callback = function()
-                    chooseSeries(function(series)
-                        require("ao3lib.ui.series_actions").show(self.Fanfic, series)
-                    end)
-                end
-            end
-            table.insert(kv_pairs, row)
+
+        if model.series then
+            local series = actionRow("     " .. _("Series:"), model.series)
+            series.field = "series"
+            table.insert(kv_pairs, series)
         else
             table.insert(kv_pairs, { "     " .. _("Series:"), _("None") })
         end
@@ -340,18 +131,7 @@ function FanficBrowser:generateTable(kv_pairs, ficResults, updateFanficCallback,
                     or (#v[field] > 0 and table.concat(v[field], ", ") or empty),
             }
             if hidden then
-                row.callback = Network.wrap(function()
-                    local window = self.browse_window
-                    local result = require("ao3lib.ao3.client"):getHiddenTags(v.id, kind)
-                    if not result.success then
-                        UIManager:show(InfoMessage:new({ text = result.error }))
-                        return
-                    end
-                    v[field] = result.tags
-                    v[field .. "_hidden"] = false
-                    if field == "tags" then v.tag_names = result.tags end
-                    if window and not window._ao3_closed and self.browse_window == window then window:reload() end
-                end)
+                row.callback = field == "warnings" and model.showWarnings or model.showTags
             else
                 row.callback = tagCallback(
                     tagItems(

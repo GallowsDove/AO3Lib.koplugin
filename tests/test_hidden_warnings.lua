@@ -79,12 +79,13 @@ local detail_hidden = node(nil, "", {
     },
 })
 assert(WorkParser.parseWorkPage(detail_hidden).tags_hidden and WorkParser.parseWorkPage(detail_hidden).warnings_hidden)
+local View = require("ao3lib.ui.work_view")
+local WorkModel = require("ao3lib.ui.work_model")
 local Browser = require("ao3lib.ui.work_browser")
-local rows = Browser:generateTable({}, { work }, function() end, function() end)
-local html = require("ao3lib.ui.work_view").html(work, rows)
+local html = View.html(work, WorkModel.new(Browser, work))
 assert(not html:find("Graphic Depictions Of Violence", 1, true) and html:find("Show warnings", 1, true))
 local bookmark_rows = Browser:generateTable({}, { bookmarked }, function() end, function() end)
-local bookmark_html = require("ao3lib.ui.work_view").html(bookmarked, bookmark_rows)
+local bookmark_html = View.html(bookmarked, WorkModel.new(Browser, bookmarked))
 assert(
     bookmark_html:find("Reader", 1, true)
         and bookmark_html:find("Recommendation", 1, true)
@@ -115,22 +116,18 @@ Client.getHiddenTags = function(_, id, kind)
         tags = kind == "warnings" and { "Major Character Death" } or { "Slow Burn", "Friends to Lovers" },
     }
 end
-local View = require("ao3lib.ui.work_view")
-rows = Browser:generateTable({}, { hidden_work }, function() end, function() end)
 local actions
-html, actions = View.html(hidden_work, rows)
+html, actions = View.html(hidden_work, WorkModel.new(Browser, hidden_work))
 assert(html:find("Show warnings", 1, true) and html:find("Show additional tags", 1, true))
 assert(#actions == 4) -- title, author, and the two reveal links
 assert(not html:find("Major Character Death", 1, true) and not html:find("Slow Burn", 1, true))
 actions[3]()
 assert(requests[1].kind == "warnings" and not hidden_work.warnings_hidden and hidden_work.tags_hidden and reloads == 1)
-rows = Browser:generateTable({}, { hidden_work }, function() end, function() end)
-html, actions = View.html(hidden_work, rows)
+html, actions = View.html(hidden_work, WorkModel.new(Browser, hidden_work))
 assert(html:find("Major Character Death", 1, true) and html:find("Show additional tags", 1, true))
 actions[3]()
 assert(requests[2].kind == "freeforms" and not hidden_work.tags_hidden and reloads == 2)
-rows = Browser:generateTable({}, { hidden_work }, function() end, function() end)
-html = View.html(hidden_work, rows)
+html = View.html(hidden_work, WorkModel.new(Browser, hidden_work))
 assert(
     html:find("Slow Burn", 1, true)
         and html:find("Friends to Lovers", 1, true)
@@ -140,7 +137,7 @@ hidden_work.tags_hidden = true
 Client.getHiddenTags = function()
     return { success = false, error = "Maintenance" }
 end
-rows = Browser:generateTable({}, { hidden_work }, function() end, function() end)
+local rows = Browser:generateTable({}, { hidden_work })
 for _, row in ipairs(rows) do
     if row[1] == "     Other Tags:" then row.callback() end
 end

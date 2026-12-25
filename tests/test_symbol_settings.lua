@@ -81,8 +81,8 @@ local work = {
     warnings = { "No Archive Warnings Apply" },
     chapters = "1/1",
 }
-local rows = Browser:generateTable({}, { work }, function() end, function() end)
-local html = View.html(work, rows)
+local model = require("ao3lib.ui.work_model").new(Browser, work)
+local html = View.html(work, model)
 for _, icon in ipairs({ "rating-mature", "category-slash", "warning-no", "complete-yes" }) do
     assert(html:find("ao3-icons-eink/" .. icon .. ".png", 1, true))
 end
@@ -90,13 +90,13 @@ picker, label = selectStyle()
 assert(label == "AO3 symbols: E-reader")
 picker.buttons[1][1].callback()
 assert(style == "original" and rebuilds == 2 and dirty == 2)
-html = View.html(work, rows)
+html = View.html(work, model)
 assert(html:find("ao3-icons/rating-mature.png", 1, true) and not html:find("ao3-icons-eink/", 1, true))
 for i, key in ipairs({ "zerafina", "zerafina_eink" }) do
     picker = selectStyle()
     picker.buttons[i + 2][1].callback()
     assert(style == key and rebuilds == i + 2)
-    html = View.html(work, rows)
+    html = View.html(work, model)
     local folder = key == "zerafina" and "ao3-icons-zerafina/" or "ao3-icons-zerafina-eink/"
     assert(html:find(folder .. "rating-mature.png", 1, true))
     assert(Badges.relativePath("complete-yes") == folder .. "complete-yes.png")

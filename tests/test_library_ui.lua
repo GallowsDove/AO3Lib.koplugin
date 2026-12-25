@@ -306,13 +306,13 @@ window._ao3_navigation.options.resume()
 assert(rendered_context and #rendered_state.works == 1 and rendered_state.works[1].id == "1")
 assert(not rendered_context.fetch, "Rendered local works must never fetch AO3 pages")
 assert(rendered_context.summary_html, "EPUB summary markup must use the local summary normalizer")
-local local_rows = rendered_context.rows(rendered_state.works[1])
-assert(local_rows[1].callback and local_rows[2][2] == "Writer", "Rendered title must open work actions")
+local local_model = rendered_context.model(rendered_state.works[1])
+assert(local_model.title.callback and local_model.author.text == "Writer", "Rendered title must open work actions")
 local author_opened
 plugin.onShowAuthor = function(_, author)
     author_opened = author
 end
-local_rows[2].callback()
+local_model.author.callback()
 assert(author_opened == "Writer", "Rendered author must open its profile")
 local series_work = {
     id = "series-work",
@@ -320,8 +320,8 @@ local series_work = {
     author = "Pseud (account), Coauthor",
     series = { { id = "42", title = "Series title", position = 2 } },
 }
-local series_rows = rendered_context.rows(series_work)
-series_rows[2].callback()
+local series_model = rendered_context.model(series_work)
+series_model.author.callback()
 assert(actions.title:find("authors", 1, true))
 actions.buttons[1][1].callback()
 assert(author_opened == "Pseud (account)")
@@ -338,16 +338,16 @@ end
 plugin.onShowFanficBrowser = function(_, works, _, title)
     series_opened = { works = works, title = title }
 end
-series_rows[3].callback()
+series_model.series.callback()
 assert(series_opened.title == "Series title" and series_opened.works[1].id == "member")
 Network.run = run
-local html, links = WorkView.html(series_work, series_rows, { summary_html = true })
+local html, links = WorkView.html(series_work, series_model, { summary_html = true })
 assert(
     #links == 3 and html:find("<h1><a", 1, true),
     "Title actions and author/series navigation must all remain available"
 )
 assert(not rendered_context.work_controls, "Read and More must not be permanent controls")
-local_rows[1].callback()
+local_model.title.callback()
 local more_labels = {}
 for _, row in ipairs(actions.buttons) do
     for _, button in ipairs(row) do

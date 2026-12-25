@@ -215,8 +215,8 @@ local function record(name)
         events[#events + 1] = name
     end
 end
-local function row(label, id)
-    return { label, id, field = id, callback = record(id .. " open"), hold_callback = record(id .. " menu") }
+local function action(label, id)
+    return { text = label, callback = record(id .. " open"), hold_callback = record(id .. " menu") }
 end
 local book = { id = "42", title = "Title", author = "Writer", fandoms = { "Fandom" }, series = { { title = "Part" } } }
 local plugin = {}
@@ -228,7 +228,7 @@ package.loaded["ao3lib.ui.tag_actions"] = {
 }
 local _, taps, holds = View.html(
     book,
-    { row("Title", "work"), row("Author:", "author"), row("Series:", "series") },
+    { title = action("Title", "work"), author = action("Writer", "author"), series = action("Part", "series") },
     { plugin = plugin, tag_action = record("tag menu") }
 )
 taps[3]()

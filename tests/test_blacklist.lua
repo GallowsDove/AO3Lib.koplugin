@@ -60,9 +60,9 @@ local calls, shown = 0
 local context = {
     works = { work },
     blacklist = true,
-    rows = function()
+    model = function()
         calls = calls + 1
-        return { { "Visible title", "" } }
+        return { title = { text = "Visible title" } }
     end,
     present = function(_, html, actions, rows)
         shown = { html = html, actions = actions, rows = rows }
