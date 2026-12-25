@@ -84,7 +84,6 @@ local WorkModel = require("ao3lib.ui.work_model")
 local Browser = require("ao3lib.ui.work_browser")
 local html = WorkRenderer.html(work, WorkModel.new(Browser, work))
 assert(not html:find("Graphic Depictions Of Violence", 1, true) and html:find("Show warnings", 1, true))
-local bookmark_rows = Browser:generateTable({}, { bookmarked }, function() end, function() end)
 local bookmark_html = WorkRenderer.html(bookmarked, WorkModel.new(Browser, bookmarked))
 assert(
     bookmark_html:find("Reader", 1, true)
@@ -92,12 +91,6 @@ assert(
         and bookmark_html:find("Tag, with comma", 1, true)
         and bookmark_html:find("Second note", 1, true)
 )
-assert(#bookmark_rows == 15, "Bookmark details must preserve list pagination")
-local summary
-for _, row in ipairs(bookmark_rows) do
-    if row[1] == "     Summary:" then summary = row end
-end
-assert(summary and summary[2]:find("Bookmark tags:", 1, true) and summary.callback)
 print(
     "PASS: warning preference respected; visible tags preferred; localized reveal controls recognized; unknown preserved; rendered reveal link"
 )
@@ -137,10 +130,7 @@ hidden_work.tags_hidden = true
 Client.getHiddenTags = function()
     return { success = false, error = "Maintenance" }
 end
-local rows = Browser:generateTable({}, { hidden_work })
-for _, row in ipairs(rows) do
-    if row[1] == "     Other Tags:" then row.callback() end
-end
+WorkModel.new(Browser, hidden_work).showTags()
 assert(hidden_work.tags_hidden and reloads == 2)
 print(
     "PASS: warnings and freeforms reveal independently; current page reloads; failed reveal keeps the control and hidden state"

@@ -171,9 +171,6 @@ function Fanfic:onShowFanficBrowser(ficResults, fetchNextPage, title, view_optio
         self.ui,
         ficResults,
         fetchNextPage,
-        function(fanfic)
-            self:updateFanfic(fanfic)
-        end, -- Update callback
         function(fanficId, done)
             self:downloadFanfic(fanficId, done)
         end, -- Download callback
@@ -525,9 +522,5 @@ for name, spec in pairs(result_pages) do
         end)
     end
 end
-
--- Preserve the original plugin entry points for external callers.
-Fanfic.DownloadFanfic = Fanfic.downloadFanfic
-Fanfic.UpdateFanfic = Fanfic.updateFanfic
 
 return Fanfic

@@ -11,7 +11,6 @@ local fields = {
     Category = "category",
     Warning = "warnings",
 }
-M.options = Taxonomy.options
 local normalized = Taxonomy.normalizedName
 function M.entries()
     local entries = Config:readSetting("tag_blacklist", {})

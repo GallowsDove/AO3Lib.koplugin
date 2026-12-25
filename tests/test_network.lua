@@ -91,7 +91,6 @@ local fm = {
         self.row_builder = builder
     end,
 }
-assert(Fanfic.DownloadFanfic == Fanfic.downloadFanfic and Fanfic.UpdateFanfic == Fanfic.updateFanfic)
 local plugin = Fanfic:extend({ ui = fm, menu_stack = {} })
 -- KOReader initializes plugins before FileManager creates file_chooser.
 -- Exercise init itself: registering the hook manually hides this regression.
@@ -324,8 +323,8 @@ Browser.browse_window = {
         reloads = reloads + 1
     end,
 }
-local rows = Browser:generateTable({}, { work }, function() end, function() end)
-rows[1].callback()
+local WorkModel = require("ao3lib.ui.work_model")
+WorkModel.new(Browser, work).title.callback()
 local options = lastShown()
 assert(#options.buttons[1] == 1 and options.buttons[1][1].text == "Check for updates")
 for _, row in ipairs(options.buttons) do
@@ -341,14 +340,16 @@ assert(closed[options] and removals == 0)
 assert(deleteConfirm.buttons[1][1].text == "Cancel" and deleteConfirm.buttons[1][2].text == "Delete")
 deleteConfirm.buttons[1][1].callback()
 assert(closed[deleteConfirm] and removals == 0 and stored)
-Browser:showDeleteDialog(work)
+WorkModel.new(Browser, work).title.callback()
+lastShown().buttons[3][1].callback()
 lastShown().buttons[1][2].callback()
 assert(stored and removals == 0 and reloads == 0)
 removeOK = true
-Browser:showDeleteDialog(work)
+WorkModel.new(Browser, work).title.callback()
+lastShown().buttons[3][1].callback()
 lastShown().buttons[1][2].callback()
 assert(not stored and removals == 1 and reloads == 1)
-assert(Browser:generateTable({}, { work }, function() end, function() end)[1][1] == work.title)
+assert(WorkModel.new(Browser, work).title.text == work.title)
 assert(not H.pending) -- Deleting a local download never requires Wi-Fi.
 print(
     "PASS: network continuations; search/profile/login; cached details; pagination; reader/bookmark actions; deletion confirmation, failure, and refresh"
@@ -540,13 +541,9 @@ local linkWork = {
         { title = "Legacy series" },
     },
 }
-local links = {}
-for _, row in ipairs(Browser:generateTable({}, { linkWork }, function() end, function() end)) do
-    if row[1] == "     Series:" then links[#links + 1] = row end
-end
-assert(#links == 1 and links[1].callback)
+local series = WorkModel.new(Browser, linkWork).series
 local function openSeriesLink(index)
-    links[1].callback()
+    series.callback()
     local chooser = lastShown()
     assert(chooser.buttons[3][1].enabled == false, "Legacy entries without IDs must stay disabled")
     chooser.buttons[index][1].callback()
@@ -554,7 +551,7 @@ end
 offline()
 openSeriesLink(1)
 assert(#seriesCalls == 0 and #seriesOpened == 0 and H.pending)
-H.pending = nil -- Cancel Wi-Fi: no navigation and the original row can be retried.
+H.pending = nil -- Cancel Wi-Fi: no navigation and the original link can be retried.
 openSeriesLink(1)
 connect()
 assert(#seriesCalls == 1 and seriesCalls[1].id == 12)
@@ -576,20 +573,15 @@ local authorOpened = {}
 Browser.showAuthorInfoCallback = function(author)
     authorOpened[#authorOpened + 1] = author
 end
-local function authorRow(author, gifted)
-    return Browser:generateTable(
-        {},
-        { { id = "authors", title = "Story", author = author, gifted_to = gifted } },
-        function() end,
-        function() end
-    )[2]
+local function authorAction(author, gifted)
+    return WorkModel.new(Browser, { id = "authors", title = "Story", author = author, gifted_to = gifted }).author
 end
 local beforeDialogs = #shown
-authorRow(" Writer "):callback()
+authorAction(" Writer "):callback()
 assert(#shown == beforeDialogs and authorOpened[1] == "Writer")
-authorRow("Writer", "Recipient"):callback()
+authorAction("Writer", "Recipient"):callback()
 assert(#shown == beforeDialogs and authorOpened[2] == "Writer")
-authorRow("Writer, Coauthor", "Recipient"):callback()
+authorAction("Writer, Coauthor", "Recipient"):callback()
 local authorPicker = lastShown()
 assert(
     #shown == beforeDialogs + 1
@@ -598,7 +590,7 @@ assert(
 )
 authorPicker.buttons[2][1].callback()
 assert(authorOpened[3] == "Coauthor" and closed[authorPicker])
-authorRow(nil):callback()
+authorAction(nil):callback()
 assert(#shown == beforeDialogs + 1 and #authorOpened == 3)
 print(
     "PASS: single author opens directly; multiple authors choose; gift recipients preserve direct single-author navigation; anonymous works do not open an empty picker"

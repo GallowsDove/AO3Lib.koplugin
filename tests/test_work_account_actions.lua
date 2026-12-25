@@ -94,14 +94,15 @@ assert(stored.bookmarkContent.notes == "Preserve me" and stored.subscriptionID =
 -- on downloaded titles still open the existing local-management menu.
 local Browser = require("ao3lib.ui.work_browser")
 Browser.Fanfic = {}
-local rows = Browser:generateTable({}, { work }, function() end, function() end)
-rows[1].hold_callback()
+local WorkModel = require("ao3lib.ui.work_model")
+local title = WorkModel.new(Browser, work).title
+title.hold_callback()
 assert(action(shown.buttons, "Unsubscribe from work"))
-rows[1].callback()
+title.callback()
 assert(shown.buttons[1][1].text == "Check for updates")
 stored = nil
-rows = Browser:generateTable({}, { work }, function() end, function() end)
-rows[1].hold_callback()
+title = WorkModel.new(Browser, work).title
+title.hold_callback()
 assert(action(shown.buttons, "Mark as Read"))
 print(
     "PASS: account-only title menu; subscribe/unsubscribe with live IDs; stale state and outages; remote-only actions; preserving downloaded state; unchanged short tap"

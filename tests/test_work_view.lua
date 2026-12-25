@@ -294,18 +294,9 @@ Config.saveSetting = function(_, key, value)
     end
 end
 local plugin = { menu_stack = {} }
-local old = Browser:show(
-    {},
-    { work, { id = "next", title = "Next" }, total = 2 },
-    nil,
-    function() end,
-    function() end,
-    function()
-        authors = authors + 1
-    end,
-    plugin,
-    "Test browser"
-)
+local old = Browser:show({}, { work, { id = "next", title = "Next" }, total = 2 }, nil, function() end, function()
+    authors = authors + 1
+end, plugin, "Test browser")
 assert(old and old.window and visible[old.window] and old.index == 1)
 assert(scrollers[1].html_resource_directory:match("assets/$") and scrollers[1].height > 0)
 assert(scrollers[1].default_font_size == 20, "Default text size must be 20")
@@ -403,7 +394,6 @@ local child = Browser:show(
     nil,
     function() end,
     function() end,
-    function() end,
     plugin,
     "Nested works"
 )
@@ -431,7 +421,6 @@ local homeChild = Browser:show(
     {},
     { { id = "home-key", title = "Home key" }, total = 1 },
     nil,
-    function() end,
     function() end,
     function() end,
     plugin,

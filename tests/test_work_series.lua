@@ -112,47 +112,20 @@ local no_bookmark_html, no_bookmark_actions = require("ao3lib.ui.series_renderer
     error("zero bookmarks")
 end)
 assert(no_bookmark_html:find("0 Bookmarks", 1, true) and #no_bookmark_actions == 0)
-local function seriesRows(record)
-    local out = {}
-    for _, row in ipairs(Browser:generateTable({}, { record }, function() end, function() end)) do
-        if row[1] == "     Series:" then out[#out + 1] = row[2] end
-    end
-    return out
-end
-local rows = seriesRows(work)
-assert(#rows == 1 and rows[1] == "#2 Salt & Sea; #1.5 Companion stories")
-assert(seriesRows(without)[1] == "None")
-work.series = fallback
-assert(seriesRows(work)[1] == "Unnumbered stories")
-work.series = nil
-assert(seriesRows(work)[1] == "None")
-print(
-    "PASS: series in work listings and full metadata; multiple memberships; positions; HTML decoding; absent/older metadata; browser series rows"
-)
-
--- A mixed result set must retain the same page boundaries on initial load,
--- pagination append and reload, including multi-series and deleted works.
-work.series = { { id = 12, title = "Salt & Sea", position = "2" }, { id = 34, title = "Companions", position = "1" } }
+local WorkModel = require("ao3lib.ui.work_model")
+local WorkRenderer = require("ao3lib.ui.work_renderer")
 work.words = "1200"
 work.language = "English"
-local mixed = Browser:generateTable({}, { without, work, { is_deleted = true } }, function() end, function() end)
-assert(#mixed == 45)
-assert(mixed[1][1] == "Story" and mixed[16][1] == "Story" and mixed[31][1] == "DELETED WORK")
-assert(mixed[15].separator and mixed[30].separator and mixed[45].separator)
-assert(mixed[18][1] == "     Series:" and mixed[18].callback)
-assert(mixed[27][1] == "     Language:" and mixed[27][2] == "English")
-assert(mixed[28][1] == "     Words:" and mixed[28][2] == "1,200")
-Browser:generateTable(mixed, { work }, function() end, function() end)
-assert(#mixed == 60 and mixed[46][1] == "Story" and mixed[60].separator)
-local one = Browser:generateTable({}, { work }, function() end, function() end)
-assert(#one == 15 and one[3][1] == "     Series:" and one[15].separator)
-work.comments = "0"
-work.bookmarks = "0"
-local zero = Browser:generateTable({}, { work }, function() end, function() end)
-assert(not zero[15].callback, "Zero comments and bookmarks must not open the stats actions")
-work.comments = "1"
-local nonzero = Browser:generateTable({}, { work }, function() end, function() end)
-assert(nonzero[15].callback, "A nonzero comment count must remain accessible")
+local model = WorkModel.new(Browser, work)
+assert(model.series.text == "#2 Salt & Sea; #1.5 Companion stories" and model.series.callback)
+local html = WorkRenderer.html(work, model)
+assert(html:find("#2 Salt &amp; Sea; #1.5 Companion stories", 1, true))
+assert(html:find("English", 1, true) and html:find("1,200", 1, true))
+assert(not WorkModel.new(Browser, without).series)
+work.series = fallback
+assert(WorkModel.new(Browser, work).series.text == "Unnumbered stories")
+work.series = nil
+assert(not WorkModel.new(Browser, work).series)
 print(
-    "PASS: fixed 15-row layout for no/single/multiple series and deleted works; words/language preserved; append and reload boundaries"
+    "PASS: series in work listings and full metadata; multiple memberships; positions; HTML decoding; absent/older metadata"
 )

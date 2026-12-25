@@ -61,7 +61,7 @@ function M.show(plugin, kind, name)
                                             require("ao3lib.ao3.network").run(function()
                                                 local result = client:setFavoriteTag(name, not favorite)
                                                 if result.success then
-                                                    require("ao3lib.ao3.favorite_cache").changed(name, not favorite)
+                                                    require("ao3lib.ao3.favorite_cache").set(name, not favorite)
                                                 end
                                                 UI:show(require("ui/widget/infomessage"):new({
                                                     text = result.success

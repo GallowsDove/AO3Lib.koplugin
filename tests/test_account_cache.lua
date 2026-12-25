@@ -53,7 +53,7 @@ assert(not jobs.favorites)
 now = 1300
 favorites.ensure()
 assert(jobs.favorites)
-favorites.changed("New Tag", false)
+favorites.set("New Tag", false)
 assert(not jobs.favorites.current())
 jobs.favorites.complete({ success = true, username = "Me", tags = { { name = "New Tag" } } })
 assert(not favorites.contains("New Tag") and mutes.contains("new tag"))

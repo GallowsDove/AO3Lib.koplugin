@@ -290,31 +290,4 @@ function M.execute(plan, progress)
     return summary
 end
 
--- Compatibility for the old rename entry point, now using the same backup,
--- preflight checks and metadata-aware move path as the organizer.
-function M.moveTo(id, destination)
-    local work = History.checkIfStored(id)
-    if not work then return nil, "AO3 EPUB not found" end
-    if work.path == destination then return true end
-    local stat = lfs.attributes(work.path)
-    local plan = {
-        root = parent(destination),
-        options = { author_folders = false },
-        skipped = {},
-        moves = {
-            {
-                id = tostring(id),
-                from = work.path,
-                to = destination,
-                size = stat.size,
-                mtime = stat.modification,
-                status = "pending",
-            },
-        },
-    }
-    local summary, err = M.execute(plan)
-    if not summary then return nil, err end
-    return summary.moved == 1 and #summary.errors == 0, summary.errors[1]
-end
-
 return M

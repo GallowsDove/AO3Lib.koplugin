@@ -1539,7 +1539,4 @@ for name, operation in pairs(AO3LibClient) do
     end
 end
 
--- Keep the original entry point bound to the wrapped operation.
-AO3LibClient.GetSessionStatus = AO3LibClient.getSessionStatus
-
 return AO3LibClient

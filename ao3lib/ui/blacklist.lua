@@ -1,3 +1,4 @@
+local Taxonomy = require("ao3lib.ao3.taxonomy")
 local Config = require("ao3lib.core.config")
 local UI = require("ui/uimanager")
 local ButtonDialog = require("ui/widget/buttondialog")
@@ -85,7 +86,7 @@ function M.show(owner)
     end
     local function selectOption(kind, label)
         local choices = {}
-        for index, option in ipairs(require("ao3lib.library.blacklist").options[kind]) do
+        for index, option in ipairs(Taxonomy.options[kind]) do
             local name = option.name
             choices[#choices + 1] = {
                 text = _(name),
@@ -111,7 +112,7 @@ function M.show(owner)
                                 text = label,
                                 callback = function()
                                     UI:close(dialog)
-                                    if require("ao3lib.library.blacklist").options[value] then
+                                    if Taxonomy.options[value] then
                                         selectOption(value, label)
                                     else
                                         search(value)

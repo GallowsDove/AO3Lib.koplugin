@@ -156,10 +156,6 @@ Base.new = function(class, args)
     if class.goToPage then window:_populateItems() end
     return window
 end
-Browser.generateTable = function()
-    error("Formatted browsing must not build legacy rows")
-end
-
 -- A saved legacy view preference must still use the rendered browser and
 -- retain direct jumps and the numbered cache.
 Config.readSetting = function(_, key, default)
@@ -167,17 +163,7 @@ Config.readSetting = function(_, key, default)
     return default
 end
 local plugin = { menu_stack = {} }
-local formatted = Browser:show(
-    {},
-    first,
-    nextBatch,
-    function() end,
-    function() end,
-    function() end,
-    plugin,
-    nil,
-    { index = 123 }
-)
+local formatted = Browser:show({}, first, nextBatch, function() end, function() end, plugin, nil, { index = 123 })
 assert(formatted.index == 123 and formatted.window.page_buttons[3].text == "Page 123 of 247")
 formatted.window.page_buttons[3].hold_input.callback("247")
 assert(formatted.index == 247 and #requested == before)
@@ -185,7 +171,6 @@ local series_view = Browser:show(
     {},
     overview_first,
     overview_fetch,
-    function() end,
     function() end,
     function() end,
     plugin,
@@ -249,17 +234,7 @@ local function noMore()
     error("Fetched past the last tag result")
 end
 Paging.attach(terminal, noMore, noMore)
-local tagView = Browser:show(
-    {},
-    terminal,
-    noMore,
-    function() end,
-    function() end,
-    function() end,
-    plugin,
-    "Tag",
-    { index = 20 }
-)
+local tagView = Browser:show({}, terminal, noMore, function() end, function() end, plugin, "Tag", { index = 20 })
 assert(tagView.window.page_buttons[3].text == "Page 20 of 20")
 assert(tagView.window.page_buttons[4].enabled == false)
 tagView:next()

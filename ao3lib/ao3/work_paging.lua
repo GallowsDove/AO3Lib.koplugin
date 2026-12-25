@@ -1,5 +1,4 @@
 -- Map the browser's one-work pages to AO3's numbered result batches.
--- Keep this out of work arrays: the legacy browser iterates their metadata.
 local M = {}
 local pagers = setmetatable({}, { __mode = "k" })
 function M.get(fetch)

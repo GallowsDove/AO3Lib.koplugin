@@ -475,8 +475,4 @@ function DownloadedFanfics.relocate(id, oldPath, newPath, defer_save)
     return true
 end
 
-function DownloadedFanfics.changePath(fanficId, newPath)
-    return require("ao3lib.library.organizer").moveTo(fanficId, newPath)
-end
-
 return DownloadedFanfics
