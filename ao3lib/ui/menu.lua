@@ -1,30 +1,11 @@
 local Network = require("ao3lib.ao3.network")
 local Menu = require("ui/widget/menu")
 local _ = require("gettext")
-local FanficSearch = require("ao3lib.ui.search")
-local FanficBrowser = require("ao3lib.ui.work_browser")
 local Config = require("ao3lib.core.config")
 local UIManager = require("ui/uimanager")
-local ButtonDialog = require("ui/widget/buttondialog")
-local util = require("util")
 local InfoMessage = require("ui/widget/infomessage")
-local InputDialog = require("ui/widget/inputdialog")
 local FFIUtil = require("ffi/util")
 local T = FFIUtil.template
-local logger = require("logger")
-local CustomFilterMenu = require("ao3lib.ui.search_filters_menu")
-local MultiInputDialog = require("ui/widget/multiinputdialog")
-local filemanagerutil = require("apps/filemanager/filemanagerutil")
-local DownloadedFanfics = require("ao3lib.library.history")
-
-function util.contains(table, value)
-    for _, v in ipairs(table) do
-        if v == value then
-            return true
-        end
-    end
-    return false
-end
 
 local FanficMenuWidget = Menu:extend(require("ao3lib.ui.widgets").menu{
     fanfic = nil,
@@ -186,7 +167,7 @@ end
 
 function FanficMenu:enterUserDetails()
     local remember
-    self.login_dialog = MultiInputDialog:new({
+    self.login_dialog = require("ui/widget/multiinputdialog"):new({
         title = "Enter login details:",
         fields = {
             {
@@ -232,6 +213,7 @@ function FanficMenu:enterUserDetails()
 end
 
 function FanficMenu:searchWorksRows()
+    local CustomFilterMenu = require("ao3lib.ui.search_filters_menu")
     local widget=self.menuWidget
     local Saved=require("ao3lib.ui.saved_searches")
     local Icons=require("ao3lib.ui.filter_icons")
@@ -242,7 +224,9 @@ function FanficMenu:searchWorksRows()
     local function bind()
         CustomFilterMenu.menuWidget=widget
         CustomFilterMenu.fanfic=self.fanfic
+        CustomFilterMenu.refreshSearchRows=function() return self:searchWorksRows() end
     end
+    bind()
     local rows={{text="\u{f002} ".._("New search"),bold=true,callback=function()
         bind()
         CustomFilterMenu:FilterCrafter()
@@ -269,7 +253,7 @@ function FanficMenu:searchWorksRows()
             local function action(text,callback)
                 return {{text=text,callback=function() UIManager:close(options);callback() end}}
             end
-            options=ButtonDialog:new{title=title,buttons={
+            options=require("ui/widget/buttondialog"):new{title=title,buttons={
                 action(_("Edit filter"),edit),
                 action(_("Duplicate filter"),function() CustomFilterMenu:SaveFilters(saved_filter,refresh) end),
                 action(_("Choose icon…"),chooseIcon),
@@ -288,15 +272,7 @@ end
 
 function FanficMenu:onSearchFanficMenu()
     local widget=self.menuWidget
-    -- Saved-filter actions can open the editor without going through the
-    -- "New search" callback, so bind the filter menu as soon as this route
-    -- is entered.
-    CustomFilterMenu.menuWidget=widget
-    CustomFilterMenu.fanfic=self.fanfic
     widget:GoDownInMenu(_("Search"),{{text=_("Search works"),callback=function()
-        CustomFilterMenu.menuWidget=widget
-        CustomFilterMenu.fanfic=self.fanfic
-        CustomFilterMenu.refreshSearchRows=function() return self:searchWorksRows() end
         widget:GoDownInMenu(_("Search works"),self:searchWorksRows())
     end},
     {text=_("Search work by ID"),callback=function() self:onShowFanficSearch() end},
@@ -309,7 +285,7 @@ function FanficMenu:onSearchFanficMenu()
 end
 
 function FanficMenu:onShowFanficSearch()
-    FanficSearch:show(function(fanficId)
+    require("ao3lib.ui.search"):show(function(fanficId)
         local result = require("ao3lib.ao3.client"):getWorkMetadata(fanficId)
         if not result.success then
             UIManager:show(InfoMessage:new{
@@ -346,7 +322,7 @@ end
 
 function FanficMenu:onSearchUser()
     local search_dialog
-    search_dialog = InputDialog:new({
+    search_dialog = require("ui/widget/inputdialog"):new({
         title = _("Search for user on AO3"),
         input = "",
         input_type = "text",

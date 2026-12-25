@@ -1,6 +1,5 @@
 local UI=require('ui/uimanager')
 local Network=require('ao3lib.ao3.network')
-local Client=require('ao3lib.ao3.client')
 local Info=require('ui/widget/infomessage')
 local _=require('gettext')
 local M={}
@@ -21,7 +20,7 @@ function M.compose(owner,work,options)
             if dismissed or busy then return end
             local chapters=work.chapter_data
             if not chapters or #chapters==0 then
-                local result=Client:getWorkMetadata(work.id)
+                local result=require('ao3lib.ao3.client'):getWorkMetadata(work.id)
                 if not result.success then errorMessage(result);return end
                 chapters=result.work_metadata.chapterData or result.work_metadata.chapter_data or {}
                 work.chapter_data=chapters
@@ -60,7 +59,9 @@ function M.compose(owner,work,options)
                 drafts[key]=content;busy=true
                 Network.run(function()
                     if dismissed then busy=false;return end
-                    local ok,result=pcall(Client.commentOnWork,Client,content,work.id,options.chapter_id,options.parent_id)
+                    local ok,result=pcall(function()
+                        return require('ao3lib.ao3.client'):commentOnWork(content,work.id,options.chapter_id,options.parent_id)
+                    end)
                     busy=false
                     if not ok then error(result,0) end
                     if not result.success then errorMessage(result);return end
@@ -124,7 +125,7 @@ function M.show(owner,work,options)
     return require('ao3lib.ui.comment_view').show(owner,{
         title=options.thread_id and _("Comment thread") or _("Comments: ")..(work.title or tostring(work.id)),
         chapter_id=options.chapter_id,network=Network.run,error=errorMessage,
-        fetch=function(page,chapter) return Client:getComments(work.id,chapter,page,options.thread_id) end,
+        fetch=function(page,chapter) return require('ao3lib.ao3.client'):getComments(work.id,chapter,page,options.thread_id) end,
         compose=compose,more=more,
         author=function(comment) require('ao3lib.ui.bindings').userLink(owner,comment,'tap') end,
         link_hold=function(action)

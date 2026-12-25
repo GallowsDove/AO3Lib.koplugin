@@ -1,13 +1,13 @@
 local _=require('gettext')
 local UI=require('ui/uimanager')
 local Network=require('ao3lib.ao3.network')
-local Client=require('ao3lib.ao3.client')
 local M={}
 local function message(text)
     UI:show(require('ui/widget/infomessage'):new{text=text})
 end
 function M.bookmark(series)
     if Network.defer(function() M.bookmark(series) end) then return end
+    local Client=require('ao3lib.ao3.client')
     local result=Client:getUsersSeriesBookmark(series.id)
     if not result.success then message(result.error or _('Could not load bookmark.'));return end
     local data=result.bookmark_data or {}

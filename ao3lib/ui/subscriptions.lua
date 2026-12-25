@@ -1,6 +1,5 @@
 local Network=require('ao3lib.ao3.network')
 local UI=require('ui/uimanager')
-local Client=require('ao3lib.ao3.client')
 local Info=require('ui/widget/infomessage')
 local Buttons=require('ui/widget/buttondialog')
 local _=require('gettext')
@@ -12,6 +11,7 @@ local function failure(result)
 end
 function M.manage(owner,kind,target,title)
     if Network.defer(function() M.manage(owner,kind,target,title) end) then return end
+    local Client=require('ao3lib.ao3.client')
     local state=Client:getSubscriptionTarget(kind,target)
     if failure(state) then return end
     local dialog
@@ -47,6 +47,7 @@ function M.openSeries(owner,id,title,count,known,options)
 end
 function M.show(owner)
     if Network.defer(function() M.show(owner) end) then return end
+    local Client=require('ao3lib.ao3.client')
     local page,kind=1,nil
     local window
     local load

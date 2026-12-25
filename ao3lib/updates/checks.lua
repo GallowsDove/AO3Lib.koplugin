@@ -1,4 +1,3 @@
-local Client = require("ao3lib.ao3.client")
 local Epub = require("ao3lib.library.epub")
 local History = require("ao3lib.library.history")
 local lfs = require("libs/libkoreader-lfs")
@@ -68,7 +67,7 @@ function M.check(work, native_only)
             entry.status="current"; entry.changes={}; return entry
         end
     end
-    local response = Client:getWorkMetadata(work.id)
+    local response = require("ao3lib.ao3.client"):getWorkMetadata(work.id)
     if not response.success then
         entry.status = (response.status==404 or response.status==403) and "unavailable" or "error"
         entry.error, entry.failure = response.error, response
@@ -190,7 +189,7 @@ function M.apply(entry)
     -- URL-only calls cannot invoke HTML fallback, even when globally enabled.
     local source=remote.epub_link
     if not entry.native_only and remote.html_link and require("ao3lib.core.config"):readSetting("html_download_fallback", false) then source=remote end
-    local response = Client:downloadEpub(source, entry.work.path, true,
+    local response = require("ao3lib.ao3.client"):downloadEpub(source, entry.work.path, true,
         function() return sourceUnchanged(entry) end)
     if not response.success then return failure(response.error, response) end
     local updated = util.tableDeepCopy(old)

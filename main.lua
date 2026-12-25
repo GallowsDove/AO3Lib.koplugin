@@ -6,19 +6,13 @@ local T = FFIUtil.template
 local logger = require("logger")
 local UIManager = require("ui/uimanager")
 local InfoMessage = require("ui/widget/infomessage")
-local ConfirmBox = require("ui/widget/confirmbox")
 local BD = require("ui/bidi")
 local DownloadedFanfics = require("ao3lib.library.history")
-local FanficBrowser = require("ao3lib.ui.work_browser")
-local FanficMenu = require("ao3lib.ui.menu")
-local FanficReader = require("ao3lib.ui.reader")
 local Config = require("ao3lib.core.config")
 local Event = require("ui/event")
 local Dispatcher = require("dispatcher")
-local AO3LibClient = require("ao3lib.ao3.client")
 local util = require("util")
 local Tables = require("ao3lib.core.table")
-local ResultPages = require("ao3lib.ao3.result_pages")
 
 local Fanfic = WidgetContainer:extend{
     name = "AO3Lib",
@@ -31,6 +25,7 @@ function Fanfic:init()
     require("ao3lib.library.delete_hooks").install()
     DownloadedFanfics.load() -- Reader activation needs saved chapter progress.
     if self.ui.name == "ReaderUI" then
+        local FanficReader = require("ao3lib.ui.reader")
         FanficReader.plugin_owner=self
         FanficReader:initializeFromReaderUI(self.ui)
     else
@@ -139,13 +134,13 @@ function Fanfic:onOpenAO3LibMenu()
         self.ui:handleEvent(Event:new("Home"))
     end
 
-    self.menu = FanficMenu:show(self)
+    self.menu = require("ao3lib.ui.menu"):show(self)
     UIManager:show(self.menu)
 end
 
 function Fanfic:onOpenFanficReader(fanfic_path, current_fanfic, start_chapter)
     self:closeAllMenus()
-    FanficReader:show({
+    require("ao3lib.ui.reader"):show({
         fanfic_path = fanfic_path,
         current_fanfic = current_fanfic,
         chapter_opening_at = start_chapter,
@@ -166,7 +161,7 @@ end
 
 function Fanfic:onShowFanficBrowser(ficResults, fetchNextPage, title, view_options)
     logger.dbg("AO3Lib.koplugin: Showing work browser")
-    FanficBrowser:show(
+    require("ao3lib.ui.work_browser"):show(
         self.ui,
         ficResults,
         fetchNextPage,
@@ -187,7 +182,8 @@ function Fanfic:DownloadFanfic(id, done)
     if existing then self:UpdateFanfic(existing); return end
 
     -- Fetch metadata for the work
-    local request_result  = AO3LibClient:getWorkMetadata(id)
+    local Client = require("ao3lib.ao3.client")
+    local request_result = Client:getWorkMetadata(id)
     if not request_result.success then
         UIManager:show(InfoMessage:new{
             text = _("Error: failed to fetch work metadata: ") .. (request_result.error or "Unknown error")
@@ -211,7 +207,7 @@ function Fanfic:DownloadFanfic(id, done)
     if not destination then UIManager:show(InfoMessage:new{text=path_err}); return end
     local made, mkdir_err = util.makePath(destination:match("^(.*)/[^/]+$"))
     if not made then UIManager:show(InfoMessage:new{text=tostring(mkdir_err or "Could not create the destination folder")}); return end
-    local download_request_result = AO3LibClient:downloadEpub(url, destination, false)
+    local download_request_result = Client:downloadEpub(url, destination, false)
     if not download_request_result.success then
         UIManager:show(InfoMessage:new{
             text = T("Error: failed to download and write EPUB: %1", download_request_result.error or "Unknown error")
@@ -278,7 +274,7 @@ function Fanfic:DownloadFanfic(id, done)
     local missing=download_request_result.missing_images or 0
     local message=T(_("File saved to:\n%1"), BD.filepath(fanfic.path))
     if missing>0 then message=message..'\n\n'..T(_("%1 image(s) could not be included. Links are preserved in the book."),missing) end
-    UIManager:show(ConfirmBox:new{
+    UIManager:show(require("ui/widget/confirmbox"):new{
         text = message..'\n'.._("Would you like to read the downloaded work now?"),
         ok_text = _("Read now"),
         cancel_callback = function()
@@ -318,7 +314,7 @@ function Fanfic:showUserInfo(username, pseud)
     if Nav.isCurrent(self,identity) then return end
     if Network.defer(function() self:showUserInfo(username, pseud) end) then return end
     local AO3UserBrowser = require("ao3lib.ui.user_browser")
-    local request_result = AO3LibClient:getUserData(username, pseud)
+    local request_result = require("ao3lib.ao3.client"):getUserData(username, pseud)
     if not request_result.success then
         UIManager:show(InfoMessage:new{
             text = T("Error: Failed to fetch user info: %1", request_result.error or "Unknown error"),
@@ -329,7 +325,7 @@ function Fanfic:showUserInfo(username, pseud)
 end
 
 function Fanfic:getUserData(username, pseud)
-    local user_data_result = AO3LibClient:getUserData(username, pseud)
+    local user_data_result = require("ao3lib.ao3.client"):getUserData(username, pseud)
     if not user_data_result.success then
         UIManager:show(InfoMessage:new{
             text = "Error: Failed to fetch user data: " .. (user_data_result.error or "Unknown error"),
@@ -342,7 +338,7 @@ function Fanfic:getUserData(username, pseud)
 end
 
 function Fanfic:getPseudsForUser(username)
-    local pseuds_result = AO3LibClient:getUserPseuds(username)
+    local pseuds_result = require("ao3lib.ao3.client"):getUserPseuds(username)
     if not pseuds_result.success then
         UIManager:show(InfoMessage:new{
             text = "Error: Failed to fetch pseuds for user: " .. (pseuds_result.error or "Unknown error"),
@@ -355,7 +351,7 @@ function Fanfic:getPseudsForUser(username)
 end
 
 function Fanfic:searchForTags(query, type)
-    local search_results = AO3LibClient:searchForTags(query, type)
+    local search_results = require("ao3lib.ao3.client"):searchForTags(query, type)
     if not search_results.success then
         UIManager:show(InfoMessage:new{
             text = "Error: Tag search request failed. " .. (search_results.error or "Unknown error"),
@@ -366,7 +362,7 @@ function Fanfic:searchForTags(query, type)
 end
 
 function Fanfic:checkLoggedIn()
-    local request_result = AO3LibClient:GetSessionStatus()
+    local request_result = require("ao3lib.ao3.client"):GetSessionStatus()
     if not request_result.success then
         UIManager:show(InfoMessage:new{
             text = "Error: Check logged in request failed. " .. (request_result.error or "Unknown error"),
@@ -381,7 +377,7 @@ end
 function Fanfic:loginToAO3(username, password, remember_me)
 
     -- Attempt to log in using the Downloader module
-    local request_result = AO3LibClient:startLoggedInSession(username, password, remember_me)
+    local request_result = require("ao3lib.ao3.client"):startLoggedInSession(username, password, remember_me)
 
     if request_result.success then
         UIManager:show(InfoMessage:new{
@@ -399,7 +395,7 @@ end
 function Fanfic:logoutOfAO3()
 
     -- Attempt to log in using the Downloader module
-    local request_result = AO3LibClient:endLoggedInSession()
+    local request_result = require("ao3lib.ao3.client"):endLoggedInSession()
 
 
     if request_result.success then
@@ -440,14 +436,15 @@ local result_pages = {
 }
 for name, spec in pairs(result_pages) do
     Fanfic[name] = function(self, ...)
+        local Client = require("ao3lib.ao3.client")
         local args = Tables.deepCopy({...})
         local function request(page)
             -- Explicit arity preserves optional nil arguments before the page.
             args[spec.arguments + 1] = page
-            return AO3LibClient[spec.method](AO3LibClient,
+            return Client[spec.method](Client,
                 unpack(args, 1, spec.arguments + 1))
         end
-        return ResultPages.open(request, spec, function(err)
+        return require("ao3lib.ao3.result_pages").open(request, spec, function(err)
             UIManager:show(InfoMessage:new{
                 text = (spec.error or _("Error: ")) .. (err or "Unknown error"),
                 icon = spec.warning and "notice-warning" or nil,

@@ -1,6 +1,5 @@
 local UI=require('ui/uimanager')
 local Network=require('ao3lib.ao3.network')
-local Client=require('ao3lib.ao3.client')
 local _=require('gettext')
 local M={}
 
@@ -56,6 +55,7 @@ function M.show(owner,work,kind)
         title=_('Bookmarks: ')..(work.title or tostring(work.id)),
         network=Network.run,
         fetch=function(page)
+            local Client=require('ao3lib.ao3.client')
             if kind=='series' then return Client:getSeriesBookmarks(work.id,page) end
             return Client:getWorkBookmarks(work.id,page)
         end,

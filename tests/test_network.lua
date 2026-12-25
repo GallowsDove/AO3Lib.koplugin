@@ -86,7 +86,12 @@ local client = {
     end,
     kudosWork = function() return { success = true } end,
 }
-stub('ao3lib.ao3.client', client)
+package.loaded['ao3lib.ao3.client'] = nil
+local client_loads = 0
+package.preload['ao3lib.ao3.client'] = function()
+    client_loads = client_loads + 1
+    return client
+end
 local Network = require('ao3lib.ao3.network')
 -- Preserve parameters (including nils) and synchronous return values online.
 connected = true
@@ -101,8 +106,6 @@ pending = nil -- cancel connection
 assert(count == 0)
 
 local Fanfic = require('main')
-local Menu = require('ao3lib.ui.menu')
-local Browser = require('ao3lib.ui.work_browser')
 local fm = { addFileDialogButtons = function(self, _, builder) self.row_builder = builder end }
 local plugin = Fanfic:extend{ ui = fm, menu_stack = {} }
 -- KOReader initializes plugins before FileManager creates file_chooser.
@@ -115,6 +118,14 @@ assert(fm.file_chooser == nil and fm.row_builder == nil)
 plugin:init()
 assert(type(fm.row_builder) == 'function', 'AO3 action must register before file_chooser exists')
 assert(fm.row_builder(work.path, true)[1].text == 'Open AO3 work')
+assert(not package.loaded['ao3lib.ui.menu'] and not package.loaded['ao3lib.ui.work_browser'])
+local Menu = require('ao3lib.ui.menu')
+assert(not package.loaded['ao3lib.ui.work_browser'])
+local Browser = require('ao3lib.ui.work_browser')
+for _,name in ipairs({'comments','series_actions','work_bookmarks','subscriptions'}) do
+    require('ao3lib.ui.'..name)
+end
+assert(client_loads == 0, 'Local menus and file inspection loaded the AO3 client')
 local navigations = {}
 Menu.fanfic = plugin
 Menu.menuWidget = {
@@ -128,10 +139,12 @@ local search = lastShown()
 search.input = 'Writer query'
 search.buttons[1][2].callback()
 assert(#queries == 0 and not closed[search])
+assert(client_loads == 0, 'An unanswered Wi-Fi prompt loaded the client')
 pending = nil
 assert(search.input == 'Writer query' and not closed[search])
 search.buttons[1][2].callback()
 connect()
+assert(client_loads == 1 and package.loaded['ao3lib.ao3.client'] == client)
 assert(#queries == 1 and queries[1] == 'Writer query' and closed[search])
 assert(#navigations == 1 and #navigations[1][2] == 1)
 -- Direct profile opening used to bypass Wi-Fi entirely.
@@ -481,3 +494,4 @@ assert(authorOpened[3]=='Coauthor' and closed[authorPicker])
 authorRow(nil):callback()
 assert(#shown==beforeDialogs+1 and #authorOpened==3)
 print('PASS: single author opens directly; multiple authors choose; gift recipients preserve direct single-author navigation; anonymous works do not open an empty picker')
+assert(client_loads == 1, 'Subsequent requests must reuse the loaded client')

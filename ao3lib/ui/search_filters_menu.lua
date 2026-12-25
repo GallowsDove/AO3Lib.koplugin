@@ -3,14 +3,13 @@ local InputDialog = require("ui/widget/inputdialog")
 local MultiInputDialog = require("ui/widget/multiinputdialog")
 local ButtonDialog = require("ui/widget/buttondialog")
 local InfoMessage = require("ui/widget/infomessage")
-local FanficBrowser = require("ao3lib.ui.work_browser")
 local Config = require("ao3lib.core.config")
 local UIManager = require("ui/uimanager")
 local util = require("util")
 local logger = require("logger")
 local _ = require("gettext")
 
-function util.contains(tableValue, value, comparisonFunction)
+local function contains(tableValue, value, comparisonFunction)
     logger.dbg(tableValue)
     if comparisonFunction == nil then
         comparisonFunction = function(v1, v2)
@@ -26,7 +25,7 @@ function util.contains(tableValue, value, comparisonFunction)
     return false
 end
 
-function util.remove(tableValue, value)
+local function removeValue(tableValue, value)
     for i, v in ipairs(tableValue) do
         if v == value then
             table.remove(tableValue, i)
@@ -58,8 +57,8 @@ function CustomFilterMenu:checkboxWidget(title, options, settingValue)
     for __, option in pairs(options) do
         table.insert(menu_items, {
             text_func = function()
-                local show_checked = util.contains(self.filter[settingValue], option.value)
-                local show_crossed = util.contains(self.filter[excludeSettingValue], option.value)
+                local show_checked = contains(self.filter[settingValue], option.value)
+                local show_crossed = contains(self.filter[excludeSettingValue], option.value)
                 if show_checked then
                     return "✓ " .. option.text
                 elseif show_crossed then
@@ -69,11 +68,11 @@ function CustomFilterMenu:checkboxWidget(title, options, settingValue)
                 end
             end,
             callback = function()
-                if util.contains(self.filter[settingValue], option.value) then
-                    util.remove(self.filter[settingValue], option.value)
+                if contains(self.filter[settingValue], option.value) then
+                    removeValue(self.filter[settingValue], option.value)
                     table.insert(self.filter[excludeSettingValue], option.value)
-                elseif util.contains(self.filter[excludeSettingValue], option.value) then
-                    util.remove(self.filter[excludeSettingValue], option.value)
+                elseif contains(self.filter[excludeSettingValue], option.value) then
+                    removeValue(self.filter[excludeSettingValue], option.value)
                 else
                     table.insert(self.filter[settingValue], option.value)
                 end
@@ -158,16 +157,16 @@ function CustomFilterMenu:tagSelectionWidget(title, tagCatagoryForSearch, settin
                         {text=_("Exclude"),callback=function()
                             local value=(dialog:getInputText() or ""):match("^%s*(.-)%s*$")
                             if value~="" then
-                                util.remove(self.filter[settingValue],value)
-                                if not util.contains(self.filter[excludeSettingValue],value) then table.insert(self.filter[excludeSettingValue],value) end
+                                removeValue(self.filter[settingValue],value)
+                                if not contains(self.filter[excludeSettingValue],value) then table.insert(self.filter[excludeSettingValue],value) end
                             end
                             self.menuWidget.item_table=refresh();self.menuWidget:updateItems();UIManager:close(dialog)
                         end},
                         {text=_("Add"),callback=function()
                             local value=(dialog:getInputText() or ""):match("^%s*(.-)%s*$")
                             if value~="" then
-                                util.remove(self.filter[excludeSettingValue],value)
-                                if not util.contains(self.filter[settingValue],value) then table.insert(self.filter[settingValue],value) end
+                                removeValue(self.filter[excludeSettingValue],value)
+                                if not contains(self.filter[settingValue],value) then table.insert(self.filter[settingValue],value) end
                             end
                             self.menuWidget.item_table=refresh();self.menuWidget:updateItems();UIManager:close(dialog)
                         end},
@@ -230,15 +229,15 @@ function CustomFilterMenu:tagSelectionWidget(title, tagCatagoryForSearch, settin
                 for __,tag in ipairs(result.tags) do
                     local name=tag.name
                     rows[#rows+1]={text_func=function()
-                        if util.contains(self.filter[settingValue],name) then return '✓ '..name end
-                        if util.contains(self.filter[excludeSettingValue],name) then return '× '..name end
+                        if contains(self.filter[settingValue],name) then return '✓ '..name end
+                        if contains(self.filter[excludeSettingValue],name) then return '× '..name end
                         return name
                     end,callback=function()
-                        if util.contains(self.filter[settingValue],name) then
-                            util.remove(self.filter[settingValue],name)
+                        if contains(self.filter[settingValue],name) then
+                            removeValue(self.filter[settingValue],name)
                             table.insert(self.filter[excludeSettingValue],name)
-                        elseif util.contains(self.filter[excludeSettingValue],name) then
-                            util.remove(self.filter[excludeSettingValue],name)
+                        elseif contains(self.filter[excludeSettingValue],name) then
+                            removeValue(self.filter[excludeSettingValue],name)
                         else
                             table.insert(self.filter[settingValue],name)
                         end
@@ -261,8 +260,8 @@ function CustomFilterMenu:tagSelectionWidget(title, tagCatagoryForSearch, settin
                         local optionsDialog
                         optionsDialog = ButtonDialog:new{buttons={
                             {{text=move_label, callback=function()
-                                util.remove(self.filter[source], tag)
-                                if not util.contains(self.filter[destination], tag) then
+                                removeValue(self.filter[source], tag)
+                                if not contains(self.filter[destination], tag) then
                                     table.insert(self.filter[destination], tag)
                                 end
                                 self.menuWidget.item_table=refresh()
@@ -270,7 +269,7 @@ function CustomFilterMenu:tagSelectionWidget(title, tagCatagoryForSearch, settin
                                 UIManager:close(optionsDialog)
                             end}},
                             {{text=_("Remove tag"), callback=function()
-                                util.remove(self.filter[source], tag)
+                                removeValue(self.filter[source], tag)
                                 self.menuWidget.item_table=refresh()
                                 self.menuWidget:updateItems(1)
                                 UIManager:close(optionsDialog)
@@ -302,8 +301,8 @@ function CustomFilterMenu:tagSearchSelectionWidget(title, tagSearchResults, sett
                 require('ao3lib.ui.tag_actions').show(self.fanfic,kinds[settingValue],tag.name)
             end,
             text_func = function()
-                local show_checked = util.contains(self.filter[settingValue], tag.name)
-                local show_cross = util.contains(self.filter[excludeSettingValue], tag.name)
+                local show_checked = contains(self.filter[settingValue], tag.name)
+                local show_cross = contains(self.filter[excludeSettingValue], tag.name)
                 if show_checked then
                     return "✓ " .. tag.name
                 elseif show_cross then
@@ -313,11 +312,11 @@ function CustomFilterMenu:tagSearchSelectionWidget(title, tagSearchResults, sett
                 end
             end,
             callback = function()
-                if util.contains(self.filter[settingValue], tag.name) then
-                    util.remove(self.filter[settingValue], tag.name)
+                if contains(self.filter[settingValue], tag.name) then
+                    removeValue(self.filter[settingValue], tag.name)
                     table.insert(self.filter[excludeSettingValue], tag.name)
-                elseif util.contains(self.filter[excludeSettingValue], tag.name) then
-                    util.remove(self.filter[excludeSettingValue], tag.name)
+                elseif contains(self.filter[excludeSettingValue], tag.name) then
+                    removeValue(self.filter[excludeSettingValue], tag.name)
                 else
                     table.insert(self.filter[settingValue], tag.name)
                 end

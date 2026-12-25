@@ -10,8 +10,8 @@ for _,name in ipairs({'container/widgetcontainer','notification','infomessage','
     stub('ui/widget/'..name,Class)
 end
 stub('ao3lib.ao3.network',{wrap=function(fn) return fn end})
-stub('ao3lib.ui.bookmark_dialog',{})
-stub('ao3lib.ao3.client',setmetatable({}, {__index=function() error('Reading must stay offline') end}))
+package.preload['ao3lib.ui.bookmark_dialog']=function() error('Reading must not load bookmark dialogs') end
+package.preload['ao3lib.ao3.client']=function() error('Reading must not load the AO3 client') end
 stub('ffi/util',{template=function(s) return s end})
 local warnings=0
 stub('logger',{dbg=function() end,warn=function() warnings=warnings+1 end})

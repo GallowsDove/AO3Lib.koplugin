@@ -28,7 +28,7 @@ stub('ao3lib.library.history',{
     end,
     save=function() if fail_save then return nil,'disk full' end; return true end,
 })
-stub('ao3lib.ao3.client',{
+local client={
     getWorkMetadata=function(_,id)
         checks=checks+1
         local value=remote[tostring(id)]
@@ -49,7 +49,8 @@ stub('ao3lib.ao3.client',{
         end end
         return {success=true,filepath=path}
     end,
-})
+}
+package.preload['ao3lib.ao3.client']=function() return client end
 local function fixture(id,chapters)
     id=tostring(id)
     local path='/books/'..id..'.epub'
@@ -64,7 +65,11 @@ end
 local Updates=require('ao3lib.updates.checks')
 local work=fixture('1')
 work.chapters='99/99' -- History metadata must never replace the actual EPUB baseline.
+local cached=Updates.new({work})
+assert(#cached.entries==1 and Updates.check(work,true).status=='current')
+assert(not package.loaded['ao3lib.ao3.client'], 'Local review must not load the AO3 client')
 local entry=Updates.check(work)
+assert(package.loaded['ao3lib.ao3.client']==client)
 assert(entry.status=='update' and entry.local_work.chapters=='2/3' and #entry.changes==3)
 assert(downloads==0 and saves==0 and not entry.selected)
 -- Reordered/inserted chapters preserve flags by ID, not array position.

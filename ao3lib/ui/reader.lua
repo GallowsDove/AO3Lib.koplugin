@@ -5,10 +5,7 @@ local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local Event = require("ui/event")
 local DownloadedFanfics = require("ao3lib.library.history")
-local AO3LibClient = require("ao3lib.ao3.client")
 local InfoMessage = require("ui/widget/infomessage")
-local ButtonDialog = require("ui/widget/buttondialog")
-local FanficBookmarkDialog = require("ao3lib.ui.bookmark_dialog")
 local logger = require("logger")
 
 local FFIUtil = require("ffi/util")
@@ -64,7 +61,7 @@ function FanficReader:workManagementButtons(close)
                         text = self.current_fanfic.markedForLater and "Mark as read" or "Mark for later",
                         callback = Network.wrap(function()
 
-                            local request_result = AO3LibClient:markForLaterWork(self.current_fanfic.id,
+                            local request_result = require("ao3lib.ao3.client"):markForLaterWork(self.current_fanfic.id,
                                 self.current_fanfic.markedForLater)
 
                             if request_result.success then
@@ -89,7 +86,7 @@ function FanficReader:workManagementButtons(close)
                             text = self.current_fanfic.subscriptionID and "Unsubscribe from work" or "Subscribe to work",
                             callback = Network.wrap(function()
 
-                                local request_result = AO3LibClient:setWorkSubscription(self.current_fanfic.id,
+                                local request_result = require("ao3lib.ao3.client"):setWorkSubscription(self.current_fanfic.id,
                                     self.current_fanfic.subscriptionID)
                                 if request_result.success then
                                     if request_result.subscription_id then
@@ -118,7 +115,8 @@ function FanficReader:workManagementButtons(close)
                             text = self.current_fanfic.bookmarkID and "Edit Bookmark" or "Bookmark work",
                             callback = Network.wrap(function()
 
-                                local request_result = AO3LibClient:getUsersWorkBookmark(self.current_fanfic.id)
+                                local Client = require("ao3lib.ao3.client")
+                                local request_result = Client:getUsersWorkBookmark(self.current_fanfic.id)
                                 if  request_result.success then
                                     self.current_fanfic.bookmarkContent = request_result.bookmark_data
 
@@ -139,7 +137,7 @@ function FanficReader:workManagementButtons(close)
                                 end
 
 
-                                local fanficBookmark_dialog =  FanficBookmarkDialog:new({
+                                local fanficBookmark_dialog = require("ao3lib.ui.bookmark_dialog"):new({
                                     current_fanfic = self.current_fanfic,
                                     bookmark_notes_original = self.current_fanfic.bookmarkContent and self.current_fanfic.bookmarkContent.notes or nil,
                                     bookmark_tags_original = self.current_fanfic.bookmarkContent and self.current_fanfic.bookmarkContent.tags or nil,
@@ -148,7 +146,7 @@ function FanficReader:workManagementButtons(close)
                                     bookmark_rec = self.current_fanfic.bookmarkContent and self.current_fanfic.bookmarkContent.rec or false,
                                     save_dialog_callback = function(bookmark_data)
 
-                                        local request_result = AO3LibClient:updateBookmark(
+                                        local request_result = Client:updateBookmark(
                                             self.current_fanfic.id,
                                             self.current_fanfic.bookmarkID,
                                             bookmark_data.notes,
@@ -185,7 +183,7 @@ function FanficReader:workManagementButtons(close)
                                     end,
                                     delete_dialog_callback = function()
 
-                                        local request_result = AO3LibClient:deleteBookmark(self.current_fanfic.bookmarkID)
+                                        local request_result = Client:deleteBookmark(self.current_fanfic.bookmarkID)
 
                                         if request_result.success then
                                             self.current_fanfic.bookmarkID = false
@@ -209,7 +207,7 @@ function FanficReader:workManagementButtons(close)
                                     search_collections_callback = function(collection_name)
 
 
-                                        local request_result = AO3LibClient:searchForCollections(collection_name)
+                                        local request_result = Client:searchForCollections(collection_name)
 
                                         if request_result.success then
                                             return request_result.collections
@@ -269,7 +267,7 @@ function FanficReader:addToMainMenu(menu_items)
         text = "Manage work", sorting_hint = "main", keep_menu_open = false,
         callback = function()
             local dialog
-            dialog=ButtonDialog:new{
+            dialog=require("ui/widget/buttondialog"):new{
                 title=T("Options for '%1'",self.current_fanfic.title),
                 buttons=self:workManagementButtons(function() UIManager:close(dialog) end),
             }
@@ -282,7 +280,7 @@ function FanficReader:addToMainMenu(menu_items)
         keep_menu_open = true,
         callback = Network.wrap(function()
 
-            local request_result = AO3LibClient:kudosWork(self.current_fanfic.id)
+            local request_result = require("ao3lib.ao3.client"):kudosWork(self.current_fanfic.id)
 
             if request_result.success then
                 UIManager:show(InfoMessage:new({
