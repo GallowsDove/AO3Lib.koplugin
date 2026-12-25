@@ -161,10 +161,10 @@ do
     local url='https://archiveofourown.org/comments'
     local headers={Referer=url..'/new'}
     enqueue(response(302,'redirect',{location='/comments/42'}))
-    local result,body=Http.postForm(handler,url,{['comment[text]']='A & B'},{headers=headers})
+    local result,body=Http.postForm(handler,url,{['comment[text]']='A+B & A B'},{headers=headers})
     local call=calls[#calls]
     assert(result.success and result.status==302 and body=='redirect')
-    assert(call.method=='POST' and call.body=='comment%5Btext%5D=A+%26+B')
+    assert(call.method=='POST' and call.body=='comment%5Btext%5D=A%2BB+%26+A+B')
     assert(call.headers.Referer==url..'/new' and call.headers['Content-Length']==tostring(#call.body))
     assert(call.headers['Content-Type']=='application/x-www-form-urlencoded')
     local count=parses
@@ -183,7 +183,9 @@ enqueue(response(302,'',{location='https://archiveofourown.org/users/Writer'}))
 local posted=Http.request({url='https://archiveofourown.org/users/login',method='POST',sink=function() return 1 end},handler)
 assert(posted.success and posted.status==302)
 enqueue(response(200,'SESSION'),response(200,'TOKEN'),response(302,'',{location='https://archiveofourown.org/users/Writer'}),response(200,'<body class="logged-in"></body>'))
-assert(Client:startLoggedInSession('Writer','password').success)
+assert(Client:startLoggedInSession('Writer','C++').success)
+assert(calls[#calls-1].body:find('user%5Bpassword%5D=C%2B%2B',1,true))
+assert(calls[#calls-1].body:find('commit=Log+In',1,true))
 assert(calls[#calls-1].body:find('user%%5Bremember_me%%5D=1'))
 enqueue(response(200,'<body class="logged-in"></body>'),response(200,'TOKEN'),response(503,maintenance))
 fails(Client:setWorkSubscription('123',nil),'maintenance')

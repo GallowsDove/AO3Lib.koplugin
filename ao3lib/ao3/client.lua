@@ -149,7 +149,7 @@ function AO3LibClient:startLoggedInSession(username, password, remember_me)
         ["user[login]"] = username,
         ["user[password]"] = password,
         ["user[remember_me]"] = remember_me == false and "0" or "1",
-        ["commit"] = "Log+In",
+        ["commit"] = "Log In",
     })
 
     if not request_result.success or request_result.status ~= 302 then

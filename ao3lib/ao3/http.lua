@@ -138,8 +138,8 @@ end
 
 local function encodeField(str)
     if str then
-        str = string.gsub(str, " ", "+")
-        str = str:gsub("([^%w%-%.%_%~%+])", function(c)
+        str = str:gsub("([^%w%-%.%_%~])", function(c)
+            if c == " " then return "+" end
             return string.format("%%%02X", string.byte(c))
         end)
     end
