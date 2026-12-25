@@ -110,12 +110,35 @@ assert(not refreshed and #scans==2)
 complete(2,{one=works['/downloads/one.epub']})
 assert(refreshed and #Sources.list('ao3_downloaded')==1)
 -- Changing roots cancels an in-flight scan and rejects its stale completion.
-Sources.invalidate();Sources.list('ao3_downloaded');assert(#scans==3)
+local now=os.time
+os.time=function() return now()+86400 end
+Sources.list('ao3_downloaded')
+Sources.invalidate('/downloads/one.epub');Sources.invalidate()
+Sources.list('ao3_authors');Sources.list('ao3_fandoms')
+os.time=now
+assert(#scans==2,'Elapsed time and reading progress must not trigger directory walks')
+local scheduled={}
+package.loaded['ui/uimanager'].scheduleIn=function(_,delay,fn) scheduled[#scheduled+1]=fn end
+Extension.libraryChanged();Extension.libraryChanged()
+assert(#scheduled==1)
+table.remove(scheduled,1)()
+assert(#scans==3)
 folder='/different';Sources.list('ao3_downloaded');assert(#scans==4 and scans[3].cancelled())
 assert(#Sources.list('ao3_downloaded')==0)
 complete(3,{one=works['/downloads/one.epub']})
 assert(#Sources.list('ao3_downloaded')==0)
 complete(4,{})
 assert(#Sources.list('ao3_downloaded')==0)
+-- A write during discovery requires one follow-up, even without another visit.
+Extension.libraryChanged();table.remove(scheduled,1)()
+Extension.libraryChanged();Extension.libraryChanged()
+assert(#scans==5 and #scheduled==0)
+complete(5,{})
+assert(#scans==6)
+complete(6,{})
+Extension.acceptScan({'/downloads',home},{one=works['/downloads/one.epub']})
+assert(#Sources.list('ao3_downloaded')==0,'Reject manual results for previous roots')
+Extension.acceptScan({folder,home},{unknown=works['/home/unknown.epub']})
+assert(#Sources.list('ao3_downloaded')==1 and #scans==6,'Reuse manual discovery without another walk')
 assert(not Extension.install({}), 'older Bookshelf must remain usable')
 print('PASS: source picker; asynchronous read-only roots scan; coauthors/multiple fandoms/unknown metadata; native filters/sort/page; offline local records; saved group scope; refresh/deletion/root changes; idempotence/older API')

@@ -33,12 +33,22 @@ end
 function M.remove(roots,id)
     if signature==key(roots) and snapshot then snapshot[tostring(id)]=nil;revision=revision+1 end
 end
+-- Only filesystem changes invalidate an in-flight manual scan. Cache loads
+-- and merges also bump revision, but do not change the files being scanned.
+local file_revision=0
+function M.fileRevision() return file_revision end
+function M.libraryChanged()
+    file_revision=file_revision+1
+    local sources=package.loaded['ao3lib.bookshelf.sources']
+    if sources then sources.libraryChanged() end
+end
 function M.removePath(path)
     if snapshot then
         for id,work in pairs(snapshot) do if work.path==path then snapshot[id]=nil end end
     end
     revision=revision+1
     require('ao3lib.library.epub').invalidate(path,true)
+    M.libraryChanged()
 end
 -- A folder-delete notification can contain books absent from the session
 -- snapshot. Consult the persistent EPUB index too, and verify each file.
@@ -68,6 +78,7 @@ function M.merge(roots,works)
     revision=revision+1
 end
 function M.index(path,done)
+    M.libraryChanged()
     local Background=require('ao3lib.ao3.background')
     if not Background.available() then return end
     return Background.run(function() return require('ao3lib.library.epub').inspect(path) end,

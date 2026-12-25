@@ -91,7 +91,10 @@ H.drain()
 assert(seeded and seeded['1'] and LocalCache.get({'/books'})['1'])
 assert(not LocalCache.get({'/other'}),'A different library must not reuse the snapshot')
 fs['/books/31.epub']={mode='file',size=100,modification=1,change=1}
+local changes=0
+package.loaded['ao3lib.bookshelf.sources']={libraryChanged=function() changes=changes+1 end}
 LocalCache.index('/books/31.epub');H.drain()
+assert(changes==1)
 assert(LocalCache.get({'/books'})['31'] and Epub.cached('/books/31.epub'),
     'A successful download must enter the shared and persistent EPUB indexes')
 -- Old persistent metadata must seed validation and gain series automatically.
@@ -112,6 +115,7 @@ Library.scan({'/books'},function(_,err) scan_error=err end,nil,{read_only=true})
 assert(scan_error and LocalCache.get({'/books'})['2'],
     'A rescan of inaccessible storage must fail without replacing the index')
 LocalCache.removePath('/books/31.epub')
+assert(changes==2)
 assert(not LocalCache.get({'/books'})['31'] and not Epub.cached('/books/31.epub'),
     'An AO3Lib deletion must remove both indexes immediately')
 print('PASS: real batched EPUB workers; progressive discovery; parent-only cache writes; warm cache fast path; changed-file rejection; cancellation; worker failure without negative caching')

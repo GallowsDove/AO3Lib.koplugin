@@ -11,7 +11,9 @@ package.loaded["ao3lib.library.epub"]={read=function(path)
     assert(H.inChild(),'EPUB metadata read on UI thread')
     return works[path]
 end}
+local scans=0
 package.loaded["ao3lib.library.discovery"]={scan=function(_,done)
+    scans=scans+1
     local found={};for path,work in pairs(works) do found[#found+1]={path=path} end
     done(found)
 end}
@@ -245,11 +247,13 @@ local after_epoch=H.forks
 variant,variant_total=Repo.getBySource(saved_source,{},saved_sort,0,2)
 assert(variant_total==5 and variant[1].title=='Author 4' and H.forks==after_epoch,
     'A cache-only invalidation should rewarm saved shelves before they open')
+assert(scans==2,'Only startup and manual refresh should walk directories')
 -- Changing roots must clear the snapshot immediately, even with a worker pending.
 generation=generation+1
 Repo.getBySource(source,nil,nil,0,2)
 folder='/different';works={}
 page,total=Repo.getBySource(source,nil,nil,0,2)
+assert(scans==3)
 assert(total==0 and #page==0,'Old-root books leaked into a new source')
 H.drain()
 page,total=Repo.getBySource(source,nil,nil,0,10)

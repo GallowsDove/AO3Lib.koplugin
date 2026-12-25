@@ -40,7 +40,7 @@ function M.scan(roots, done, cancelled, options)
         if invalid() then Epub.flushAsync();return end
         if not err and #errors>0 then err=table.concat(errors,"; ") end
         local cache=package.loaded['ao3lib.library.local_cache']
-        if not err and cache and cache.merge then cache.merge(roots,found) end
+        if not err and not options.skip_merge and cache and cache.merge then cache.merge(roots,found) end
         if options.read_only then Epub.flushAsync();done(found,err);return end
         local works,changed={},false
         for id,work in pairs(found) do

@@ -201,7 +201,10 @@ assert(#plan.moves==3 and #plan.skipped==1 and plan.skipped[1].reason=='Currentl
 assert(plan.moves[1].to=='/books/Writer/Shared title.epub')
 assert(plan.moves[2].to=='/books/Writer/Shared title [2].epub')
 assert(not plan.moves[3].to:find('/../',1,true))
+local changes=0
+package.loaded['ao3lib.bookshelf.sources']={libraryChanged=function() changes=changes+1 end}
 local summary=assert(Organizer.execute(plan))
+assert(changes==1,'Notify Bookshelf once for the whole move plan')
 assert(summary.moved==3 and summary.failed==0 and summary.skipped==0 and #summary.errors==0)
 local new=plan.moves[1].to
 assert(not disk[originalA] and disk[new].data=='EPUB:1')
@@ -326,7 +329,7 @@ updateSettings.readSetting=function(_,key,default)
     return default
 end
 local cache_removed,indexed
-stub('ao3lib.library.local_cache',{removePath=function(path) cache_removed=path end,index=function(path) indexed=path end})
+stub('ao3lib.library.local_cache',{libraryChanged=function() changes=changes+1 end,removePath=function(path) cache_removed=path end,index=function(path) indexed=path end})
 stub('ao3lib.library.metadata_refresh',{notify=function() end})
 stub('ao3lib.ao3.client',{downloadEpub=function(_,url,path,replace,check)
     assert(path==old_path and replace and check())

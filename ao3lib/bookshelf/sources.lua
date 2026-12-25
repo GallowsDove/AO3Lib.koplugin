@@ -7,7 +7,7 @@ local M = {}
 local ids = {"ao3_downloaded", "ao3_authors", "ao3_fandoms"}
 local groups = {ao3_authors={key="ao3_authors", kind="author"},
     ao3_fandoms={key="ao3_fandoms", kind="genre"}}
-local state = {paths={}, generation=0, dirty=true, completed=0}
+local state = {paths={}, generation=0, dirty=true}
 local Sources, Repo, cache
 local revision=0
 local published_epochs=0
@@ -56,6 +56,17 @@ local function notify()
     end
     if Sources then for __,id in ipairs(ids) do Sources.changed(id) end end
 end
+local function publish(works)
+    state.paths={}
+    for __,work in pairs(works) do
+        if type(work.path)=="string" then state.paths[#state.paths+1]=work.path end
+    end
+    if not cache then table.sort(state.paths) end
+end
+local function finishWaiters()
+    local waiters=state.waiters or {}; state.waiters=nil
+    for __,fn in ipairs(waiters) do pcall(fn) end
+end
 local function ensureScan(force, done)
     local paths, signature=roots()
     if signature~=state.signature then
@@ -67,26 +78,18 @@ local function ensureScan(force, done)
         state.waiters=state.waiters or {}
         state.waiters[#state.waiters+1]=done
     end
-    if state.busy then
-        if force then state.dirty=true end
-        return
-    end
-    if not force and not state.dirty and os.time()-state.completed<60 then return end
+    if state.busy or (not force and not state.dirty) then return end
     state.busy, state.dirty=true, false
     local initial=state.works==nil
     local epub_revision=initial and Epub.revision and Epub.revision()
     trace("discovery started", "forced", tostring(not not force))
     local generation=state.generation
-    local function publish(works)
-        if generation~=state.generation then return end
-        state.paths={}
-        for __,work in pairs(works) do
-            if type(work.path)=="string" then state.paths[#state.paths+1]=work.path end
-        end
-        if not cache then table.sort(state.paths) end
-    end
     local function finish(works,err)
         if generation~=state.generation then return end
+        state.busy=false
+        -- A file changed after the walk started. Keep the refresh callbacks
+        -- until a scan covering the change has completed.
+        if state.dirty then return ensureScan(force) end
         publish(works)
         local changed=force or not same(state.works,works)
         -- The first scan has no previous discovery snapshot. Compare it to
@@ -102,9 +105,7 @@ local function ensureScan(force, done)
         state.works=works
         if changed then revision=revision+1 end
         if err then state.dirty=true;require("ao3lib.core.logger").warn("AO3 shelf discovery:",err) end
-        state.busy, state.completed=false, os.time()
-        local waiters=state.waiters or {}; state.waiters=nil
-        for __,fn in ipairs(waiters) do pcall(fn) end
+        finishWaiters()
         -- An invalidation may have arrived during the scan. Even an unchanged
         -- scan must restart any warmup that was deferred while it was busy.
         if warmCache then warmCache() end
@@ -119,10 +120,39 @@ local function ensureScan(force, done)
     end)
     if not ok then
         state.busy, state.dirty=false, true
-        local waiters=state.waiters or {}; state.waiters=nil
-        for __,fn in ipairs(waiters) do pcall(fn) end
+        finishWaiters()
         require("ao3lib.core.logger").warn("AO3 shelf discovery:",err)
     end
+end
+
+-- Coalesce file events (including folder deletes) into one discovery pass.
+local scan_scheduled=false
+function M.libraryChanged()
+    if not Sources then return end
+    state.dirty=true
+    if state.busy or scan_scheduled then return end
+    scan_scheduled=true
+    require("ui/uimanager"):scheduleIn(1,function()
+        scan_scheduled=false
+        ensureScan()
+    end)
+end
+
+-- Library maintenance already walked both roots. Reuse its successful result.
+function M.acceptScan(paths,works)
+    if not Sources then return end
+    local current,signature=roots()
+    if not same(current,paths) then return end
+    if state.busy or signature~=state.signature then
+        state.generation=state.generation+1
+        if signature~=state.signature and cache then cache:clear() end
+    end
+    state.signature,state.works,state.busy,state.dirty=signature,works,false,false
+    publish(works)
+    revision=revision+1
+    finishWaiters()
+    if warmCache then warmCache() end
+    notify()
 end
 
 local function buildRecords(bootstrap_paths)
@@ -202,7 +232,8 @@ function M.install(repository)
             api=1, label=function() return labels[id] end, available=function() return true end,
             list=records, library=id=="ao3_downloaded",
             sort_default={{key=groups[id] and "series_name" or "title",reverse=false}},
-            invalidate=function() state.dirty=true;revision=revision+1 end,
+            -- Bookshelf also invalidates sources for progress and status edits.
+            invalidate=function() revision=revision+1 end,
             refresh=function(_,_,done) ensureScan(true,done) end,
         })
         if not registered then return false end
@@ -278,7 +309,6 @@ function M.install(repository)
             scheduled=true
             require("ui/uimanager"):scheduleIn(1,function()
                 scheduled=false
-                ensureScan()
                 warmCache()
             end)
         end

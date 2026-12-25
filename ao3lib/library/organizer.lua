@@ -214,6 +214,7 @@ function M.execute(plan, progress)
         if progress then pcall(progress, index, #plan.moves) end
     end
     if summary.moved > 0 then
+        require('ao3lib.library.local_cache').libraryChanged()
         local saved, save_err = History.save()
         if not saved then summary.errors[#summary.errors+1]='AO3 history could not be saved: ' .. tostring(save_err) end
     end
