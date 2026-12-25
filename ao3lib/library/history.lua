@@ -1,11 +1,11 @@
-local json = require("dkjson")
 local Persistent = require("ao3lib.core.persistent")
 local logger = require("ao3lib.core.logger")
 local lfs = require("libs/libkoreader-lfs")
 
 local DownloadedFanfics = {}
 
-local history_file_path
+local history_file_path, legacy_path
+local load_error, migrating = nil, false
 local downloaded_fanfics = {}
 local revision = 0
 local progress_reads, full_reads = 0, 0
@@ -14,16 +14,21 @@ local progress_dirty, save_scheduled, worker
 local waiters = {}
 local startBackgroundSave
 local loaded_stamp, recheck
-local function historyStamp()
-    local s = lfs.attributes(history_file_path)
-    if not s then return "missing" end
+local function historyStamp(path)
+    local s, err, code = lfs.attributes(path)
+    if not s then
+        if (code and code ~= 2) or (not code and err and not err:find("No such file",1,true)) then
+            return nil, err
+        end
+        return "missing"
+    end
     return table.concat({s.size or 0,s.modification or 0,s.change or 0,s.ino or 0}, ":")
 end
 
 function DownloadedFanfics.metrics()
     local count = 0
     for __ in pairs(downloaded_fanfics) do count = count + 1 end
-    return {loaded=loaded_stamp~=nil, count=count,
+    return {loaded=loaded_stamp~=nil, count=count, failed=load_error~=nil, migrating=migrating,
         progress_reads=progress_reads, full_reads=full_reads, dirty=progress_dirty, saving=worker~=nil}
 end
 
@@ -56,21 +61,15 @@ local function ensureLoaded()
 end
 
 local function writeHistory(destination, temporary)
-    local content, encode_err = json.encode(downloaded_fanfics, { indent = true })
-    if not content then return nil, encode_err end
-    local file, err = io.open(temporary, "wb")
-    if not file then
-        logger.err("Failed to save work history:", err)
-        return nil, err
-    end
+    if load_error then return nil, load_error end
+    return require("ao3lib.library.history_store").write(downloaded_fanfics, destination, temporary, migrating)
+end
 
-    local wrote, write_err = file:write(content)
-    local closed, close_err = file:close()
-    if not wrote or not closed then os.remove(temporary); return nil, write_err or close_err end
-    local renamed, rename_err = os.rename(temporary, destination)
-    if not renamed then os.remove(temporary); return nil, rename_err end
-    logger.dbg("Work history saved successfully.")
-    return true
+local function published()
+    progress_dirty = false
+    loaded_stamp = historyStamp(history_file_path)
+    if migrating then logger.info("AO3 history migrated to binary. Original JSON retained.") end
+    migrating = false
 end
 
 local function completeWaiters(ok,err)
@@ -99,7 +98,7 @@ function DownloadedFanfics.save()
         save_scheduled = false
     end
     local ok, err = writeHistory(history_file_path, history_file_path .. ".tmp")
-    if ok then progress_dirty = false; loaded_stamp = historyStamp() else progress_dirty=true end
+    if ok then published() else progress_dirty=true end
     completeWaiters(ok,err)
     return ok, err
 end
@@ -115,6 +114,7 @@ end
 startBackgroundSave = function()
     save_scheduled = false
     if not progress_dirty or worker then return end
+    if load_error then completeWaiters(nil,load_error);return end
     local UI = require("ui/uimanager")
     local ffiutil = require("ffi/util")
     if not ffiutil.runInSubProcess or not ffiutil.isSubProcessDone then
@@ -148,7 +148,7 @@ startBackgroundSave = function()
         if job.revision == revision then
             local saved, err = os.rename(ready, history_file_path)
             if saved then
-                progress_dirty = false; loaded_stamp = historyStamp()
+                published()
                 completeWaiters(true)
             else
                 reportFailure(err);completeWaiters(nil,err)
@@ -210,49 +210,47 @@ function DownloadedFanfics.updateDownloadFile_1()
     DownloadedFanfics.save()
 end
 
--- Load the downloaded fanfic history from a file
+local function failedLoad(err)
+    -- Never replace a damaged or newer binary with the stale JSON backup.
+    load_error = err or "Unreadable history"
+    logger.err("Failed to load work history:", load_error)
+    pcall(function()
+        require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
+            text=require("gettext")("AO3 history could not be loaded. Saving is disabled to protect your data. Check your history files and restart KOReader.")})
+    end)
+    return nil, load_error
+end
+
 function DownloadedFanfics.load()
-    -- Reader/FileManager instances share this module. Do not replace pending
-    -- in-memory progress with an older on-disk snapshot during a reader switch.
     recheck = false
-    if progress_dirty then return end
-    history_file_path = history_file_path or Persistent.path("fanfic_history.json")
-    local stamp = historyStamp()
-    if loaded_stamp == stamp then return end
-    local started = logger.isPerformance() and logger.nowMs()
-    local file, err = io.open(history_file_path, "r")
-    if not file then
-        logger.dbg("No work history file found. Starting fresh.")
-        loaded_stamp = stamp
+    if progress_dirty or load_error then return end
+    history_file_path = history_file_path or Persistent.path("fanfic_history.bin")
+    local stamp, err = historyStamp(history_file_path)
+    if not stamp then return failedLoad(err) end
+    local legacy = stamp == "missing"
+    if legacy then
+        legacy_path = legacy_path or Persistent.path("fanfic_history.json")
+        stamp, err = historyStamp(legacy_path)
+        if not stamp then return failedLoad(err) end
+        if stamp == "missing" then
+            loaded_stamp = stamp
+            return
+        end
+    elseif stamp == loaded_stamp then
         return
     end
 
-    local content = file:read("*a")
-    file:close()
-
-    local read_at = started and logger.nowMs()
-    local history, _, err = json.decode(content)
-    local decoded_at = started and logger.nowMs()
-    if not history then
-        logger.err("Failed to load work history:", err)
-        return
-    end
-
-    -- Normalize fields for all loaded fanfics
-    local count = 0
-    for _, fanfic in pairs(history) do
-        count = count + 1
-        fanfic.id = tostring(fanfic.id)
-        Fields.normalize(fanfic, {"fandoms", "relationships", "characters", "tags"})
-    end
-
+    local history, why = require("ao3lib.library.history_store").read(
+        legacy and legacy_path or history_file_path, legacy)
+    if not history then return failedLoad(why) end
     downloaded_fanfics = history
     loaded_stamp = stamp
-    revision = revision + 1
-    if started then
-        local finished = logger.nowMs()
-        logger.perf("history load: bytes=%d works=%d read_ms=%.2f decode_ms=%.2f normalize_ms=%.2f total_ms=%.2f",
-            #content, count, read_at-started, decoded_at-read_at, finished-decoded_at, finished-started)
+    if legacy then
+        -- Coalesce changes made during migration with the revision-checked save.
+        migrating = true
+        changed(true)
+    else
+        revision = revision + 1
     end
     logger.dbg("Work history loaded successfully.")
 end

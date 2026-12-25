@@ -68,9 +68,12 @@ function M.report()
 
     section(_("Local library"))
     local history = metrics("library.history")
-    if history and history.loaded then
+    if history and history.failed then
+        add(_("Download history unavailable. Saving disabled."))
+    elseif history and history.loaded then
         add(_("Download history: %d works"), history.count)
         add(_("History lookups: %d progress, %d full"), history.progress_reads, history.full_reads)
+        if history.migrating then add(_("Binary migration pending")) end
         add("%s", saveState(history))
     else
         add(_("Download history: %s"), unused)

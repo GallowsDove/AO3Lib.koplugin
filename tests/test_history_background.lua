@@ -10,7 +10,7 @@ local real_io,real_os=io,os
 local serial=0
 io={open=function(path,mode)
     assert(not in_page,'Page-turn handlers must not access history files')
-    if mode=='r' then
+    if mode=='rb' then
         reads=reads+1;if not fs[path] then return nil,'missing' end
         return {read=function() return fs[path] end,close=function() return true end}
     end
@@ -20,13 +20,13 @@ end}
 os={tmpname=function() serial=serial+1;return '/tmp/progress-'..serial end,
     remove=function(p) fs[p]=nil end,
     rename=function(a,b) if not fs[a] then return nil,'missing temporary' end;fs[b]=fs[a];fs[a]=nil;return true end}
-stub('dkjson',{encode=function(data)
+stub('string.buffer',{encode=function(data)
     assert(not in_page,'Page-turn handlers must not serialize history')
     encodes=encodes+1
     encoding_context[encodes]=in_child and 'child' or 'parent'
-    if fail_encode then return nil,'simulated encoding failure' end
-    local key='snapshot-'..encodes;encoded[key]=copy(data);return key
-end,decode=function(key) return copy(encoded[key]) end})
+    if fail_encode then error('simulated encoding failure') end
+    local key='snapshot-'..encodes;encoded[key]=copy(data.works);return key
+end,decode=function(key) return {version=1,works=copy(encoded[key])} end})
 local temp_sequence=0
 stub('ao3lib.core.tempfile',{reserve=function(prefix)
     temp_sequence=temp_sequence+1
@@ -52,12 +52,12 @@ stub('ffi/util',{
 })
 local function tick() assert(#tasks>0);table.remove(tasks,1).fn() end
 local function finish() children[forks].done=true;tick() end
-local path='/history/fanfic_history.json'
+local path='/history/fanfic_history.bin'
 local History=require('ao3lib.library.history')
 History.recheckOnAccess()
 assert(not History.metrics().loaded and reads==0)
 assert(History.revision()==0 and History.flushPending() and reads==0)
-assert(not History.get('missing') and reads==1)
+assert(not History.get('missing') and reads==0)
 local missing_reads=reads
 History.load()
 assert(reads==missing_reads,'An unchanged missing history file should not be reopened')

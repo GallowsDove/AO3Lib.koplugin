@@ -131,6 +131,7 @@ function M.backup(plan)
         DataStorage:getDataDir() .. '/settings.reader.lua',
         DataStorage:getSettingsDir() .. '/collection.lua',
         DataStorage:getSettingsDir() .. '/bookshelf',
+        DataStorage:getSettingsDir() .. '/ao3lib/fanfic_history.bin',
         DataStorage:getSettingsDir() .. '/ao3lib/fanfic_history.json',
     }
     local DocSettings = require('docsettings')

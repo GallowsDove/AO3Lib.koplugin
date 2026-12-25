@@ -223,10 +223,10 @@ for _,backup in ipairs(plan.backups) do
         metadataBackedUp=disk[backup.backup..'/metadata.epub.lua'].data=='XP0INTER+ANNOTATIONS+BOOKMARKS'
     end
 end
-assert(metadataBackedUp and disk['/ko/settings/ao3lib/fanfic_history.json'])
+assert(metadataBackedUp and disk['/ko/settings/ao3lib/fanfic_history.bin'])
 local historyBackedUp=false
 for _,backup in ipairs(plan.backups) do
-    if backup.source=='/ko/settings/ao3lib/fanfic_history.json' then historyBackedUp=true end
+    if backup.source=='/ko/settings/ao3lib/fanfic_history.bin' then historyBackedUp=true end
 end
 assert(historyBackedUp)
 -- Re-running is idempotent. Orphan sidecars and case-insensitive reservations
