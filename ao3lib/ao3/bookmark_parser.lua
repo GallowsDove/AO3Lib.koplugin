@@ -106,8 +106,7 @@ function M.parseSeriesBookmark(root, series_id)
     return parseForm(form), bookmark_id
 end
 
-function M.formError(body)
-    local root = Parser.parseHTML(body)
+function M.formError(root)
     local errors = root:select("#error")
     if #errors == 0 then errors = root:select("div.error") end
     if errors[1] then return Parser.unescapeText(errors[1]:getcontent():gsub("<[^>]+>", "")) end

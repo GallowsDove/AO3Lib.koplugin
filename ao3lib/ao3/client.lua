@@ -1317,10 +1317,28 @@ function AO3LibClient:getUsersSeriesBookmark(series_id)
     return { success = true, bookmark_id = bookmark_id, bookmark_data = bookmark_data }
 end
 
+local function bookmarkFailure(result, body, message)
+    if not result.success then return result end
+    local location = (result.response_headers or {}).location
+    if location then
+        local path = location:gsub("^https?://[^/]+", ""):gsub("[?#].*$", "")
+        if path:match("^/users/login/?$") then return { success = false, auth_required = true, error = message } end
+    end
+    if result.status == 200 then
+        local root = Parser.parseHTML(body)
+        if Parser.requiresLogin(root) then return { success = false, auth_required = true, error = message } end
+        local error_message = BookmarkParser.formError(root)
+        if error_message then
+            return { success = false, error = T(_("Failed to update bookmark. Error message: %1"), error_message) }
+        end
+    end
+end
+
 function AO3LibClient:updateBookmark(work_id, bookmark_id, notes, tags, collections, private, rec, kind)
     logger.dbg("AO3Lib.koplugin: Updating bookmark. Work ID: " .. tostring(work_id))
 
-    local login_status, authenticity_token = authenticatedForm(self, _("User must be logged in to edit bookmarks."))
+    local login_message = _("User must be logged in to edit bookmarks.")
+    local login_status, authenticity_token = authenticatedForm(self, login_message)
     if not login_status.success then return login_status end
 
     local url
@@ -1357,17 +1375,10 @@ function AO3LibClient:updateBookmark(work_id, bookmark_id, notes, tags, collecti
     headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
     headers["X-CSRF-Token"] = authenticity_token
 
-    local result, body_content = Http.postForm(Session, url, form_data, { headers = headers })
-
-    if result.success and (result.status == 302 or result.status == 200) then
-        local error_message = BookmarkParser.formError(body_content)
-        if error_message then
-            return {
-                success = false,
-                error = T(_("Failed to update bookmark. Error message: %1"), error_message),
-            }
-        end
-
+    local result, body = Http.postForm(Session, url, form_data, { headers = headers })
+    local failure = bookmarkFailure(result, body, login_message)
+    if failure then return failure end
+    if result.status == 302 or result.status == 200 then
         return {
             success = true,
             bookmark_id = result.response_headers
@@ -1385,7 +1396,8 @@ end
 function AO3LibClient:deleteBookmark(bookmark_id)
     logger.dbg("AO3Lib.koplugin: Deleting bookmark. Bookmark ID: " .. tostring(bookmark_id))
 
-    local login_status, authenticity_token = authenticatedForm(self, _("User must be logged in to delete bookmarks."))
+    local login_message = _("User must be logged in to delete bookmarks.")
+    local login_status, authenticity_token = authenticatedForm(self, login_message)
     if not login_status.success then return login_status end
 
     local url = T("%1/bookmarks/%2", getAO3URL(), bookmark_id)
@@ -1398,11 +1410,10 @@ function AO3LibClient:deleteBookmark(bookmark_id)
     headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
     headers["X-CSRF-Token"] = authenticity_token
 
-    local result = Http.postForm(Session, url, form_data, { headers = headers })
-
-    if result.success and result.status == 302 then return {
-        success = true,
-    } end
+    local result, body = Http.postForm(Session, url, form_data, { headers = headers })
+    local failure = bookmarkFailure(result, body, login_message)
+    if failure then return failure end
+    if result.status == 302 then return { success = true } end
 
     return {
         success = false,

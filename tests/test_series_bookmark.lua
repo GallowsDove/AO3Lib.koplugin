@@ -65,6 +65,35 @@ result = Client:updateBookmark(12, nil, "A note", "Tag", "Collection", true, fal
 assert(result.success and request.url:match("/series/12/bookmarks$") and request.body:find("bookmark%%5Bprivate%%5D=1"))
 result = Client:updateBookmark(12, "45", "Changed", "", "", false, true, "series")
 assert(result.success and request.url:match("/bookmarks/45$") and request.body:find("_method=put"))
+-- A session can expire after the token was fetched but before the POST.
+local node = dofile("tests/support/html.lua").node
+local location
+require("ssl.https").request = function(req)
+    req.sink(location and "" or "login")
+    if location then return 1, 302, { location = location } end
+    return 1, 200, {}
+end
+parser.parse = function()
+    return node(nil, "", {
+        ["body.logged-out"] = { node() },
+        ["#main form"] = { node({ action = "/users/login" }) },
+    })
+end
+for _, redirect in ipairs({ "/users/login", "https://archiveofourown.org/users/login?return_to=/works/12", false }) do
+    location = redirect
+    for _, response in ipairs({
+        Client:updateBookmark(12, nil, "New"),
+        Client:updateBookmark(12, "45", "Changed", "", "", false, true, "series"),
+        Client:deleteBookmark("45"),
+    }) do
+        assert(not response.success and response.auth_required, "A login response must not confirm a bookmark change")
+    end
+end
+location = "/bookmarks/45"
+assert(Client:updateBookmark(12, nil, "New").bookmark_id == "45")
+location = "/works/12"
+assert(Client:deleteBookmark("45").success)
+
 -- The series management menu opens the editor with the existing data, and
 -- only closes it after a successful save or deletion.
 local UI = {}
