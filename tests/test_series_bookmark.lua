@@ -5,7 +5,19 @@ local request
 local form_action = "/series/12/bookmarks"
 local form = {
     attributes = { action = form_action },
-    select = function()
+    select = function(_, selector)
+        if selector == "textarea#bookmark_notes" then
+            return {
+                {
+                    getcontent = function()
+                        return "Notes &amp; tags"
+                    end,
+                },
+            }
+        end
+        if selector == "input#bookmark_tag_string" then return { { attributes = { value = " One, ,Two " } } } end
+        if selector == "input#bookmark_collection_names" then return { { attributes = { value = "A,B" } } } end
+        if selector == "input#bookmark_private" then return { { attributes = { checked = "checked" } } } end
         return {}
     end,
 }
@@ -13,6 +25,9 @@ parser.parse = function()
     form.attributes.action = form_action
     return {
         select = function(_, selector)
+            if selector == "a.bookmark_form_trigger_for_34" then
+                return { { attributes = { href = "/bookmarks/56/edit" } } }
+            end
             if selector == "#bookmark-form > form" then return { form } end
             return {}
         end,
@@ -32,6 +47,11 @@ end
 Client.getAccountPseudID = function()
     return { success = true, pseud_id = "7" }
 end
+local work = Client:getUsersWorkBookmark(34)
+assert(work.success and work.bookmark_id == "56" and request.url:match("/bookmarks/56/edit$"))
+assert(work.bookmark_data.notes == "Notes & tags" and work.bookmark_data.tags == "One, Two")
+assert(work.bookmark_data.collections == "A, B" and work.bookmark_data.private and not work.bookmark_data.rec)
+assert(not Client:getUsersWorkBookmark(35).success)
 local result = Client:getUsersSeriesBookmark(12)
 assert(result.success and not result.bookmark_id)
 assert(request.url:match("/series/12$"))

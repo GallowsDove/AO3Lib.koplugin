@@ -1,19 +1,7 @@
 dofile("tests/test_failures.lua")
-local function findParser(fn, seen)
-    seen = seen or {}
-    if seen[fn] then return end
-    seen[fn] = true
-    for i = 1, 100 do
-        local name, value = debug.getupvalue(fn, i)
-        if not name then break end
-        if name == "AO3WebParser" then return value end
-        if type(value) == "function" then
-            local parser = findParser(value, seen)
-            if parser then return parser end
-        end
-    end
-end
-local Parser = assert(findParser(require("ao3lib.ao3.client").getWorkMetadata))
+local Parser = require("ao3lib.ao3.parser")
+local WorkParser = require("ao3lib.ao3.work_parser")
+local BookmarkParser = require("ao3lib.ao3.bookmark_parser")
 local function node(content, attrs, selectors)
     return {
         attributes = attrs or {},
@@ -36,20 +24,20 @@ local hidden = node("", nil, {
         symbol,
     },
 })
-local work = Parser:parseWorkElement(hidden)
+local work = WorkParser.parseWorkElement(hidden)
 assert(#work.warnings == 0 and work.warnings_hidden)
 local localized = node("Afficher les avertissements", toggle.attributes)
-assert(#Parser:parseArchiveWarnings(hidden, { localized }) == 0)
+assert(#Parser.parseArchiveWarnings(hidden, { localized }) == 0)
 local visible = node("No Archive Warnings Apply", { href = "/tags/No%20Archive%20Warnings%20Apply/works" })
-local warnings = Parser:parseArchiveWarnings(hidden, { visible, visible })
+local warnings = Parser.parseArchiveWarnings(hidden, { visible, visible })
 assert(#warnings == 1 and warnings[1] == "No Archive Warnings Apply", "Visible tags take precedence over symbols")
 assert(
-    #Parser:parseArchiveWarnings(node(), { toggle }) == 0,
+    #Parser.parseArchiveWarnings(node(), { toggle }) == 0,
     "Missing data must stay unknown rather than becoming a reveal label"
 )
 local detail =
     node("", nil, { ["#workskin .title"] = { title }, [".title"] = { title }, [".warning > ul a"] = { visible } })
-assert(Parser:parseWorkPage(detail).warnings[1] == "No Archive Warnings Apply")
+assert(WorkParser.parseWorkPage(detail).warnings[1] == "No Archive Warnings Apply")
 local tags = node(
     "",
     nil,
@@ -57,7 +45,7 @@ local tags = node(
 )
 local detail_tags =
     node("", nil, { ["#workskin .title"] = { title }, [".title"] = { title }, [".freeform > ul"] = { tags } })
-local exact = Parser:parseWorkPage(detail_tags)
+local exact = WorkParser.parseWorkPage(detail_tags)
 assert(
     #exact.tag_names == 2 and exact.tag_names[1] == "Fluff, with a comma" and exact.tag_names[2] == "Comfort",
     "Work metadata must retain individual tags, including commas in a name"
@@ -69,7 +57,7 @@ local both = node("", nil, {
     [".tags > .warnings strong > a"] = { toggle },
     [".tags > .freeforms"] = { tagset },
 })
-local hidden_work = Parser:parseWorkElement(both)
+local hidden_work = WorkParser.parseWorkElement(both)
 assert(hidden_work.tags_hidden and hidden_work.warnings_hidden)
 local bookmark_user = node("", nil, {
     ["h5.byline a"] = { node("Reader") },
@@ -87,7 +75,7 @@ local bookmark_element = node(
     { ["h4.heading > a"] = { title }, ["div.user.module"] = { bookmark_user }, ["p.status span.rec"] = { node("Rec") } }
 )
 local bookmark_root = node("", nil, { ["#main"] = { node() }, ["li.bookmark"] = { bookmark_element } })
-local bookmarked = Parser:parseUserBookmarks(bookmark_root)[1]
+local bookmarked = BookmarkParser.parseUserBookmarks(bookmark_root)[1]
 assert(bookmarked.bookmark.bookmarker == "Reader" and bookmarked.bookmark.date == "24 Nov 2026")
 assert(bookmarked.bookmark.status == "rec" and bookmarked.bookmark.tags[1] == "Tag, with comma")
 assert(bookmarked.bookmark.collections[1] == "Collection" and bookmarked.bookmark.notes:find("Second note", 1, true))
@@ -100,7 +88,7 @@ local detail_hidden = node("", nil, {
         tagset,
     },
 })
-assert(Parser:parseWorkPage(detail_hidden).tags_hidden and Parser:parseWorkPage(detail_hidden).warnings_hidden)
+assert(WorkParser.parseWorkPage(detail_hidden).tags_hidden and WorkParser.parseWorkPage(detail_hidden).warnings_hidden)
 dofile("tests/test_network.lua")
 local Browser = require("ao3lib.ui.work_browser")
 local rows = Browser:generateTable({}, { work }, function() end, function() end)

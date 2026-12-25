@@ -1,20 +1,7 @@
 dofile("tests/test_failures.lua")
--- Find the existing private parser without exposing a production test API.
-local function findParser(fn, seen)
-    seen = seen or {}
-    if seen[fn] then return end
-    seen[fn] = true
-    for i = 1, 100 do
-        local name, value = debug.getupvalue(fn, i)
-        if not name then break end
-        if name == "AO3WebParser" then return value end
-        if type(value) == "function" then
-            local found = findParser(value, seen)
-            if found then return found end
-        end
-    end
-end
-local Parser = assert(findParser(require("ao3lib.ao3.client").getWorkMetadata))
+local WorkParser = require("ao3lib.ao3.work_parser")
+local SeriesParser = require("ao3lib.ao3.series_parser")
+local BookmarkParser = require("ao3lib.ao3.bookmark_parser")
 local function node(content, attrs, selectors)
     return {
         attributes = attrs or {},
@@ -43,7 +30,7 @@ local meta = node("", nil, {
     ["dd.works"] = { node("2") },
     ["dl.stats"] = { stats },
 })
-local series_info = Parser:parseSeriesDetails(
+local series_info = SeriesParser.parseSeriesDetails(
     node("", nil, { ["h2.heading"] = { node("A &amp; B") }, ["dl.series.meta"] = { meta } }),
     12
 )
@@ -62,12 +49,12 @@ assert(series_info.bookmarks == "42")
 assert(series_info.authors[1].username == "Account" and series_info.authors[1].pseud == "Writer")
 local empty_stats = node("", nil, { dt = { node("Works:"), node("Complete:") }, dd = { node("2"), node("No") } })
 local empty_meta = node("", nil, { ["dl.stats"] = { empty_stats } })
-local no_bookmarks = Parser:parseSeriesDetails(
+local no_bookmarks = SeriesParser.parseSeriesDetails(
     node("", nil, { ["h2.heading"] = { node("Empty") }, ["dl.series.meta"] = { empty_meta } }),
     13
 )
 assert(no_bookmarks.bookmarks == "0")
-local unknown = Parser:parseSeriesDetails(
+local unknown = SeriesParser.parseSeriesDetails(
     node("", nil, { ["h2.heading"] = { node("Unknown") }, ["dl.series.meta"] = { node() } }),
     14
 )
@@ -94,33 +81,33 @@ local listing = node(
     nil,
     { ["h4.heading > a"] = { title }, ["ul.series > li"] = { a, b, a }, [".heading > a[rel='author']"] = { author } }
 )
-local work = assert(Parser:parseWorkElement(listing))
+local work = assert(WorkParser.parseWorkElement(listing))
 assert(work.author_accounts[1] == "ActualAccount" and work.author == "Pseud")
 assert(#work.series == 2 and work.series[1].id == 12)
 assert(work.series[1].title == "Salt & Sea" and work.series[1].position == "2")
 assert(work.series[2].position == "1.5")
 local page =
     node("", nil, { ["#workskin .title"] = { title }, [".title"] = { title }, ["dd.series .position"] = { a, b } })
-local detail = Parser:parseWorkPage(page)
+local detail = WorkParser.parseWorkPage(page)
 assert(#detail.series == 2 and detail.series[2].title == "Companion stories")
-local without = Parser:parseWorkElement(node("", nil, { ["h4.heading > a"] = { title } }))
+local without = WorkParser.parseWorkElement(node("", nil, { ["h4.heading > a"] = { title } }))
 assert(#without.series == 0)
-local fallback = Parser:parseWorkSeries(node("", nil, { ["dd.series"] = { membership(56, "Unnumbered stories") } }))
+local fallback = WorkParser.parseWorkSeries(node("", nil, { ["dd.series"] = { membership(56, "Unnumbered stories") } }))
 assert(#fallback == 1 and fallback[1].position == nil)
 -- The full result count also comes from bookmark and history headings.
 local function countRoot(title)
     return node("", nil, { ["#main"] = { node("main") }, ["#main > h3"] = { node(title) } })
 end
-assert(Parser:parseWorkSearchResults(countRoot("2,467 Found")).total == 2467)
-assert(Parser:parseUserBookmarks(countRoot("1 - 20 of 247 Bookmarks")).total == 247)
-assert(Parser:parseAccountHistory(countRoot("History (1,023)")).total == 1023)
-assert(Parser:parseAccountHistory(countRoot("History")).total == -1)
+assert(WorkParser.parseWorkSearchResults(countRoot("2,467 Found")).total == 2467)
+assert(BookmarkParser.parseUserBookmarks(countRoot("1 - 20 of 247 Bookmarks")).total == 247)
+assert(WorkParser.parseAccountHistory(countRoot("History (1,023)")).total == 1023)
+assert(WorkParser.parseAccountHistory(countRoot("History")).total == -1)
 local missing = node("", nil, {
     ["#main"] = { node("main") },
     ["#main > h3"] = { node("2 Found") },
     ["li.work"] = { node("unavailable"), listing },
 })
-local slots = Parser:parseWorkSearchResults(missing)
+local slots = WorkParser.parseWorkSearchResults(missing)
 assert(#slots == 2 and slots[1].is_unavailable and slots[2].id == 123)
 -- Render through the real work browser, including older records with no series.
 dofile("tests/test_network.lua")

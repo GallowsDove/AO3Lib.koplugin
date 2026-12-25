@@ -3,10 +3,13 @@ local logger = require("ao3lib.core.logger")
 local FFIUtil = require("ffi/util")
 local T = FFIUtil.template
 local Config = require("ao3lib.core.config")
-local util = require("util")
+local Parser = require("ao3lib.ao3.parser")
+local WorkParser = require("ao3lib.ao3.work_parser")
+local SeriesParser = require("ao3lib.ao3.series_parser")
+local UserParser = require("ao3lib.ao3.user_parser")
+local CollectionParser = require("ao3lib.ao3.collection_parser")
+local BookmarkParser = require("ao3lib.ao3.bookmark_parser")
 local Http = require("ao3lib.ao3.http")
-local htmlparser = require("htmlparser")
-htmlparser_looplimit = 1000000000
 
 local function getAO3URL()
     return Config:readSetting("AO3_domain")
@@ -14,62 +17,15 @@ end
 
 local AO3LibClient = {}
 
-local AO3WebParser = {}
-
 local HTTPQueryHandler = {}
 
-local encodeHelper = {}
-
-function encodeHelper:urlEncode(str)
+local function urlEncode(str)
     if str then
         str = str:gsub("([^%w%-%.%_%~])", function(c)
             return string.format("%%%02X", string.byte(c))
         end)
     end
     return str
-end
-
-function encodeHelper:unescapeText(str)
-    local unescape_map = {
-        ["lt"] = "<",
-        ["gt"] = ">",
-        ["amp"] = "&",
-        ["quot"] = '"',
-        ["apos"] = "'",
-    }
-
-    local gsub = string.gsub
-    local result = gsub(str, "(&(#?)([%d%a]+);)", function(orig, n, s)
-        if unescape_map[s] then
-            return unescape_map[s]
-        elseif n == "#" then -- unescape unicode
-            local codepoint
-            -- Determine if the code point is written as a decimal or hexadecimal number
-            if string.sub(s, 1, 1) == "x" then
-                codepoint = tonumber(string.sub(s, 2), 16)
-            else
-                codepoint = tonumber(s)
-            end
-            return util.unicodeCodepointToUtf8(codepoint)
-        else
-            return orig
-        end
-    end)
-    return result
-end
-
-function encodeHelper:parseToCodepoints(str)
-    return self:unescapeText(str)
-end
-
-function encodeHelper:parseFromHTML(str)
-    return encodeHelper:parseToCodepoints(
-        str
-            :gsub("<br%s*/?>", "\n") -- Replace <br> tags with new lines
-            :gsub("</p>", "\n\n") -- Add double new lines for paragraph breaks
-            :gsub("<[^>]+>", "") -- Remove other HTML tags
-            :gsub("^%s*(.-)%s*$", "%1") -- Trim whitespace
-    )
 end
 
 local function pageQuery(parameters)
@@ -236,51 +192,7 @@ local function fetchSessionPage()
 
     if not request_result.success then return request_result end
 
-    if not root:select("#main")[1] then
-        return { success = false, error = _("AO3 returned an unexpected session page. Please try again later.") }
-    end
-    local is_logged_in = #root:select("body.logged-in") > 0
-
-    if is_logged_in then
-        local usernames_select = root:select('a[href^="/users/"]')
-
-        -- Filter out any links that do not match the expected "/users/username" pattern
-        for index = #usernames_select, 1, -1 do
-            local href = usernames_select[index].attributes and usernames_select[index].attributes.href
-            if not href or not href:match("^/users/[^/]+$") then table.remove(usernames_select, index) end
-        end
-
-        if #usernames_select == 0 then
-            return {
-                session_exists = true,
-                success = false,
-                error = _("Failed to parse username from AO3 homepage."),
-            }
-        end
-
-        -- parse username from "/users/username" href
-        local username = usernames_select[1].attributes.href:match("/users/([^/]+)")
-
-        return {
-            session_exists = true,
-            logged_in = true,
-            username = username,
-            success = true,
-        },
-            root
-    elseif #root:select("body.logged-out") > 0 then
-        return {
-            session_exists = true,
-            logged_in = false,
-            username = nil,
-            success = true,
-        }
-    end
-    return {
-        success = false,
-        unexpected_response = true,
-        error = _("AO3 returned an unexpected session page. Please try again later."),
-    }
+    return UserParser.parseSession(root)
 end
 
 function AO3LibClient:getSessionStatus()
@@ -330,7 +242,7 @@ function AO3LibClient:getWorkMetadata(work_id)
         }
     end
 
-    local work_metadata = AO3WebParser:parseWorkPage(html_root)
+    local work_metadata = WorkParser.parseWorkPage(html_root)
     work_metadata.id = work_id
 
     return {
@@ -542,17 +454,14 @@ function AO3LibClient:searchByParameters(parameters, page_no)
     -- Build the query string from the parameters
     for key, value in pairs(parameters) do
         if value == "" then
-            table.insert(query, string.format("%s=", encodeHelper:urlEncode(key))) -- Include empty parameters
+            table.insert(query, string.format("%s=", urlEncode(key))) -- Include empty parameters
         elseif type(value) == "table" then
             -- Handle nested parameters (e.g., include_work_search[character_ids][])
             for _, subValue in ipairs(value) do
-                table.insert(
-                    query,
-                    string.format("%s=%s", encodeHelper:urlEncode(key), encodeHelper:urlEncode(subValue))
-                ) -- Encode [] as %5B%5D
+                table.insert(query, string.format("%s=%s", urlEncode(key), urlEncode(subValue))) -- Encode [] as %5B%5D
             end
         else
-            table.insert(query, string.format("%s=%s", encodeHelper:urlEncode(key), encodeHelper:urlEncode(value)))
+            table.insert(query, string.format("%s=%s", urlEncode(key), urlEncode(value)))
         end
     end
     table.insert(query, "page=" .. page)
@@ -572,7 +481,7 @@ function AO3LibClient:searchByParameters(parameters, page_no)
         }
     end
 
-    local works = AO3WebParser:parseWorkSearchResults(root)
+    local works = WorkParser.parseWorkSearchResults(root)
 
     return {
         success = true,
@@ -583,15 +492,13 @@ end
 local function tagPath(tag_name)
     if type(tag_name) ~= "string" or not tag_name:find("%S") then return nil end
     local escaped = tag_name:gsub("/", "*s*"):gsub("&", "*a*"):gsub("%.", "*d*")
-    return "/tags/" .. encodeHelper:urlEncode(escaped) .. "/works"
+    return "/tags/" .. urlEncode(escaped) .. "/works"
 end
 
 local function favoriteTags(status, root, silent)
     status = requireLogin(status, _("Please sign in to view favorite tags."), silent)
     if not status.success then return status end
-    local tags = require("ao3lib.ao3.favorite_tags").list(root, function(value)
-        return encodeHelper:parseFromHTML(value)
-    end)
+    local tags = require("ao3lib.ao3.favorite_tags").list(root, Parser.parseFromHTML)
     if not tags then return { success = false, error = _("AO3 returned an unexpected favorite-tags page.") } end
     return { success = true, tags = tags, username = status.username }
 end
@@ -609,7 +516,7 @@ function AO3LibClient:getFavoriteTagState(name)
     local result, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. path)
     if not result.success then return result end
 
-    if root:select("body.logged-out")[1] then
+    if Parser.isLoggedOut(root) then
         return { success = false, auth_required = true, error = _("Please sign in to manage favorite tags.") }
     end
     local form = require("ao3lib.ao3.favorite_tags").form(root, status.username)
@@ -724,7 +631,7 @@ function AO3LibClient:setMutedUser(name, want_muted)
     end
     if (existing ~= nil) == want_muted then return list end
     local base = "/users/" .. list.username .. "/muted/users"
-    local confirm = want_muted and (base .. "/confirm_mute?muted_id=" .. encodeHelper:urlEncode(name))
+    local confirm = want_muted and (base .. "/confirm_mute?muted_id=" .. urlEncode(name))
         or (base .. "/" .. existing.id .. "/confirm_unmute")
     local response, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. confirm)
     if not response.success then return response end
@@ -770,19 +677,8 @@ function AO3LibClient:searchByTag(tag_name, sort_by, page_no)
         }
     end
 
-    local works = AO3WebParser:parseWorkSearchResults(root)
-
-    -- Some tag listings have no parseable result count. Use AO3's own
-    -- pagination controls to detect the end, even when the last batch is full.
-    local current = root:select("ol.pagination .current")[1]
-    local shown_page = current and tonumber(current:getcontent())
-    if
-        (shown_page and shown_page ~= page)
-        or (page > 1 and not shown_page and #root:select("ol.pagination") == 0 and #works > 0)
-    then
-        return { success = false, error = _("AO3 returned a different tag results page.") }
-    end
-    works.last_page = #root:select("ol.pagination li.next a") == 0
+    local works = WorkParser.parseTagWorks(root, page)
+    if not works then return { success = false, error = _("AO3 returned a different tag results page.") } end
 
     return {
         success = true,
@@ -806,7 +702,7 @@ function AO3LibClient:searchForTags(search_query, tag_type)
 
     tag_type = tag_type or "Fandom"
 
-    local encoded_query = encodeHelper:urlEncode(search_query)
+    local encoded_query = urlEncode(search_query)
 
     local url = string.format(
         "%s/tags/search?tag_search%%5Bname%%5D=%s&tag_search%%5Bfandoms%%5D=&tag_search%%5Btype%%5D=%s&tag_search%%5Bwrangling_status%%5D=canonical&tag_search%%5Bsort_column%%5D=uses&tag_search%%5Bsort_direction%%5D=desc&commit=Search+Tags",
@@ -825,7 +721,7 @@ function AO3LibClient:searchForTags(search_query, tag_type)
         }
     end
 
-    local fandoms = AO3WebParser:parseTagSearchResults(html_root)
+    local fandoms = Parser.parseTagSearchResults(html_root)
 
     return {
         success = true,
@@ -850,8 +746,8 @@ function AO3LibClient:getWorksFromSeries(series_id, page_no)
         }
     end
 
-    local works = AO3WebParser:parseWorkSearchResults(root)
-    if page_no == 1 then works.series_info = AO3WebParser:parseSeriesDetails(root, series_id) end
+    local works = WorkParser.parseWorkSearchResults(root)
+    if page_no == 1 then works.series_info = SeriesParser.parseSeriesDetails(root, series_id) end
 
     return {
         success = true,
@@ -879,7 +775,7 @@ function AO3LibClient:getWorksFromCollection(collection_id, page_no)
         }
     end
 
-    local works = AO3WebParser:parseWorkSearchResults(root)
+    local works = WorkParser.parseWorkSearchResults(root)
 
     return {
         success = true,
@@ -896,7 +792,7 @@ function AO3LibClient:getBookmarksFromCollection(collection_id, page_no)
     local result, root =
         Http.getHTML(HTTPQueryHandler, getAO3URL() .. "/collections/" .. collection_id .. "/bookmarks?page=" .. page_no)
     if not result.success then return { success = false, error = result.error } end
-    return { success = true, works = AO3WebParser:parseUserBookmarks(root) }
+    return { success = true, works = BookmarkParser.parseUserBookmarks(root) }
 end
 
 function AO3LibClient:getCollectionInfo(collection_id)
@@ -906,30 +802,8 @@ function AO3LibClient:getCollectionInfo(collection_id)
     local response, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. "/collections/" .. collection_id)
     if not response.success then return { success = false, error = response.error } end
 
-    local header = root:select("div.primary.header.module")[1]
-    local heading = header and header:select("h2.heading")[1]
-    if not heading then return { success = false, error = _("AO3 returned an unexpected collection page.") } end
-    local info = { id = collection_id, title = encodeHelper:parseFromHTML(heading:getcontent()) }
-    local description = header:select("blockquote.userstuff")[1]
-    if description then
-        info.summary = encodeHelper:parseFromHTML(
-            description:getcontent():gsub("<[bB][rR]%s*/?>", "\n"):gsub("</[pP]%s*>", "\n\n")
-        )
-    end
-    local status = header:select("p.type")[1]
-    if status then info.type = encodeHelper:parseFromHTML(status:getcontent()) end
-    for _, link in ipairs(root:select("#dashboard a")) do
-        local href = (link.attributes or {}).href or ""
-        local name = href:match("^/collections/[^/]+/(works)[/?#]?")
-            or href:match("^/collections/[^/]+/(bookmarks)[/?#]?")
-        if name then
-            local text = encodeHelper:parseFromHTML(link:getcontent())
-            local count = text:match("%(([%d,]+)%)")
-            if count then
-                info[name == "works" and "work_count" or "bookmark_count"] = tonumber((count:gsub(",", "")))
-            end
-        end
-    end
+    local info = CollectionParser.parseCollection(root, collection_id)
+    if not info then return { success = false, error = _("AO3 returned an unexpected collection page.") } end
     return { success = true, collection = info }
 end
 
@@ -969,9 +843,9 @@ function AO3LibClient:getWorksFromUserPage(username, pseud, category, fandom_id,
     local works = nil
 
     if category == "bookmarks" then
-        works = AO3WebParser:parseUserBookmarks(root)
+        works = BookmarkParser.parseUserBookmarks(root)
     else
-        works = AO3WebParser:parseWorkSearchResults(root)
+        works = WorkParser.parseWorkSearchResults(root)
     end
 
     return {
@@ -1018,49 +892,12 @@ function AO3LibClient:getWorksFromAccountHistory(marked_for_later, page_no)
 
     local works = nil
 
-    works = AO3WebParser:parseAccountHistory(root)
+    works = WorkParser.parseAccountHistory(root)
 
     return {
         success = true,
         works = works,
     }
-end
-
-local function listingPagination(root, page_no, label)
-    local total_items
-    for _, selector in ipairs({ "#main > h2", "#main > h3" }) do
-        for _, heading in ipairs(root:select(selector)) do
-            local text = encodeHelper:parseFromHTML(heading:getcontent())
-            local count = text:match("of%s+([%d,]+)%s+" .. label) or text:match("([%d,]+)%s+" .. label)
-            if count then
-                total_items = tonumber((count:gsub(",", "")))
-                break
-            end
-        end
-        if total_items then break end
-    end
-
-    local total_pages, next_page = page_no, nil
-    for _, selector in ipairs({ "ol.pagination a", "div.pagination a" }) do
-        for _, link in ipairs(root:select(selector)) do
-            local n = tonumber(((link.attributes or {}).href or ""):match("[?&]page=(%d+)"))
-            if n and n > total_pages then total_pages = n end
-        end
-    end
-    for _, selector in ipairs({ "ol.pagination li.next a", "div.pagination a.next", 'a[rel="next"]' }) do
-        for _, link in ipairs(root:select(selector)) do
-            local n = tonumber(((link.attributes or {}).href or ""):match("[?&]page=(%d+)"))
-            if n and n > page_no then
-                next_page = n
-                break
-            end
-        end
-        if next_page then break end
-    end
-    if not next_page and total_pages > page_no then next_page = page_no + 1 end
-    if next_page and total_pages <= page_no then total_pages = nil end
-
-    return total_items, total_pages, next_page
 end
 
 function AO3LibClient:getUserSeries(username, pseud, page_no)
@@ -1080,8 +917,8 @@ function AO3LibClient:getUserSeries(username, pseud, page_no)
         }
     end
 
-    local series = AO3WebParser:parseUserSeriesPage(root)
-    local total_items, total_pages, next_page = listingPagination(root, page_no, "[Ss]eries")
+    local series = SeriesParser.parseUserSeriesPage(root)
+    local total_items, total_pages, next_page = Parser.listingPagination(root, page_no, "[Ss]eries")
 
     return {
         success = true,
@@ -1109,8 +946,8 @@ function AO3LibClient:getUserCollections(username, page_no)
         }
     end
 
-    local collections = AO3WebParser:parseUserCollectionsPage(root)
-    local total_items, total_pages, next_page = listingPagination(root, page_no, "[Cc]ollections")
+    local collections = CollectionParser.parseUserCollectionsPage(root)
+    local total_items, total_pages, next_page = Parser.listingPagination(root, page_no, "[Cc]ollections")
 
     return {
         success = true,
@@ -1141,7 +978,7 @@ function AO3LibClient:getUserData(username, pseud)
         }
     end
 
-    local user_data = AO3WebParser:parseUserPage(root)
+    local user_data = UserParser.parseUserPage(root)
     user_data.username = username
 
     return {
@@ -1170,7 +1007,7 @@ function AO3LibClient:getUserPseuds(username)
         }
     end
 
-    local pseuds = AO3WebParser:parseUserPseuds(root)
+    local pseuds = UserParser.parseUserPseuds(root)
 
     return {
         success = true,
@@ -1198,7 +1035,7 @@ function AO3LibClient:getAccountPseudID(username)
         }
     end
 
-    local pseud_id = AO3WebParser:parseAccountPseudID(root)
+    local pseud_id = UserParser.parseAccountPseudID(root)
 
     if not pseud_id then
         return {
@@ -1229,7 +1066,7 @@ function AO3LibClient:searchForUsers(search_query, page_no)
 
     page_no = page_no or 1
 
-    local encoded_query = encodeHelper:urlEncode(search_query)
+    local encoded_query = urlEncode(search_query)
 
     local url =
         string.format("%s/people/search?people_search%%5Bquery%%5D=%s&page=%d", getAO3URL(), encoded_query, page_no)
@@ -1244,7 +1081,7 @@ function AO3LibClient:searchForUsers(search_query, page_no)
         }
     end
 
-    local users = AO3WebParser:parseUserSearchResults(html_root)
+    local users = UserParser.parseUserSearchResults(html_root)
 
     return {
         success = true,
@@ -1261,7 +1098,7 @@ function AO3LibClient:searchForCollections(search_query)
         }
     end
 
-    local encoded_query = encodeHelper:urlEncode(search_query)
+    local encoded_query = urlEncode(search_query)
 
     local url = string.format("%s/autocomplete/collection_title?term=%s", getAO3URL(), encoded_query)
 
@@ -1349,11 +1186,7 @@ function AO3LibClient:getHiddenTags(work_id, kind)
     if not fragment then
         return { success = false, error = _("AO3 did not return the hidden tags. Please try again later.") }
     end
-    local links = htmlparser.parse(fragment):select("li." .. kind .. " a.tag")
-    local tags = {}
-    for _, link in ipairs(links) do
-        tags[#tags + 1] = encodeHelper:parseFromHTML(link:getcontent())
-    end
+    local tags = WorkParser.parseHiddenTags(fragment, kind)
     if #tags == 0 and fragment:find("%S") then
         return { success = false, error = _("AO3 returned unexpected tag data. Please try again later.") }
     end
@@ -1361,8 +1194,8 @@ function AO3LibClient:getHiddenTags(work_id, kind)
 end
 
 function AO3LibClient:getComments(work_id, chapter_id, page_no, thread_id)
-    local Parser = require("ao3lib.ao3.comments")
-    local path = Parser.path(work_id, chapter_id)
+    local Comments = require("ao3lib.ao3.comments")
+    local path = Comments.path(work_id, chapter_id)
     if thread_id then
         if not tostring(thread_id):match("^%d+$") then return { success = false, error = _("Invalid comment ID.") } end
         path = "/comments/" .. thread_id
@@ -1376,25 +1209,17 @@ function AO3LibClient:getComments(work_id, chapter_id, page_no, thread_id)
     )
     if not result.success then return result end
 
-    local parsed = Parser.list(root, function(value)
-        return encodeHelper:parseFromHTML(value)
-    end, page, thread_id)
+    local parsed = Comments.list(root, Parser.parseFromHTML, page, thread_id)
     if parsed then return parsed end
-    -- Header login forms also appear on public pages. Only an explicit login
-    -- form in the main content establishes that this request needs a session.
-    if root:select("body.logged-out")[1] then
-        for __, form in ipairs(root:select("#main form")) do
-            if form.attributes and form.attributes.action == "/users/login" then
-                return { success = false, auth_required = true, error = _("Please sign in to read these comments.") }
-            end
-        end
+    if Parser.requiresLogin(root) then
+        return { success = false, auth_required = true, error = _("Please sign in to read these comments.") }
     end
     return { success = false, error = _("AO3 returned an unexpected comments page. Please try again later.") }
 end
 
 function AO3LibClient:commentOnWork(content, work_id, chapter_id, parent_id)
-    local Parser = require("ao3lib.ao3.comments")
-    local path = Parser.path(work_id, chapter_id, parent_id)
+    local Comments = require("ao3lib.ao3.comments")
+    local path = Comments.path(work_id, chapter_id, parent_id)
     if not path then return { success = false, error = _("Invalid comment target.") } end
     if type(content) ~= "string" or not content:find("%S") then
         return { success = false, error = _("Comment content cannot be empty.") }
@@ -1411,7 +1236,7 @@ function AO3LibClient:commentOnWork(content, work_id, chapter_id, parent_id)
     local fetched, root = Http.getHTML(HTTPQueryHandler, form_url, { cookies = { view_adult = "true" } })
     if not fetched.success then return fetched end
 
-    local form = Parser.form(root, parent_id or chapter_id or work_id, path)
+    local form = Comments.form(root, parent_id or chapter_id or work_id, path)
     if not form then
         return {
             success = false,
@@ -1593,16 +1418,15 @@ function AO3LibClient:getSubscriptions(page_no, kind)
     local status = requireLogin(self:getSessionStatus(), _("Please sign in to view subscriptions."))
     if not status.success then return status end
     local page = math.max(1, math.floor(tonumber(page_no) or 1))
-    local url = getAO3URL() .. "/users/" .. encodeHelper:urlEncode(status.username) .. "/subscriptions?page=" .. page
+    local url = getAO3URL() .. "/users/" .. urlEncode(status.username) .. "/subscriptions?page=" .. page
     if kind then url = url .. "&type=" .. filters[kind] end
     local result, root = Http.getHTML(HTTPQueryHandler, url)
     if not result.success then return result end
-    return require("ao3lib.ao3.subscriptions").list(root, function(value)
-        return encodeHelper:parseFromHTML(value)
-    end, page) or {
-        success = false,
-        error = _("AO3 returned an unexpected subscriptions page. Please try again later."),
-    }
+    return require("ao3lib.ao3.subscriptions").list(root, Parser.parseFromHTML, page)
+        or {
+            success = false,
+            error = _("AO3 returned an unexpected subscriptions page. Please try again later."),
+        }
 end
 
 -- Subscription lists include deleted items, which can still be unsubscribed.
@@ -1621,9 +1445,7 @@ local function getBookmarkEntries(kind, id, page)
         getAO3URL() .. "/" .. (kind == "work" and "works" or "series") .. "/" .. id .. "/bookmarks?page=" .. page
     )
     if not result.success then return { success = false, error = result.error } end
-    local parsed = require("ao3lib.ao3.bookmark_entries").parse(root, function(value)
-        return encodeHelper:parseFromHTML(value)
-    end, page)
+    local parsed = require("ao3lib.ao3.bookmark_entries").parse(root, Parser.parseFromHTML, page)
     return parsed or { success = false, error = _("AO3 returned an unexpected bookmark page.") }
 end
 function AO3LibClient:getWorkBookmarks(id, page)
@@ -1650,19 +1472,15 @@ function AO3LibClient:getUsersWorkBookmark(work_id)
         }
     end
 
-    local bookmark_trigger_button = root:select("a.bookmark_form_trigger_for_" .. work_id)[1]
-    if
-        not bookmark_trigger_button
-        or not bookmark_trigger_button.attributes
-        or not bookmark_trigger_button.attributes.href
-    then
+    local href, bookmark_id = BookmarkParser.formLink(root, work_id)
+    if not href then
         return {
             success = false,
             error = T(_("Bookmark not found from this user for work ID: %1"), work_id),
         }
     end
 
-    local bookmark_form_url = T("%1%2", getAO3URL(), bookmark_trigger_button.attributes["href"])
+    local bookmark_form_url = getAO3URL() .. href
     local result, root = Http.getHTML(HTTPQueryHandler, bookmark_form_url)
 
     if not result.success then
@@ -1673,12 +1491,12 @@ function AO3LibClient:getUsersWorkBookmark(work_id)
         }
     end
 
-    local bookmark_data = AO3WebParser:parseUsersWorkBookmark(root)
+    local bookmark_data = BookmarkParser.parseUsersWorkBookmark(root)
 
     return {
         success = true,
         bookmark_data = bookmark_data,
-        bookmark_id = bookmark_trigger_button.attributes["href"]:match("/bookmarks/(%d+)/edit"),
+        bookmark_id = bookmark_id,
     }
 end
 
@@ -1689,14 +1507,11 @@ function AO3LibClient:getUsersSeriesBookmark(series_id)
     local result, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. "/series/" .. series_id)
     if not result.success then return { success = false, error = result.error } end
 
-    local form = root:select("#bookmark-form > form")[1]
-    local action = form and form.attributes and form.attributes.action or ""
-    local bookmark_id = action:match("^/bookmarks/(%d+)/?$")
-    local create_path = "/series/" .. series_id .. "/bookmarks"
-    if not bookmark_id and action ~= create_path and action ~= create_path .. "/" then
+    local bookmark_data, bookmark_id = BookmarkParser.parseSeriesBookmark(root, series_id)
+    if not bookmark_data then
         return { success = false, error = _("AO3 did not return a valid series bookmark form.") }
     end
-    return { success = true, bookmark_id = bookmark_id, bookmark_data = AO3WebParser:parseUsersWorkBookmark(root) }
+    return { success = true, bookmark_id = bookmark_id, bookmark_data = bookmark_data }
 end
 
 function AO3LibClient:updateBookmark(work_id, bookmark_id, notes, tags, collections, private, rec, kind)
@@ -1742,19 +1557,11 @@ function AO3LibClient:updateBookmark(work_id, bookmark_id, notes, tags, collecti
     local result, body_content = Http.postForm(HTTPQueryHandler, url, form_data, { headers = headers })
 
     if result.success and (result.status == 302 or result.status == 200) then
-        local root = htmlparser.parse(body_content)
-
-        local errors = root:select("#error")
-        if #errors == 0 then errors = root:select("div.error") end
-        if #errors > 0 then
-            local error_message = errors[1]:getcontent()
-            -- remove htmml tags from error message and convert code points eg &#39; to characters
-            error_message = error_message:gsub("<[^>]+>", "")
-            error_message = encodeHelper:unescapeText(error_message)
-
+        local error_message = BookmarkParser.formError(body_content)
+        if error_message then
             return {
                 success = false,
-                error = T(_("Failed to update bookmark. Error message: %1"), error_message or _("unknown error")),
+                error = T(_("Failed to update bookmark. Error message: %1"), error_message),
             }
         end
 
@@ -1800,1127 +1607,6 @@ function AO3LibClient:deleteBookmark(bookmark_id)
     }
 end
 
--- AO3WebParser
--- Counts are shared by searches, bookmarks and history. Keep an unknown
--- count unknown rather than treating the loaded batch as the whole library.
-function AO3WebParser:parseWorkCount(root)
-    for _, selector in ipairs({ "#main > h3", "#main > h2" }) do
-        for _, heading in ipairs(root:select(selector)) do
-            local text = encodeHelper:parseFromHTML(heading:getcontent())
-            local count = text:match("([%d,]+)%s+Found")
-                or text:match("of%s+([%d,]+)%s+[Ww]orks")
-                or text:match("of%s+([%d,]+)%s+[Bb]ookmarks")
-                or text:match("([%d,]+)%s+[Ww]orks")
-                or text:match("([%d,]+)%s+[Bb]ookmarks")
-                or text:match("History%s*%(([%d,]+)%)")
-            if count then return tonumber((count:gsub(",", ""))) end
-        end
-    end
-end
-
-function AO3WebParser:parseWorkSearchResults(root)
-    local works = { total = self:parseWorkCount(root) }
-    local elements = root:select("li.work")
-    local count = 1
-
-    for _, element in ipairs(elements) do
-        local work = self:parseWorkElement(element)
-        -- Keep unavailable entries in their AO3 result slots so numbered
-        -- jumps and neighbouring result batches cannot shift their indices.
-        table.insert(works, count, work or { is_unavailable = true })
-        count = count + 1
-    end
-
-    return works
-end
-
-function AO3WebParser:parseUserBookmarks(root)
-    local bookmarks = { total = self:parseWorkCount(root) }
-    local elements = root:select("li.bookmark")
-
-    local count = 1
-
-    for _, element in ipairs(elements) do
-        local user = element:select("div.user.module")[1]
-        local bookmark = {}
-        if user then
-            local byline = user:select("h5.byline a")[1]
-            local date = user:select("p.datetime")[1]
-            local notes = user:select("blockquote.notes")[1]
-            bookmark.bookmarker = byline and encodeHelper:parseFromHTML(byline:getcontent()) or nil
-            bookmark.date = date and encodeHelper:parseFromHTML(date:getcontent()) or nil
-            bookmark.notes = notes and encodeHelper:parseFromHTML(notes:getcontent()) or nil
-            bookmark.tags = {}
-            for _, tag in ipairs(user:select("ul.tags a.tag")) do
-                local name = encodeHelper:parseFromHTML(tag:getcontent())
-                if name ~= "" then bookmark.tags[#bookmark.tags + 1] = name end
-            end
-            bookmark.collections = {}
-            for _, link in ipairs(user:select("ul.meta a")) do
-                local href = link.attributes and link.attributes.href or ""
-                if href:match("^/collections/") then
-                    local name = encodeHelper:parseFromHTML(link:getcontent())
-                    if name ~= "" then bookmark.collections[#bookmark.collections + 1] = name end
-                end
-            end
-        end
-        local status = element:select("p.status span.private")[1] and "private"
-            or element:select("p.status span.rec")[1] and "rec"
-            or element:select("p.status span.hidden")[1] and "hidden"
-            or element:select("p.status span.public")[1] and "public"
-        bookmark.status = status
-        -- Check if bookmark is for deleted fic, if so, set title accordingly
-        local deletedElement = element:select(".message")[1]
-        if deletedElement and deletedElement:getcontent():find("This has been deleted, sorry!") then
-            local work = {}
-            work.title = "Deleted Work"
-            work.id = nil
-            work.is_deleted = true
-            work.bookmark = bookmark
-            table.insert(bookmarks, count, work)
-            count = count + 1
-        else
-            local work = self:parseWorkElement(element)
-            if work then work.bookmark = bookmark end
-            table.insert(bookmarks, count, work or { is_unavailable = true })
-            count = count + 1
-        end
-    end
-
-    return bookmarks
-end
-
--- Logged-in preferences can replace warning tags with a reveal control.
--- Respect that control before considering any symbol tooltip fallback.
-function AO3WebParser:parseTagLinks(links)
-    local values, hidden = {}, false
-    for _, link in ipairs(links) do
-        if require("ao3lib.ao3.hidden_tags").isReveal(link) then
-            hidden = true
-        else
-            local value = encodeHelper:parseFromHTML(link:getcontent())
-            if value ~= "" then values[#values + 1] = value end
-        end
-    end
-    if hidden then return {}, true end
-    return values, false
-end
-
-function AO3WebParser:parseArchiveWarnings(root, links)
-    local _, hidden = self:parseTagLinks(links)
-    if hidden then return {}, true end
-    local out, seen = {}, {}
-    local function add(value)
-        value = encodeHelper:parseFromHTML(value):gsub("%s+", " "):match("^%s*(.-)%s*$")
-        if value ~= "" and not seen[value] then
-            out[#out + 1] = value
-            seen[value] = true
-        end
-    end
-    for _, link in ipairs(links) do
-        local href = link.attributes and link.attributes.href or ""
-        local label = encodeHelper:parseFromHTML(link:getcontent())
-        if not href:find("/tags/show_hidden", 1, true) and label ~= "Show warnings" then add(label) end
-    end
-    if #out == 0 then
-        for _, symbol in ipairs(root:select(".required-tags .warnings")) do
-            local title = symbol.attributes and symbol.attributes.title
-            if title and title ~= "" then
-                for warning in title:gmatch("[^,]+") do
-                    add(warning)
-                end
-            end
-        end
-    end
-    return out, false
-end
-
-local function linkedAuthor(link)
-    local href = (link.attributes or {}).href or ""
-    local username, pseud = href:match("/users/([%w_%-]+)/pseuds/([%w_%-]+)")
-    username = username or href:match("^/users/([%w_%-]+)/?$")
-    if username then
-        return { name = encodeHelper:parseFromHTML(link:getcontent()), username = username, pseud = pseud or username }
-    end
-end
-
-function AO3WebParser:parseSeriesDetails(root, id)
-    local heading = root:select("h2.heading")[1]
-    local meta = root:select("dl.series.meta")[1]
-    local info = { id = id, title = heading and encodeHelper:parseFromHTML(heading:getcontent()) or nil }
-    if not meta then return info end
-    local labels = meta:select("dt")
-    local values = meta:select("dd")
-    for index, label in ipairs(labels) do
-        local name = encodeHelper:parseFromHTML(label:getcontent()):gsub("%s*:%s*$", ""):lower()
-        local value = values[index]
-        if value then
-            local text = encodeHelper:parseFromHTML(value:getcontent())
-            if name == "creator" or name == "creators" then
-                info.author = text
-                info.authors = {}
-                for _, link in ipairs(value:select("a")) do
-                    local author = linkedAuthor(link)
-                    if author then info.authors[#info.authors + 1] = author end
-                end
-            elseif name == "series begun" then
-                info.begun = text
-            elseif name == "series updated" then
-                info.updated = text
-            elseif name == "description" then
-                info.summary = text
-            elseif name == "notes" then
-                info.notes = text
-            end
-        end
-    end
-    local words = meta:select("dd.words")[1]
-    local count = meta:select("dd.works")[1]
-    info.words = words and encodeHelper:parseFromHTML(words:getcontent()) or nil
-    info.work_count = count and encodeHelper:parseFromHTML(count:getcontent()) or nil
-    -- Completion has no class in AO3's series stats; read the nested pairs.
-    local stats = meta:select("dl.stats")[1]
-    if stats then
-        -- AO3 omits the bookmarks row when there are no public bookmarks.
-        info.bookmarks = "0"
-        local ds, vs = stats:select("dt"), stats:select("dd")
-        for index, label in ipairs(ds) do
-            local name = encodeHelper:parseFromHTML(label:getcontent()):gsub("%s*:%s*$", ""):lower()
-            if name == "complete" and vs[index] then
-                info.complete = encodeHelper:parseFromHTML(vs[index]:getcontent())
-            elseif name == "bookmarks" and vs[index] then
-                info.bookmarks = encodeHelper:parseFromHTML(vs[index]:getcontent())
-            end
-        end
-    end
-    return info
-end
-
-function AO3WebParser:parseUserSeriesPage(root)
-    local series_list = {}
-    local elements = root:select("li.series")
-
-    local count = 1
-
-    for _, element in ipairs(elements) do
-        local titleElement = element:select(".heading > a")[1]
-        if titleElement then
-            local href = titleElement.attributes.href
-            local id = tonumber(href:match("/series/(%d+)"))
-            local title = encodeHelper:parseFromHTML(titleElement:getcontent())
-
-            local authorElement = element:select(".heading > a[rel='author']")[1]
-            local author = authorElement and encodeHelper:parseToCodepoints(authorElement:getcontent()) or nil
-            local author_href = authorElement and authorElement.attributes and authorElement.attributes.href or ""
-            local author_username, author_pseud = author_href:match("^/users/([%w_%-]+)/pseuds/([%w_%-]+)")
-
-            local dateElement = element:select(".datetime")[1]
-
-            local date_posted = dateElement and encodeHelper:parseToCodepoints(dateElement:getcontent()) or ""
-
-            local fandomElements = element:select(".fandoms > a")
-            local fandoms = {}
-            for _, fandomElement in pairs(fandomElements) do
-                local content = fandomElement:getcontent()
-                if content then table.insert(fandoms, encodeHelper:parseToCodepoints(content)) end
-            end
-
-            local warnings = self:parseArchiveWarnings(element, element:select(".warnings > strong > a"))
-
-            local relationshipsElements = element:select(".relationships > a")
-            local relationships = {}
-            for _, relationshipElement in pairs(relationshipsElements) do
-                local content = relationshipElement:getcontent()
-                if content then table.insert(relationships, encodeHelper:parseToCodepoints(content)) end
-            end
-
-            local charactersElements = element:select(".characters > a")
-            local characters = {}
-
-            for _, characterElement in pairs(charactersElements) do
-                local content = characterElement:getcontent()
-                if content then table.insert(characters, encodeHelper:parseToCodepoints(content)) end
-            end
-
-            local otherTagsElements = element:select(".freeforms > a")
-            local other_tags = {}
-
-            for _, otherTagElement in pairs(otherTagsElements) do
-                local content = otherTagElement:getcontent()
-                if content then table.insert(other_tags, encodeHelper:parseToCodepoints(content)) end
-            end
-
-            local summaryElement = element:select(".summary")[1]
-            local summary = summaryElement and encodeHelper:parseFromHTML(summaryElement:getcontent())
-
-            local wordCountElement = element:select("dd.words")[1]
-            logger.dbg(
-                wordCountElement and wordCountElement:getcontent():gsub(",", "") or "No word count element found"
-            )
-            local word_count = wordCountElement and tonumber(wordCountElement:getcontent():gsub(",", ""), 10) or 0
-
-            local workCountElement = element:select("dd.works")[1]
-            local work_count = workCountElement and tonumber(workCountElement:getcontent():gsub(",", ""), 10) or 0
-
-            local bookmark_countElement = element:select("dd.bookmarks")[1]
-            local bookmark_count = bookmark_countElement
-                    and tonumber(bookmark_countElement:getcontent():gsub(",", ""), 10)
-                or 0
-
-            local series = {
-                id = id,
-                title = title,
-                author = author,
-                author_username = author_username,
-                author_pseud = author_pseud,
-                date_posted = date_posted,
-                fandoms = fandoms,
-                warnings = warnings,
-                relationships = relationships,
-                characters = characters,
-                tags = other_tags,
-                summary = summary,
-                word_count = word_count,
-                work_count = work_count,
-                bookmark_count = bookmark_count,
-            }
-
-            table.insert(series_list, count, series)
-            count = count + 1
-        end
-    end
-
-    return series_list
-end
-
-function AO3WebParser:parseUserCollectionsPage(root)
-    local collection_list = {}
-    local elements = root:select("li.collection")
-
-    local count = 1
-
-    for _, element in ipairs(elements) do
-        local titleElement = element:select(".heading > a:not([class])")[1]
-        if titleElement then
-            --works
-            --bookmarked items
-            --prompts
-            --challenges/subcollections
-
-            local href = titleElement.attributes.href
-            local id = href:match("/collections/([%w_-]+)")
-            local title = encodeHelper:parseFromHTML(titleElement:getcontent())
-
-            local authorElements = element:select(".heading > a.owner")
-            local author_table, authors = {}, {}
-            for _, author in ipairs(authorElements) do
-                table.insert(author_table, encodeHelper:parseToCodepoints(author:getcontent()))
-                local account = linkedAuthor(author)
-                if account then authors[#authors + 1] = account end
-            end
-            authorElements = element:select(".heading > a.mod")
-            for _, author in ipairs(authorElements) do
-                table.insert(author_table, encodeHelper:parseToCodepoints(author:getcontent()))
-                local account = linkedAuthor(author)
-                if account then authors[#authors + 1] = account end
-            end
-            local author = #author_table > 0 and table.concat(author_table, ", ") or nil
-
-            local dateElement = element:select(".datetime")[1]
-
-            local date_posted = dateElement and encodeHelper:parseToCodepoints(dateElement:getcontent()) or ""
-
-            local tagElements = element:select(".tags > a.tag")
-            local tags = {}
-
-            for _, tagElement in pairs(tagElements) do
-                local content = tagElement:getcontent()
-                if content then table.insert(tags, encodeHelper:parseToCodepoints(content)) end
-            end
-
-            local typeElement = element:select("p.type")[1]
-            local type = typeElement and encodeHelper:parseFromHTML(typeElement:getcontent()):gsub("^%s*(.-)%s*$", "%1")
-                or nil
-
-            local summaryElement = element:select(".summary")[1]
-            local summary = summaryElement
-                    and encodeHelper:parseToCodepoints(
-                        summaryElement
-                            :getcontent()
-                            :gsub("<br%s*/?>", "\n") -- Replace <br> tags with new lines
-                            :gsub("</p>", "\n\n") -- Add double new lines for paragraph breaks
-                            :gsub("<[^>]+>", "") -- Remove other HTML tags
-                            :gsub("^%s*(.-)%s*$", "%1") -- Trim whitespace) or ""
-                    )
-                or ""
-
-            local workCountElement = element:select("dd.works > a")[1]
-            local work_count = workCountElement and tonumber(workCountElement:getcontent():gsub(",", ""), 10) or 0
-            local bookmarkCountElement = element:select("dd.bookmarks > a")[1]
-            local bookmark_count = bookmarkCountElement
-                    and tonumber((encodeHelper:parseFromHTML(bookmarkCountElement:getcontent()):gsub(",", "")))
-                or nil
-            local subcollectionsElement = element:select("dd.collections > a")[1]
-            local promptElement = element:select("dd.prompts > a")[1]
-
-            local collection = {
-                id = id,
-                title = title,
-                author = author,
-                authors = authors,
-                type = type,
-                date_posted = date_posted,
-                tags = tags,
-                summary = summary,
-                work_count = work_count,
-                bookmark_count = bookmark_count,
-                subcollection_count = subcollectionsElement
-                        and tonumber((encodeHelper:parseFromHTML(subcollectionsElement:getcontent()):gsub(",", "")))
-                    or nil,
-                prompt_count = promptElement
-                        and tonumber((encodeHelper:parseFromHTML(promptElement:getcontent()):gsub(",", "")))
-                    or nil,
-            }
-
-            table.insert(collection_list, count, collection)
-            count = count + 1
-        end
-    end
-
-    return collection_list
-end
-
-function AO3WebParser:parseAccountHistory(root)
-    local works = {}
-    local elements = root:select("li.work")
-
-    local count = 1
-
-    for _, element in ipairs(elements) do
-        local work = self:parseWorkElement(element)
-        -- Keep unavailable entries in their AO3 result slots so numbered
-        -- jumps and neighbouring result batches cannot shift their indices.
-        table.insert(works, count, work or { is_unavailable = true })
-        count = count + 1
-    end
-
-    works["total"] = self:parseWorkCount(root) or -1
-
-    return works
-end
-
--- AO3 lists each membership separately: a work can belong to several series.
-function AO3WebParser:parseWorkSeries(root)
-    local rows = root:select("ul.series > li")
-    local positions = root:select("dd.series .position")
-    if #positions == 0 then positions = root:select("dd.series") end
-    local out, seen = {}, {}
-    local function collect(items)
-        for _, row in ipairs(items) do
-            local plain = encodeHelper:parseFromHTML(row:getcontent())
-            local position = plain:match("^%s*Part%s+([%d%.]+)%s+of%s")
-            for _, link in ipairs(row:select("a")) do
-                local id = (link.attributes.href or ""):match("/series/(%d+)")
-                if id and not seen[id] then
-                    local title = encodeHelper:parseFromHTML(link:getcontent())
-                    if title ~= "" then
-                        seen[id] = true
-                        out[#out + 1] = { id = tonumber(id), title = title, position = position }
-                    end
-                end
-            end
-        end
-    end
-    collect(rows)
-    collect(positions)
-    return out
-end
-
-function AO3WebParser:parseWorkElement(element)
-    local titleElement = element:select("h4.heading > a")[1] or element:select("h4.heading")[1]
-    local restrictedElement = element:select("img[title='Restricted']")[1]
-    local authorElements = element:select(".heading > a[rel='author']")
-    local giftElements = element:select(".heading > a[href$='/gifts']")
-    local summaryElement = element:select(".summary")[1]
-    local tagsElement = element:select(".tags > .freeforms")
-    local relationshipsElement = element:select(".tags > .relationships")
-    local charactersElement = element:select(".tags > .characters")
-    local fandomsElement = element:select(".fandoms")[1]
-    local dateElement = element:select(".datetime")[1]
-    local languageElement = element:select("dd.language")[1]
-    local wordsElement = element:select("dd.words")[1]
-    local chaptersElement = element:select("dd.chapters")[1]
-    local hitsElement = element:select("dd.hits")[1]
-    local commentsElement = element:select("dd.comments")[1]
-    local kudosElement = element:select("dd.kudos")[1]
-    local bookmarksElement = element:select("dd.bookmarks")[1]
-    local ratingElement = element:select(".rating")[1]
-    local categoryElement = element:select(".category")[1]
-    local iswipElement = element:select(".iswip")[1]
-
-    if titleElement then
-        -- Extract the work ID from the href attribute
-        local href = titleElement.attributes.href or ""
-        local id = tonumber(href:match("/works/(%d+)")) -- Extract the numeric ID and convert to number
-        local isRestricted = restrictedElement and true or false -- Set to true if restrictedElement exists, otherwise false
-
-        local tag_links = {}
-        for _, tagset in ipairs(tagsElement or {}) do
-            for _, tag in ipairs(tagset:select("a")) do
-                tag_links[#tag_links + 1] = tag
-            end
-        end
-        local tags, tags_hidden = self:parseTagLinks(tag_links)
-
-        -- Extract and clean relationships
-        local relationships = {}
-        if relationshipsElement then
-            for __, relationshipset in ipairs(relationshipsElement) do
-                for _, relationship in ipairs(relationshipset:select("a")) do
-                    local content = encodeHelper:parseToCodepoints(relationship:getcontent())
-                    if content then table.insert(relationships, content) end
-                end
-            end
-        end
-
-        -- Extract and clean characters
-        local characters = {}
-        if charactersElement then
-            for __, characterset in ipairs(charactersElement) do
-                for _, character in ipairs(characterset:select("a")) do
-                    local content = encodeHelper:parseToCodepoints(character:getcontent())
-                    if content then table.insert(characters, content) end
-                end
-            end
-        end
-
-        local warnings, warnings_hidden =
-            self:parseArchiveWarnings(element, element:select(".tags > .warnings strong > a"))
-
-        -- Extract and clean fandoms
-        local fandoms = {}
-        if fandomsElement then
-            for _, fandom in ipairs(fandomsElement:select("a")) do
-                local content = encodeHelper:parseToCodepoints(fandom:getcontent())
-                if content then table.insert(fandoms, content) end
-            end
-        end
-
-        -- Extract additional metadata
-        local date = dateElement and encodeHelper:parseToCodepoints(dateElement:getcontent()) or "N/A"
-        local language = languageElement and encodeHelper:parseToCodepoints(languageElement:getcontent()) or "N/A"
-        local words = wordsElement and encodeHelper:parseToCodepoints(wordsElement:getcontent()) or "N/A"
-        local chapters = chaptersElement
-                and encodeHelper:parseToCodepoints(chaptersElement:getcontent():gsub("<[^>]+>", ""))
-            or "N/A"
-        local hits = hitsElement and encodeHelper:parseToCodepoints(hitsElement:getcontent():gsub("<[^>]+>", "")) or "0"
-        local comments = commentsElement
-                and encodeHelper:parseToCodepoints(commentsElement:getcontent():gsub("<[^>]+>", ""))
-            or "0"
-        local kudos = kudosElement and encodeHelper:parseToCodepoints(kudosElement:getcontent():gsub("<[^>]+>", ""))
-            or "0"
-        local bookmarks = bookmarksElement
-                and encodeHelper:parseToCodepoints(bookmarksElement:getcontent():gsub("<[^>]+>", ""))
-            or "0"
-        local rating = ratingElement and ratingElement.attributes["title"] or "N/A"
-        local category = categoryElement and categoryElement.attributes["title"] or "N/A"
-        local iswip = iswipElement and iswipElement.attributes["title"] or "N/A"
-        local author_table, author_accounts = {}, {}
-        for _, author in ipairs(authorElements) do
-            local account = (author.attributes.href or ""):match("/users/([%w_%-]+)/")
-            if account then author_accounts[#author_accounts + 1] = account end
-            table.insert(author_table, encodeHelper:parseToCodepoints(author:getcontent()))
-        end
-
-        local author = #authorElements > 0 and table.concat(author_table, ", ") or nil
-
-        local giftedTo_table = {}
-        for _, gift in pairs(giftElements) do
-            table.insert(giftedTo_table, encodeHelper:parseToCodepoints(gift:getcontent()))
-        end
-
-        local gifted_to = #giftElements > 0 and table.concat(giftedTo_table, ", ") or nil
-        local tag_names = tags
-        local tags = #tags > 0 and table.concat(tags, ", ") or "N/A"
-
-        -- Remove HTML formatting, replace <br> with new lines, and preserve paragraph formatting
-        local summary = summaryElement and encodeHelper:parseFromHTML(summaryElement:getcontent())
-            or "No summary available"
-
-        -- Remove leading and trailing whitespace from the title
-        local title = titleElement
-                and encodeHelper:parseToCodepoints(
-                    titleElement:getcontent():gsub("<[^>]+>", ""):gsub("^%s*(.-)%s*$", "%1")
-                )
-            or "Unknown title" -- Trim whitespace and remove internal tags
-
-        -- Create the work object
-        local work = {
-            id = id,
-            title = title,
-            rating = rating,
-            category = category,
-            iswip = iswip,
-            link = getAO3URL() .. href,
-            author = author,
-            author_accounts = author_accounts,
-            gifted_to = gifted_to,
-            series = self:parseWorkSeries(element),
-            summary = summary,
-            tags = tags,
-            tag_names = tag_names,
-            tags_hidden = tags_hidden,
-            warnings_hidden = warnings_hidden,
-            relationships = relationships or {},
-            characters = characters or {},
-            warnings = warnings or {},
-            fandoms = fandoms or {},
-            date = date,
-            language = language,
-            words = words,
-            chapters = chapters,
-            hits = hits,
-            comments = comments,
-            kudos = kudos,
-            bookmarks = bookmarks,
-            is_restricted = isRestricted, -- Add the restricted status
-        }
-
-        return work
-    end
-    return nil
-end
-
-function AO3WebParser:parseTagSearchResults(root)
-    local fandom_elements = root:select("li > span > a.tag") -- Adjust the selector based on AO3's HTML structure
-    --
-    local fandoms = {}
-    for _, element in ipairs(fandom_elements) do
-        -- Extract the fandom name
-        local fandom_name = element:getcontent()
-
-        -- Extract the number of uses from the parent `<span>` element
-        local parent_span = element.parent
-        if parent_span then
-            -- Remove the fandom name from the parent span content
-            local parent_content = parent_span:getcontent()
-            -- Extract the last set of parentheses
-            local uses_text = parent_content:match(".*%((%d+)%)$") -- Match the last number in parentheses
-
-            if fandom_name and uses_text then
-                table.insert(fandoms, {
-                    name = encodeHelper:parseToCodepoints(fandom_name),
-                    uses = tonumber(uses_text),
-                })
-            end
-        end
-    end
-
-    return fandoms
-end
-
-function AO3WebParser:parseWorkPage(root)
-    -- Extract metadata
-    local titleElement = root:select(".title")[1]
-    local authorElements = root:select("a[rel='author']")
-    local giftElements = root:select(".associations > li > a[href$='/gifts']")
-    local summaryElement = root:select(".summary > blockquote")[1]
-    local tagsElement = root:select(".freeform > ul")[1]
-    local relationshipsElement = root:select(".relationship > ul")[1]
-    local charactersElement = root:select(".character > ul")[1]
-    local epubElement = root:select(".download > .expandable > li > a")
-    local ratingElement = root:select(".rating > ul > li > a")[1]
-    local categoryElement = root:select(".category > ul > li > a")[1]
-    local iswipElement = root:select("dt.status")[1]
-
-    -- Extract logged in metadata
-    local markedForLaterElement = root:select(".mark > form > button")[1]
-    local subscriptionFormElement = root:select(".subscribe > form")[1]
-    local bookmarkFormElement = root:select("#bookmark-form > form")[1]
-
-    -- Extract additional metadata
-    local fandomElement = root:select(".fandom > ul")[1]
-    local publishedElement = root:select("dd.published")[1]
-    local updatedElement = root:select("dd.status")[1]
-    local chaptersElement = root:select("dd.chapters")[1]
-    local languageElement = root:select("dd.language")[1]
-
-    -- Extract stats
-    local hitsElement = root:select("dd.hits")[1]
-    local kudosElement = root:select("dd.kudos")[1]
-    local commentsElement = root:select("dd.comments")[1]
-    local bookmarksElement = root:select("dd.bookmarks > a")[1]
-    local wordCountElement = root:select("dd.words")[1]
-    local chapterIDElements = root:select("#chapter_index > li > form > p > select > option")
-
-    -- Extract metadata values
-    local title = titleElement
-            and encodeHelper:parseToCodepoints(titleElement:getcontent():gsub("<[^>]+>", ""):gsub("^%s*(.-)%s*$", "%1"))
-        or "Unknown title"
-
-    local author_table, author_accounts = {}, {}
-    for _, author in ipairs(authorElements) do
-        local account = (author.attributes.href or ""):match("/users/([%w_%-]+)/")
-        if account then author_accounts[#author_accounts + 1] = account end
-        table.insert(author_table, encodeHelper:parseToCodepoints(author:getcontent()))
-    end
-
-    local author = authorElements and table.concat(author_table, ", ") or "Anonymous"
-
-    local giftedTo_table = {}
-    for _, gift in pairs(giftElements) do
-        table.insert(giftedTo_table, encodeHelper:parseToCodepoints(gift:getcontent()))
-    end
-
-    local gifted_to = giftElements and table.concat(giftedTo_table, ", ") or nil
-
-    local summary = summaryElement and encodeHelper:parseFromHTML(summaryElement:getcontent()) or "No summary available"
-
-    local chapterData = {}
-    if chapterIDElements then
-        for __, option in pairs(chapterIDElements) do
-            if option.attributes.value then
-                table.insert(
-                    chapterData,
-                    { id = option.attributes.value, #chapterData + 1, name = option:getcontent() }
-                )
-            end
-        end
-    end
-
-    if #chapterData == 0 then
-        local chapter_title_elements = root:select(".chapter.preface.group > h3.title")
-        for _, chapter_title_element in pairs(chapter_title_elements) do
-            local content = chapter_title_element:getcontent()
-            local chapter_title = string.match(content, "</a>:%s*(.+)") or ("Chapter " .. (#chapterData + 1))
-            local chapter_id = string.match(content, "/chapters/(%d+)")
-            table.insert(
-                chapterData,
-                { id = chapter_id, #chapterData + 1, name = tostring(#chapterData + 1) .. ". " .. chapter_title }
-            )
-        end
-    end
-
-    local tags, tags_hidden = self:parseTagLinks(tagsElement and tagsElement:select("a") or {})
-
-    local relationships = {}
-    if relationshipsElement then
-        for _, relationship in ipairs(relationshipsElement:select("li > a")) do
-            local content = encodeHelper:parseToCodepoints(relationship:getcontent())
-            if content then table.insert(relationships, content) end
-        end
-    end
-
-    local characters = {}
-    if charactersElement then
-        for _, character in ipairs(charactersElement:select("li > a")) do
-            local content = encodeHelper:parseToCodepoints(character:getcontent())
-            if content then table.insert(characters, content) end
-        end
-    end
-
-    local warnings, warnings_hidden = self:parseArchiveWarnings(root, root:select(".warning > ul a"))
-
-    -- Extract additional metadata values
-    local fandoms = {}
-    if fandomElement then
-        for _, fandom in ipairs(fandomElement:select("li > a")) do
-            local content = encodeHelper:parseToCodepoints(fandom:getcontent())
-            if content then table.insert(fandoms, content) end
-        end
-    end
-
-    local publishedDate = publishedElement and encodeHelper:parseToCodepoints(publishedElement:getcontent())
-        or "Unknown date"
-    local updatedDate = updatedElement and encodeHelper:parseToCodepoints(updatedElement:getcontent()) or "Unknown date"
-    local chapters = chaptersElement
-            and encodeHelper:parseToCodepoints(chaptersElement:getcontent():gsub("<[^>]+>", ""))
-        or "Unknown chapters"
-    local language = languageElement and encodeHelper:parseToCodepoints(languageElement:getcontent())
-        or "Unknown language"
-
-    -- Extract logged in metadata values
-    local markedForLater = markedForLaterElement ~= nil
-        and encodeHelper:parseToCodepoints(markedForLaterElement:getcontent()) == "Mark as Read"
-    local subscriptionID = subscriptionFormElement
-            and subscriptionFormElement.attributes
-            and subscriptionFormElement.attributes.id:match("edit_subscription_(%d+)")
-        or false
-    local bookmarkID = bookmarkFormElement
-            and bookmarkFormElement.attributes
-            and bookmarkFormElement.attributes.action:match("/bookmarks/(%d+)")
-        or false
-
-    local bookmarkContent = {}
-
-    local bookmarkNotesElement = root:select("#bookmark_notes")[1]
-    bookmarkContent.notes = bookmarkNotesElement and encodeHelper:parseFromHTML(bookmarkNotesElement:getcontent()) or ""
-
-    local bookmarkTagElement = root:select("#bookmark_tag_string")[1]
-    bookmarkContent.tags = bookmarkTagElement and bookmarkTagElement.attributes and bookmarkTagElement.attributes.value
-        or ""
-
-    local bookmarkCollectionElement = root:select("#bookmark_collection_names")[1]
-    bookmarkContent.collections = bookmarkCollectionElement
-            and bookmarkCollectionElement.attributes
-            and bookmarkCollectionElement.attributes.value
-        or ""
-
-    local bookmarkPrivElement = root:select("#bookmark_private")[1]
-    bookmarkContent.private = bookmarkPrivElement
-            and bookmarkPrivElement.attributes
-            and bookmarkPrivElement.attributes.checked == "checked"
-        or false
-
-    local bookmarkRecElement = root:select("#bookmark_rec")[1]
-    bookmarkContent.rec = bookmarkRecElement
-            and bookmarkRecElement.attributes
-            and bookmarkRecElement.attributes.checked == "checked"
-        or false
-
-    -- Extract available download links
-    local epub_link, html_link
-    for _, e in ipairs(epubElement) do
-        if encodeHelper:parseToCodepoints(e:getcontent()):lower() == "epub" then
-            epub_link = e.attributes.href:match("^https?://") and e.attributes.href or getAO3URL() .. e.attributes.href
-        elseif encodeHelper:parseToCodepoints(e:getcontent()):lower() == "html" then
-            html_link = e.attributes.href:match("^https?://") and e.attributes.href or getAO3URL() .. e.attributes.href
-        end
-    end
-
-    -- Extract stats values
-    local hits = hitsElement and encodeHelper:parseToCodepoints(hitsElement:getcontent():gsub("<[^>]+>", "")) or "0"
-    local kudos = kudosElement and encodeHelper:parseToCodepoints(kudosElement:getcontent():gsub("<[^>]+>", "")) or "0"
-    local comments = commentsElement
-            and encodeHelper:parseToCodepoints(commentsElement:getcontent():gsub("<[^>]+>", ""))
-        or "0"
-    local bookmarks = bookmarksElement
-            and encodeHelper:parseToCodepoints(bookmarksElement:getcontent():gsub("<[^>]+>", ""))
-        or "0"
-    local wordcount = wordCountElement and wordCountElement:getcontent():gsub(",", "") or "unknown"
-
-    local iswip = iswipElement and iswipElement:getcontent():gsub(":", "") -- Remove colon
-    if iswip == "Completed" then
-        iswip = "Complete"
-    elseif iswip == "Updated" then
-        iswip = "Work in Progress"
-    end
-
-    -- Return metadata as a table
-    local work = {
-        title = title,
-        author = author,
-        author_accounts = author_accounts,
-        gifted_to = gifted_to,
-        chapterData = chapterData,
-        series = self:parseWorkSeries(root),
-        summary = summary,
-        tags = #tags > 0 and table.concat(tags, ", ") or "No tags available",
-        tag_names = tags,
-        relationships = relationships or {},
-        characters = characters or {},
-        warnings = warnings or {},
-        warnings_hidden = warnings_hidden,
-        tags_hidden = tags_hidden,
-        fandoms = fandoms or {},
-        published = publishedDate,
-        updated = updatedDate,
-        wordcount = wordcount,
-        chapters = chapters,
-        language = language,
-        epub_link = epub_link or nil,
-        html_link = html_link,
-        hits = hits,
-        kudos = kudos,
-        comments = comments,
-        bookmarks = bookmarks,
-        rating = ratingElement and ratingElement:getcontent(),
-        category = categoryElement and categoryElement:getcontent(),
-        iswip = iswip,
-        markedForLater = markedForLater,
-        subscriptionID = subscriptionID,
-        bookmarkID = bookmarkID,
-        bookmarkContent = bookmarkContent,
-    }
-
-    return work
-end
-
-function AO3WebParser:parseUserPage(root)
-    -- Implementation for parsing user page goes here
-    local user_fandoms = root:select("div #user-fandoms > ol > li")
-
-    local fandom_list = {}
-
-    for _, fandom in pairs(user_fandoms) do
-        local name = encodeHelper:parseToCodepoints(fandom:select("a")[1]:getcontent())
-        local count = fandom:getcontent():gsub("<a[^>]*>.-</a>", ""):match("%((%d+)%)")
-        local fandom_id = fandom:select("a")[1].attributes.href:match("fandom_id=(%d+)")
-        if name then
-            table.insert(fandom_list, { name = name, count = count and tonumber(count) or 0, id = fandom_id })
-        end
-    end
-
-    local username_element = root:select("div.primary > h2.heading")[1]
-    local author_full = username_element and encodeHelper:parseToCodepoints(username_element:getcontent())
-    author_full = author_full and author_full:gsub("%s+", "") or "Unknown User"
-
-    local username, pseud
-    if string.find(author_full, "%(") and string.find(author_full, "%)") then
-        username = string.match(author_full, "%((.-)%)")
-        pseud = string.match(author_full, "^(.-)%s*%(")
-    else
-        username = author_full
-        pseud = author_full
-    end
-
-    local total_pseuds_search = T("a[href$='%1/pseuds']", username)
-    local total_pseuds_element = root:select(total_pseuds_search)[1]
-
-    local total_pseuds = nil
-    if total_pseuds_element then
-        local total_pseuds_text = total_pseuds_element:getcontent()
-        total_pseuds = total_pseuds_text:match("All Pseuds%s*%((%d+)%)")
-
-        total_pseuds = tonumber(total_pseuds)
-    end
-
-    local total_works_search = T("[href$='%1/works']", pseud)
-    local total_works_element = root:select(total_works_search)[1]
-
-    local total_works = nil
-    if total_works_element then
-        local total_works_text = total_works_element:getcontent()
-        total_works = total_works_text:match("Works%s*%((%d+)%)")
-
-        total_works = tonumber(total_works)
-    end
-
-    local total_series_search = T("[href$='%1/series']", pseud)
-    local total_series_element = root:select(total_series_search)[1]
-
-    local total_series = nil
-
-    if total_series_element then
-        local total_series_text = total_series_element:getcontent()
-        total_series = total_series_text:match("Series%s*%((%d+)%)")
-        logger.dbg(
-            "AO3Lib.koplugin: Found total series text: "
-                .. tostring(total_series_text)
-                .. ", extracted total series: "
-                .. tostring(total_series)
-        )
-
-        total_series = tonumber(total_series)
-    end
-
-    local total_bookmarks_search = T("[href$='%1/bookmarks']", pseud)
-    local total_bookmarks_element = root:select(total_bookmarks_search)[1]
-    local total_bookmarks = nil
-
-    if total_bookmarks_element then
-        local total_bookmarks_text = total_bookmarks_element:getcontent()
-        total_bookmarks = total_bookmarks_text:match("Bookmarks%s*%((%d+)%)")
-
-        -- Handle skipping the "My Bookmarks" element that appears in the header if the user is logged in
-        if not total_bookmarks then
-            total_bookmarks_element = root:select(total_bookmarks_search)[2]
-            total_bookmarks_text = total_bookmarks_element and total_bookmarks_element:getcontent() or ""
-            total_bookmarks = total_bookmarks_text:match("Bookmarks%s*%((%d+)%)")
-        end
-
-        total_bookmarks = tonumber(total_bookmarks)
-    end
-
-    local total_collections_search = T("[href$='%1/collections']", username)
-    local total_collections_element = root:select(total_collections_search)[1]
-    local total_collections = nil
-
-    if total_collections_element then
-        local total_collections_text = total_collections_element:getcontent()
-        total_collections = total_collections_text:match("Collections%s*%((%d+)%)")
-
-        total_collections = tonumber(total_collections)
-    end
-
-    local total_gifts_search = T("[href$='%1/gifts']", username)
-    local total_gifts_element = root:select(total_gifts_search)[1]
-    local total_gifts = nil
-
-    if total_gifts_element then
-        local total_gifts_text = total_gifts_element:getcontent()
-        total_gifts = total_gifts_text:match("Gifts%s*%((%d+)%)")
-
-        total_gifts = tonumber(total_gifts)
-    end
-
-    return {
-        username = username,
-        pseud = pseud,
-        fandoms = fandom_list,
-        total_pseuds = total_pseuds or 1,
-        total_works = total_works or 0,
-        total_series = total_series or 0,
-        total_bookmarks = total_bookmarks or 0,
-        total_collections = total_collections or 0,
-        total_gifts = total_gifts or 0,
-    }
-end
-
-function AO3WebParser:parseUserPseuds(root)
-    local pseuds = {}
-    local elements = root:select("li.pseud")
-
-    local count = 1
-
-    for _, element in ipairs(elements) do
-        local pseudElement = element:select("h4.heading > a")[1]
-        if pseudElement then
-            local pseud_name = encodeHelper:parseToCodepoints(pseudElement:getcontent())
-
-            local worksElement = element:select("h5.heading > a[href$='/works']")[1]
-            local recsElement = element:select("h5.heading > a[href$='recs_only=true']")[1]
-
-            local work_count = nil
-            local rec_count = nil
-
-            if worksElement then
-                local works_text = worksElement:getcontent()
-                work_count = tonumber(works_text:match("([%d,]+) work"):gsub(",", ""), 10)
-            end
-
-            if recsElement then
-                local recs_text = recsElement:getcontent()
-                rec_count = tonumber(recs_text:match("([%d,]+) rec"):gsub(",", ""), 10)
-            end
-
-            local pseud = {
-                name = pseud_name,
-                works_count = work_count or 0,
-                recs_count = rec_count or 0,
-            }
-
-            table.insert(pseuds, count, pseud)
-            count = count + 1
-        end
-    end
-
-    return pseuds
-end
-
-function AO3WebParser:parseAccountPseudID(root)
-    local element = root:select(".edit_pseud")[1]
-
-    local pseud_id = element and element.attributes and element.attributes.id:match("edit_pseud_(%d+)") or false
-
-    return pseud_id
-end
-
-function AO3WebParser:parseUserSearchResults(root)
-    local users = {}
-    local elements = root:select("li.user")
-
-    local count = 1
-
-    for _, element in ipairs(elements) do
-        local usernameElements = element:select("h4.heading > a")
-        if usernameElements then
-            local username = nil
-            local pseud = nil
-            local work_count = nil
-            local bookmark_count = nil
-
-            if usernameElements[2] == nil then
-                username = encodeHelper:parseToCodepoints(usernameElements[1]:getcontent())
-                pseud = username
-            else
-                username = encodeHelper:parseToCodepoints(usernameElements[2]:getcontent())
-                pseud = usernameElements[1]:getcontent()
-            end
-
-            local worksElement = element:select("h5.heading > a[href$='/works']")[1]
-            local bookmarksElement = element:select("h5.heading > a[href$='/bookmarks']")[1]
-
-            if worksElement then
-                local works_text = worksElement:getcontent()
-                work_count = tonumber(works_text:match("([%d,]+) works"):gsub(",", ""), 10)
-            end
-
-            if bookmarksElement then
-                local bookmarks_text = bookmarksElement:getcontent()
-                bookmark_count = tonumber(bookmarks_text:match("([%d,]+) bookmarks"):gsub(",", ""), 10)
-            end
-
-            local user = {
-                username = username,
-                pseud = pseud,
-                works_count = work_count or 0,
-                bookmarks_count = bookmark_count or 0,
-            }
-
-            table.insert(users, count, user)
-            count = count + 1
-        end
-    end
-
-    return users
-end
-
-function AO3WebParser:parseUsersWorkBookmark(root)
-    local bookmark_details = {
-        notes = "",
-        tags = "",
-        collections = "",
-        private = false,
-        rec = false,
-    }
-
-    local bookmarkForm = root:select("#bookmark-form > form")[1]
-
-    if not bookmarkForm then return bookmark_details end
-
-    bookmark_details.notes = bookmarkForm:select("textarea#bookmark_notes")[1]
-            and encodeHelper:parseFromHTML(root:select("textarea#bookmark_notes")[1]:getcontent())
-        or ""
-
-    -- Tags are stored in a text input field as comma-separated values
-    local tags_input = bookmarkForm:select("input#bookmark_tag_string")[1]
-    if tags_input and tags_input.attributes and tags_input.attributes.value then
-        local tags_string = tags_input.attributes.value
-        -- Split by comma and trim whitespace
-        for tag in tags_string:gmatch("([^,]+)") do
-            tag = tag:match("^%s*(.-)%s*$") -- trim whitespace
-            if tag and tag ~= "" then
-                bookmark_details.tags = bookmark_details.tags .. (bookmark_details.tags ~= "" and ", " or "") .. tag
-            end
-        end
-    end
-
-    -- Collections are stored in a text input field, not as li.added.tag elements
-    local collections_input = bookmarkForm:select("input#bookmark_collection_names")[1]
-    if collections_input and collections_input.attributes and collections_input.attributes.value then
-        local collections_string = collections_input.attributes.value
-        -- Split by comma and trim whitespace
-        for collection in collections_string:gmatch("([^,]+)") do
-            collection = collection:match("^%s*(.-)%s*$") -- trim whitespace
-            if collection and collection ~= "" then
-                bookmark_details.collections = bookmark_details.collections
-                    .. (bookmark_details.collections ~= "" and ", " or "")
-                    .. collection
-            end
-        end
-    end
-
-    bookmark_details.private = bookmarkForm:select("input#bookmark_private")[1]
-            and bookmarkForm:select("input#bookmark_private")[1].attributes.checked == "checked"
-        or false
-
-    bookmark_details.rec = bookmarkForm:select("input#bookmark_rec")[1]
-            and bookmarkForm:select("input#bookmark_rec")[1].attributes.checked == "checked"
-        or false
-
-    return bookmark_details
-end
 -- HTTPQueryHandler
 HTTPQueryHandler.cookies = {}
 
@@ -2991,27 +1677,6 @@ end
 
 function HTTPQueryHandler:performHTTPRequest(request, retries)
     return Http.request(request, self, retries)
-end
-
-local page_parsers = {
-    parseWorkSearchResults = "#main",
-    parseUserBookmarks = "#main",
-    parseUserSeriesPage = "#main",
-    parseUserCollectionsPage = "#main",
-    parseAccountHistory = "#main",
-    parseTagSearchResults = "#main",
-    parseWorkPage = "#workskin .title",
-    parseUserPage = "div.primary > h2.heading",
-    parseUserPseuds = "#main",
-    parseAccountPseudID = "#main",
-    parseUserSearchResults = "#main",
-}
-for name, selector in pairs(page_parsers) do
-    local parse = AO3WebParser[name]
-    AO3WebParser[name] = function(self, root)
-        if not root or not root:select(selector)[1] then error("Unexpected AO3 page layout") end
-        return parse(self, root)
-    end
 end
 
 local payloads = {
