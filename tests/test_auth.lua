@@ -5,13 +5,19 @@ local UI = {
     show = function(_, w)
         shown[#shown + 1] = w
     end,
-    close = function() end,
+    close = function(_, dialog)
+        dialog:onCloseWidget()
+    end,
     nextTick = function(_, f)
         tasks[#tasks + 1] = f
     end,
 }
 package.loaded["ui/uimanager"] = UI
+local cleaned = 0
 local Class = {}
+function Class:onCloseWidget()
+    cleaned = cleaned + 1
+end
 function Class:new(t)
     return setmetatable(t, { __index = self })
 end
@@ -75,6 +81,14 @@ table.remove(tasks, 1)()
 assert(outcome == true and coroutine.status(co) == "dead")
 co, dialog = start()
 dialog.buttons[1][1].callback()
+table.remove(tasks, 1)()
+assert(outcome == false and coroutine.status(co) == "dead")
+assert(cleaned == 2 and #tasks == 0)
+-- External dismissal must also release recovery, exactly once.
+co, dialog = start()
+dialog:onCloseWidget()
+dialog.buttons[1][1].callback()
+assert(cleaned == 3 and #tasks == 1)
 table.remove(tasks, 1)()
 assert(outcome == false and coroutine.status(co) == "dead")
 print(

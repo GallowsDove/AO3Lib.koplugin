@@ -43,6 +43,58 @@ function M.textInput(options)
     return dialog
 end
 
+function M.login(options)
+    local UI = require("ui/uimanager")
+    local Network = require("ao3lib.ao3.network")
+    local _ = require("gettext")
+    local dialog, remember
+    local closed = false
+    local function finish(success, username)
+        if closed then return end
+        closed = true
+        UI:close(dialog)
+        if success then
+            options.on_success(username)
+        elseif options.on_cancel then
+            options.on_cancel()
+        end
+    end
+    local function cancel()
+        finish(false)
+    end
+    local function submit()
+        -- A Wi-Fi continuation may resume after the dialog was dismissed.
+        if closed then return end
+        local fields = dialog:getFields()
+        if options.submit(fields[1], fields[2], remember.checked) then finish(true, fields[1]) end
+    end
+    dialog = require("ui/widget/multiinputdialog"):new({
+        title = options.title,
+        fields = {
+            { text = "", hint = _("Username") },
+            { text = "", hint = _("Password"), text_type = "password" },
+        },
+        buttons = {
+            {
+                { text = _("Cancel"), id = "close", callback = cancel },
+                { text = _("Log In"), callback = Network.wrap(submit) },
+            },
+        },
+    })
+    remember = require("ui/widget/checkbutton"):new({ text = _("Remember Me"), checked = true, parent = dialog })
+    dialog:addWidget(remember)
+    local onCloseWidget = dialog.onCloseWidget
+    dialog.onCloseWidget = function(self, ...)
+        local cancelled = not closed
+        closed = true
+        if onCloseWidget then onCloseWidget(self, ...) end
+        if cancelled and options.on_cancel then options.on_cancel() end
+    end
+    UI:show(dialog)
+    dialog:onShowKeyboard()
+    return dialog
+end
+
 function M.confirmDelete(title, onDelete, wrap)
     local UI = require("ui/uimanager")
     local translate = require("gettext")

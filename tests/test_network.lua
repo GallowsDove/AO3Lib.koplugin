@@ -47,8 +47,8 @@ local client = {
         profiles[#profiles + 1] = { username, pseud }
         return { success = true, user_data = { username = username, pseud = pseud } }
     end,
-    startLoggedInSession = function(_, username, password)
-        assert(username == "Writer" and password == "secret")
+    startLoggedInSession = function(_, username, password, remember)
+        assert(username == "Writer" and password == "secret" and remember == false)
         return { success = true }
     end,
     markForLaterWork = function()
@@ -147,7 +147,16 @@ assert(#profiles == 1 and profileShown.username == "Writer" and profileShown.pse
 -- Login continuation must update the account menu, as well as logging in.
 offline()
 Menu:enterUserDetails()
+local dismissed = lastShown()
+dismissed.buttons[1][2].callback()
+dismissed.buttons[1][1].callback()
+connect()
+assert(closed[dismissed] and not Menu.logged_in)
+offline()
+Menu:enterUserDetails()
 local login = lastShown()
+assert(login.fields[2].text_type == "password" and login.extra_widget.checked)
+login.extra_widget.checked = false
 login.fields = { "Writer", "secret" }
 login.buttons[1][2].callback()
 assert(not closed[login])

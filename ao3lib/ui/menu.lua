@@ -176,54 +176,17 @@ function FanficMenu:onAccountManagementMenu()
 end
 
 function FanficMenu:enterUserDetails()
-    local remember
-    self.login_dialog = require("ui/widget/multiinputdialog"):new({
+    require("ao3lib.ui.widgets").login({
         title = _("Enter login details:"),
-        fields = {
-            {
-                text = "",
-                --description = T(_("Username and password")),
-                hint = _("Username"),
-            },
-            {
-                text = "",
-                text_type = "password",
-                hint = _("Password"),
-            },
-        },
-        buttons = {
-            {
-                {
-                    text = _("Cancel"),
-                    id = "close",
-                    callback = function()
-                        UIManager:close(self.login_dialog)
-                    end,
-                },
-                {
-                    text = _("Log In"),
-                    callback = Network.wrap(function()
-                        local myfields = self.login_dialog:getFields()
-                        local logged_in = self.fanfic:loginToAO3(myfields[1], myfields[2], remember.checked)
-                        if not logged_in then return end
-                        UIManager:close(self.login_dialog)
-                        self.logged_in = logged_in
-                        self.username = myfields[1]
-                        self.menuWidget.item_table = self:refreshAccountManagementMenu()
-                        self.menuWidget:updateItems()
-                    end),
-                },
-            },
-        },
+        submit = function(username, password, remember)
+            return self.fanfic:loginToAO3(username, password, remember)
+        end,
+        on_success = function(username)
+            self.logged_in, self.username = true, username
+            self.menuWidget.item_table = self:refreshAccountManagementMenu()
+            self.menuWidget:updateItems()
+        end,
     })
-    remember = require("ui/widget/checkbutton"):new({
-        text = _("Remember Me"),
-        checked = true,
-        parent = self.login_dialog,
-    })
-    self.login_dialog:addWidget(remember)
-    UIManager:show(self.login_dialog)
-    self.login_dialog:onShowKeyboard()
 end
 
 function FanficMenu:searchWorksRows()
