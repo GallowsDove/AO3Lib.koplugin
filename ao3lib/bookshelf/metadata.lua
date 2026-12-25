@@ -1,29 +1,17 @@
 -- Offline, read-only metadata provider for Bookshelf. The EPUB establishes
 -- identity; saved AO3 state contributes chapter progress only.
+local Fields = require("ao3lib.library.fields")
 local M = {}
 
-local function list(value, split)
-    local out, seen = {}, {}
-    if type(value) == "string" then
-        if split then
-            local parts = {}
-            for part in value:gmatch("[^,\n]+") do parts[#parts+1] = part end
-            value = parts
-        else value = {value} end
-    end
-    for _, item in ipairs(type(value) == "table" and value or {}) do
-        if type(item) == "string" then
-            item = item:match("^%s*(.-)%s*$")
-            if item ~= "" and not seen[item] then
-                seen[item] = true
-                out[#out+1] = item
-            end
-        end
-    end
-    return out
+-- EPUB lists belong to the work snapshot. Consumers treat them as read-only.
+local function reuse(value, split)
+    if type(value) == "table" then return value end
+    if split then return Fields.cleanList(value, true) end
+    return value and value ~= "" and {value} or {}
 end
 
 function M.fromWork(work)
+    local list = work._ao3_lists_normalized and reuse or Fields.cleanList
     local authors = list(work.authors or work.author, true)
     if #authors == 0 then authors = {"Anonymous"} end
     local count, total = (work.chapters or ""):match("^(%d+)/([%d?]+)$")

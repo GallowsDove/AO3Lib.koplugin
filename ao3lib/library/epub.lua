@@ -3,6 +3,7 @@
 local logger = require("ao3lib.core.logger")
 local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
+local Fields = require("ao3lib.library.fields")
 local Roots = require("ao3lib.library.roots")
 local M = {}
 local cache, cache_path, migrating, flush_scheduled, cache_dirty
@@ -152,6 +153,7 @@ local function metadata(id, preface, opf)
     end
     local count, total = work.chapters:match("^(%d+)/(%d+)$")
     work.iswip = count and total and tonumber(count) >= tonumber(total) and "Complete" or "Work in Progress"
+    Fields.normalizeEpub(work)
     return work
 end
 
@@ -254,13 +256,13 @@ local function getCache()
     if cache then return cache end
     local started = logger.isPerformance() and logger.nowMs()
     local heap = started and collectgarbage("count")
-    local ok, value, format = pcall(function()
+    local ok, value, format, normalized = pcall(function()
         cache_path = require("datastorage"):getDataDir() .. "/cache/ao3_epubs.bin"
         return require("ao3lib.library.epub_store").read(cache_path)
     end)
     if not ok then logger.warn("AO3 EPUB cache load failed:", value) end
     cache = ok and value or {}
-    migrating = format == "lua"
+    migrating = format == "lua" or (normalized or 0) > 0
     if migrating then
         cache_dirty = true
         scheduleFlush()
@@ -268,10 +270,10 @@ local function getCache()
     if started then
         local elapsed, delta = logger.nowMs()-started, collectgarbage("count")-heap
         local counts = M.metrics()
-        local source = cache_path and (migrating and cache_path:gsub("%.bin$", ".lua") or cache_path)
+        local source = cache_path and (format == "lua" and cache_path:gsub("%.bin$", ".lua") or cache_path)
         local bytes = source and lfs.attributes(source, "size")
-        logger.perf("epub load: ok=%s bytes=%d works=%d other=%d load_ms=%.2f heap_delta_kib=%.1f format=%s",
-            tostring(ok), tonumber(bytes) or 0, counts.works, counts.other, elapsed, delta, format or "error")
+        logger.perf("epub load: ok=%s bytes=%d works=%d other=%d load_ms=%.2f heap_delta_kib=%.1f format=%s normalized=%d",
+            tostring(ok), tonumber(bytes) or 0, counts.works, counts.other, elapsed, delta, format or "error", normalized or 0)
     end
     return cache
 end
@@ -411,6 +413,7 @@ local function result(path,entry)
     return work
 end
 local function remember(path,entry)
+    if entry.work then Fields.normalizeEpub(entry.work) end
     getCache()[path]=entry
     cache_dirty=true
     cache_revision=cache_revision+1

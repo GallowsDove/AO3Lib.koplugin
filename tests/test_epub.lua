@@ -118,6 +118,7 @@ end
 fixture('/home/renamed.epub', '123')
 assert(not Epub.metrics().loaded and opens==0)
 local w = assert(Epub.read('/home/renamed.epub'))
+assert(require('ao3lib.bookshelf.metadata').fromWork(w).ao3_authors==w.authors)
 assert(w.id == '123' and w.path == '/home/renamed.epub')
 assert(w.title == 'Title & More' and w.author == 'Writer, Other Writer')
 assert(w.authors[1] == 'Writer' and w.authors[2] == 'Other Writer')

@@ -1,20 +1,27 @@
 -- Derived EPUB metadata. Keep the original LuaSettings file for recovery.
 local buffer = require("string.buffer")
+local Fields = require("ao3lib.library.fields")
 local logger = require("ao3lib.core.logger")
 local M = {}
 local VERSION = 1
+
+local function prepare(entries)
+    local normalized = 0
+    for path, entry in pairs(entries) do
+        assert(type(path) == "string" and type(entry) == "table"
+            and type(entry.size) == "number" and type(entry.mtime) == "number"
+            and (entry.work == false or (type(entry.work) == "table" and entry.work.id)),
+            "Invalid EPUB cache entry")
+        if entry.work and Fields.normalizeEpub(entry.work) then normalized = normalized + 1 end
+    end
+    return entries, normalized
+end
 
 local function decode(bytes)
     local state = buffer.decode(bytes)
     assert(type(state) == "table" and state.version == VERSION and type(state.entries) == "table",
         "Unsupported EPUB cache format")
-    for path, entry in pairs(state.entries) do
-        assert(type(path) == "string" and type(entry) == "table"
-            and type(entry.size) == "number" and type(entry.mtime) == "number"
-            and (entry.work == false or (type(entry.work) == "table" and entry.work.id)),
-            "Invalid EPUB cache entry")
-    end
-    return state.entries
+    return prepare(state.entries)
 end
 
 local function readBytes(file)
@@ -26,15 +33,16 @@ end
 function M.read(path)
     local file = io.open(path, "rb")
     if file then
-        local ok, entries = pcall(function() return decode(readBytes(file)) end)
-        if ok then return entries, "binary" end
+        local ok, entries, normalized = pcall(function() return decode(readBytes(file)) end)
+        if ok then return entries, "binary", normalized end
         logger.warn("AO3 EPUB cache rejected, trying legacy cache:", entries)
     end
     local legacy_path = path:gsub("%.bin$", ".lua")
     local legacy = require("luasettings"):open(legacy_path)
     local entries = legacy:readSetting("preface_v1", {})
     assert(type(entries) == "table", "Invalid legacy EPUB cache")
-    return entries, next(entries) and "lua" or "empty"
+    local _, normalized = prepare(entries)
+    return entries, next(entries) and "lua" or "empty", normalized
 end
 
 -- Write only to a private staging file. Publication belongs to the UI process.

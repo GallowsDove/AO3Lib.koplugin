@@ -84,6 +84,26 @@ assert(loads==2 and store.read(filename)['/books/other.epub'].work==false)
 local forks=H.forks
 reload()
 assert(loads==2 and H.forks==forks,'Warm start should skip migration')
+-- Upgrade only the unmarked work in a mixed binary cache, without rescanning.
+local old=store.read(filename)
+old['/books/1.epub'].work={id='1',title='Work',author=' Alice, Bob, Alice ',
+    category=' Gen, F/F ',rating=' Mature ',tags={' A, B ', 'A, B', '', 'C'}}
+local file=assert(io.open(filename,'wb'))
+file:write(require('string.buffer').encode({version=1,entries=old}));file:close()
+reload()
+assert(loads==2 and H.forks==forks+1)
+local restored,format,normalized=store.read(filename)
+assert(format=='binary' and normalized==0 and restored['/books/other.epub'].work==false)
+local work=assert(Epub.cached('/books/1.epub'))
+local metadata=require('ao3lib.bookshelf.metadata')
+local fields=metadata.fromWork(work)
+assert(fields.ao3_tags==work.tags and fields.ao3_authors==work.authors)
+assert(table.concat(fields.ao3_tags,'|')=='A, B|C' and table.concat(fields.ao3_authors,'|')=='Alice|Bob')
+assert(fields.ao3_ratings[1]=='Mature' and fields.ao3_categories[2]=='F/F')
+local fallback=metadata.fromWork(old['/books/1.epub'].work)
+assert(table.concat(fallback.ao3_tags,'|')=='A, B|C' and fallback.ao3_authors[2]=='Bob')
+reload()
+assert(H.forks==forks+1 and loads==2,'Normalized cache must stay warm')
 for _,bytes in ipairs({'broken',require('string.buffer').encode({version=99,entries={}}),
         require('string.buffer').encode({version=1,entries={bad=true}})}) do
     local file=assert(io.open(filename,'wb'));file:write(bytes);file:close()
