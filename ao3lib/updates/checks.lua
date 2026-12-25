@@ -197,6 +197,21 @@ local function organizeUpdated(work)
     return latest
 end
 
+local function mergeProgress(chapters, old, read_all)
+    local by_id = {}
+    for __, chapter in ipairs(old.chapter_data or {}) do
+        if chapter.id then by_id[tostring(chapter.id)] = chapter end
+    end
+    for index, chapter in ipairs(chapters) do
+        local previous = chapter.id and by_id[tostring(chapter.id)]
+        local legacy = (old.chapter_data or {})[index]
+        if not previous and not chapter.id and legacy and not legacy.id and legacy.name == chapter.name then
+            previous = legacy
+        end
+        chapter.read = read_all or chapter.read or (previous and previous.read) or false
+    end
+end
+
 function M.apply(entry)
     if not entry.remote or not entry.local_work then return failure(_("Check this work before updating it.")) end
     local unchanged, err = sourceUnchanged(entry)
@@ -208,26 +223,11 @@ function M.apply(entry)
         end
         if not entry.remote.epub_link then return failure(_("Native EPUB download is not available yet.")) end
     end
-    local remote, old = entry.remote, History.get(entry.work.id) or util.tableDeepCopy(entry.work)
+    local remote = entry.remote
     local n = count(remote)
     local chapters = util.tableDeepCopy(remote.chapterData or {})
     if n and n > 1 and #chapters ~= n then
         return failure(_("AO3 chapter information is incomplete. Check this work again."))
-    end
-    local by_id = {}
-    for __, chapter in ipairs(old.chapter_data or {}) do
-        if chapter.id then by_id[tostring(chapter.id)] = chapter end
-    end
-    for index, chapter in ipairs(chapters) do
-        local previous = chapter.id and by_id[tostring(chapter.id)]
-        local legacy = (old.chapter_data or {})[index]
-        if not previous and not chapter.id and legacy and not legacy.id and legacy.name == chapter.name then
-            previous = legacy
-        end
-        chapter.read = previous and previous.read or false
-        if old.read and #(old.chapter_data or {}) == 0 and n and n == count(entry.local_work) then
-            chapter.read = true
-        end
     end
     -- Replace the EPUB atomically first; relocate it only after progress is saved.
     -- URL-only calls cannot invoke HTML fallback, even when globally enabled.
@@ -239,8 +239,16 @@ function M.apply(entry)
     then
         source = remote
     end
+    local old
     local response = require("ao3lib.ao3.client"):downloadEpub(source, entry.work.path, true, function()
-        return sourceUnchanged(entry)
+        local allowed, reason = sourceUnchanged(entry)
+        if not allowed then return nil, reason end
+        -- Capture progress after the transfer, while a failed check can still
+        -- abort the rename without disturbing the original file.
+        old = History.get(entry.work.id) or entry.work
+        local read_all = old.read and #(old.chapter_data or {}) == 0 and n and n == count(entry.local_work)
+        mergeProgress(chapters, old, read_all)
+        return true
     end)
     if not response.success then return failure(response.error, response) end
     local updated = util.tableDeepCopy(old)
@@ -305,6 +313,10 @@ function M.apply(entry)
             failure(T(_("The EPUB was updated, but its AO3 reading state could not be saved: %1"), tostring(save_err)))
         result.downloaded = true
         result.work = updated
+        -- Keep a baseline for reconciling later edits on retry. Chapter flags
+        -- are merged by ID, so the checkpoint only needs the new chapter map.
+        result.previous = require("ao3lib.core.table").shallowCopy(old)
+        result.previous.chapter_data = nil
         return result
     end
     local background = require("ao3lib.ao3.background")
@@ -334,7 +346,39 @@ function M.apply(entry)
     return { success = true, work = updated, missing_images = response.missing_images, move_error = move_err }
 end
 
+-- A restarted review can have a newer chapter map than history on disk.
+-- Keep changes made after the failed save, including reads on either map.
+local function recoverWork(entry)
+    local pending = util.tableDeepCopy(entry.work)
+    local current = History.get(pending.id)
+    if not current then return pending end
+    if current.path and current.path ~= pending.path then return nil, _("The local AO3 work no longer matches.") end
+    local previous = entry.failure and entry.failure.previous
+    local equal = require("ao3lib.core.table").deepEqual
+    for key, value in pairs(current) do
+        if key ~= "chapter_data" and key ~= "id" then
+            local edited = previous and not equal(value, previous[key])
+            if edited or (not previous and pending[key] == nil) then pending[key] = value end
+        end
+    end
+    mergeProgress(pending.chapter_data or {}, current)
+    return pending
+end
+
 function M.retrySave(session)
+    local pending = {}
+    for _, entry in ipairs(session.entries) do
+        if entry.status == "state_error" then
+            local unchanged, err = sourceUnchanged(entry)
+            if not unchanged then return nil, err end
+            local work, why = recoverWork(entry)
+            if not work then return nil, why end
+            pending[#pending + 1] = work
+        end
+    end
+    for _, work in ipairs(pending) do
+        History.update(work, true)
+    end
     local saved, err = History.save()
     if not saved then return nil, err end
     for __, entry in ipairs(session.entries) do
@@ -365,7 +409,7 @@ function M.new(works, previous)
     for __, work in pairs(works) do
         local old = prior[tostring(work.id)]
         if old and old.work.path == work.path and same(old.fingerprint, fingerprint(work.path)) then
-            old.work = work
+            if old.status ~= "state_error" then old.work = work end
             session.entries[#session.entries + 1] = old
         else
             session.entries[#session.entries + 1] = { work = work, status = "unchecked", selected = false }
