@@ -1,5 +1,6 @@
 -- Identify native AO3 downloads by the original-work link in their preface.
 -- Never infer identity from filenames, arbitrary body links, or history.
+local Archive = require("ao3lib.library.epub_archive")
 local logger = require("ao3lib.core.logger")
 local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
@@ -280,25 +281,11 @@ end
 
 local function scan(path)
     local started = logger.isPerformance() and logger.nowMs()
-    local rd
-    local ok, result = pcall(function()
-        rd = require("ffi/archiver").Reader:new()
-        if not rd:open(path) then error("Could not open EPUB archive") end
-        local count = 0
-        for _ in rd:iterate() do
-            count = count + 1
-            if count > 10000 then return end
-        end
-        if rd.err then error(rd.err) end
-        return M.scanReader(rd)
-    end)
-    if rd then pcall(function()
-        rd:close()
-    end) end
+    local result, err = Archive.read(path, M.scanReader)
     if started then
         scans, scan_ms = scans + 1, scan_ms + logger.nowMs() - started
     end
-    return ok and result or nil, ok
+    return result, err == nil
 end
 
 local function scheduleFlush()

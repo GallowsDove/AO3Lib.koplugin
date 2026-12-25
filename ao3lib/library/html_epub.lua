@@ -1,4 +1,5 @@
 -- Convert AO3's XHTML download without an external converter.
+local Archive = require("ao3lib.library.epub_archive")
 local XML = require("ao3lib.library.cleanup_xml")
 local M = {}
 local function escape(s)
@@ -280,7 +281,6 @@ function M.convert(html, path, id, fetch, base, progress)
     if progress then progress("Writing the EPUB…") end
     local Archiver = require("ffi/archiver")
     local writer = Archiver.Writer:new()
-    local reader
     local ok, err = pcall(function()
         assert(writer:open(path, "epub"), "Cannot create EPUB")
         assert(writer:setZipCompression("store"))
@@ -292,21 +292,12 @@ function M.convert(html, path, id, fetch, base, progress)
         writer:close()
         writer = nil
         if progress then progress("Verifying the EPUB…") end
-        reader = Archiver.Reader:new()
-        assert(reader:open(path), "Cannot verify converted EPUB")
-        for _ in reader:iterate() do
-        end
-        assert(not reader.err, reader.err)
-        local work = require("ao3lib.library.epub").scanReader(reader)
-        reader:close()
-        reader = nil
+        local work, read_err = Archive.read(path, require("ao3lib.library.epub").scanReader)
+        if read_err then error(read_err) end
         assert(work and tostring(work.id) == tostring(id), "Converted EPUB failed verification")
     end)
     if writer then pcall(function()
         writer:close()
-    end) end
-    if reader then pcall(function()
-        reader:close()
     end) end
     if not ok then
         os.remove(path)

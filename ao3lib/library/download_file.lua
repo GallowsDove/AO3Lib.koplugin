@@ -1,3 +1,4 @@
+local Archive = require("ao3lib.library.epub_archive")
 local _ = require("gettext")
 local T = require("ffi/util").template
 local TempFile = require("ao3lib.core.tempfile")
@@ -17,25 +18,12 @@ local function validEpub(partial)
     local check = io.open(partial, "rb")
     local signature = check and check:read(4)
     if check then check:close() end
-    local reader
-    local valid, is_epub = pcall(function()
-        if signature ~= "PK\003\004" then return false end
-        reader = require("ffi/archiver").Reader:new()
-        if not reader:open(partial) then return false end
-        local count = 0
-        for _ in reader:iterate() do
-            count = count + 1
-            if count > 10000 then return false end
-        end
-        if reader.err then return false end
+    if signature ~= "PK\003\004" then return false end
+    return Archive.read(partial, function(reader)
         return reader.entries["META-INF/container.xml"]
             and reader.entries.mimetype
             and reader:extractToMemory("mimetype") == "application/epub+zip"
     end)
-    if reader then pcall(function()
-        reader:close()
-    end) end
-    return valid and is_epub
 end
 
 -- The second return value permits fallback only for transfer or content failures.
