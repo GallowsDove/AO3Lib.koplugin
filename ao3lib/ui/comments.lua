@@ -85,6 +85,12 @@ end
 function M.show(owner,work,options)
     options=options or {}
     if Network.defer(function() M.show(owner,work,options) end) then return end
+    -- Library rows carry progress summaries. Fetch chapter names and IDs
+    -- only for the local work whose comments are being opened.
+    if work.path and #(work.chapter_data or {})==0 then
+        local saved=require('ao3lib.library.history').get(work.id)
+        if saved and saved.path==work.path then work.chapter_data=saved.chapter_data end
+    end
     owner=owner or {menu_stack={}}
     local function compose(state,comment)
         local chapter_name

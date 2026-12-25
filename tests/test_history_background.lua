@@ -140,6 +140,24 @@ assert(History.flushPending() and encoded[fs[path]]['5'] and reads==cold_reads+1
 package.loaded['ao3lib.library.history']=nil
 History=require('ao3lib.library.history')
 assert(History.get('5') and History.get('6') and reads==cold_reads+2)
+-- Progress reads are detached scalar snapshots, even when the file changes
+-- chapter count before the next update review.
+History.update({id='7',path='/7.epub',last_accessed='2026-12-01',tags={'Tag'},
+    chapter_data={{read=true},{read=false},{read=true}}},true)
+assert(History.flushPending())
+package.loaded['ao3lib.library.history']=nil
+History=require('ao3lib.library.history')
+local summary=History.getProgress(7,4)
+assert(summary.path=='/7.epub' and summary.last_accessed=='2026-12-01')
+assert(summary.total==4 and summary.chapters_read==2 and not summary.chapter_data and not summary.tags)
+summary.path='wrong'
+assert(History.getProgress('7').path=='/7.epub' and History.getProgress('7').total==3)
+assert(History.getProgress('7',2).chapters_read==1)
+assert(not History.getProgress('missing') and not History.getProgress('6').total)
+assert(History.metrics().full_reads==0 and History.metrics().progress_reads==6)
+History.markChapterAsRead('7',2)
+assert(History.getProgress('7').chapters_read==3 and summary.chapters_read==2)
+assert(History.get('7').chapter_data[2].read and History.metrics().full_reads==1)
 io,os=real_io,real_os
 print('PASS: zero page-turn serialization/I/O; immediate progress/revision; coalescing; stale worker/delete protection; reload safety; failed child/fork; close/suspend checkpoint')
 print('PASS: warm reader opens avoid history parsing; cache tracks background saves and external changes')

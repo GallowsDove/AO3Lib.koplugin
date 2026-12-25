@@ -83,15 +83,10 @@ function M.get(filepath, need_unread, fields)
     local result = require("ao3lib.core.table").shallowCopy(fields)
     local count = tonumber((fields.chapters or ""):match("^(%d+)/"))
 
-    local saved = require("ao3lib.library.history").get(fields.id) or {}
-    local chapters = saved.chapter_data
+    local saved = require("ao3lib.library.history").getProgress(fields.id, count)
     local unread
-    if type(chapters) == "table" and #chapters > 0 then
-        local n = count or #chapters
-        unread = 0
-        for i = 1, n do
-            if not chapters[i] or not chapters[i].read then unread = unread + 1 end
-        end
+    if saved and saved.total then
+        unread = saved.total - saved.chapters_read
     else
         -- Imported EPUBs have no chapter map. KOReader can still tell us
         -- whether the downloaded book was finished, without creating a sidecar.
@@ -104,7 +99,7 @@ function M.get(filepath, need_unread, fields)
                 local percent = tonumber(settings:readSetting("percent_finished"))
                 if status == "complete" or (percent and percent >= 1) then return 0 end
                 if percent then return count or 1 end
-            elseif saved.read then return 0
+            elseif saved and saved.read then return 0
             else return count or 1 end
         end)
         if ok then unread = value end

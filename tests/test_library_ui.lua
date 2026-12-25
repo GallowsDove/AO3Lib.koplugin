@@ -21,7 +21,13 @@ package.loaded['ao3lib.library.local_cache']={get=function() return snapshot end
     end,
     remove=function(_,id) if snapshot then snapshot[tostring(id)]=nil end end}
 local History=require('ao3lib.library.history')
+History.getProgress=function(id,count)
+    if id=='1' then return {chapters_read=1,total=count,read=true,last_accessed='2026-11-01'} end
+    if id=='2' then return {chapters_read=2,total=count,last_accessed='2026-11-21'} end
+end
+local full_reads=0
 History.get=function(id)
+    full_reads=full_reads+1
     if id=='1' then return {chapter_data={{read=true}},read=true,last_accessed='2026-11-01'} end
     if id=='2' then return {chapter_data={{read=true},{read=true}},last_accessed='2026-11-21'} end
 end
@@ -47,7 +53,8 @@ for _,row in ipairs(window.item_table) do assert(row.work,'Only work rows belong
 assert(window.item_table[1].text:find('12,345 words',1,true))
 assert(window.item_table[1].text:find('First  —  by Writer · Read',1,true),
     'Title, author and reading status must stay distinct when Menu normalizes newlines')
-assert(window.item_table[1].work.read and window.item_table[1].work.chapter_data[1].read)
+assert(window.item_table[1].work.read and not window.item_table[1].work.chapter_data)
+assert(full_reads==0,'Listing works must not copy full history records')
 assert(not window.item_table[1].text:find('chapters read',1,true),'Read works need no duplicate chapter count')
 assert(window.item_table[2].text:find(' · 2/3 chapters read · 34,567 words',1,true))
 assert(not window.item_table[2].text:find('Reading',1,true),'Chapter progress replaces the reading label')

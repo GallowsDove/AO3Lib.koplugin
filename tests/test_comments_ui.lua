@@ -53,7 +53,12 @@ Client.commentOnWork=function(_,content,id,chapter,parent)
 end
 local profile
 local owner={menu_stack={},showUserInfo=function(_,user,pseud) profile={user,pseud} end}
-local state=Comments.show(owner,work)
+local local_work={id=work.id,title=work.title,path='/book.epub',chapter_data={}}
+require('ao3lib.library.history').get=function(id)
+    assert(id==work.id)
+    return {path=local_work.path,chapter_data=work.chapter_data}
+end
+local state=Comments.show(owner,local_work)
 assert(state.window:onConsumeReaderTouch())
 local blocked=state.window.ges_events.ConsumeReaderTouch
 assert(blocked[1].ges=='tap' and blocked[2].ges=='hold' and blocked[3].ges=='hold_release')

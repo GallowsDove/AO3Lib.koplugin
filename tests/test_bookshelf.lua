@@ -12,7 +12,13 @@ stub('ao3lib.library.epub', {read=function(fp)
     return epubs[fp]
 end})
 stub('ao3lib.library.history', {
-    get=function(id) return saved[tostring(id)] end,
+    getProgress=function(id,count)
+        local work=saved[tostring(id)]
+        if not work then return end
+        local read=0
+        for _,chapter in ipairs(work.chapter_data) do if chapter.read then read=read+1 end end
+        return {total=count or #work.chapter_data,chapters_read=read}
+    end,
     revision=function() return revision end,
 })
 stub('docsettings', {

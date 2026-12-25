@@ -60,7 +60,7 @@ assert(table.concat(v,"|")=="6,000|9,000|3,000|6,000|3,000|2|2|1|1")
 local progress=0
 stub("ao3lib.library.history",{
     revision=function() return progress end,
-    get=function() return {chapter_data={{read=progress==0}}} end,
+    getProgress=function(_,count) return {total=count,chapters_read=progress==0 and 1 or 0} end,
 })
 v=render({"kudos","comments","bookmarks","hits"})
 assert(#v==6 and v.Works=="3")

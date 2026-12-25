@@ -117,8 +117,8 @@ assert(shown.buttons[5][1].checked_func())
 shown.buttons[1][1].callback()
 assert(menu.review_model.total==3 and menu.review_model.scope_label=='Author: Writer','Filter can be disabled without changing author')
 local history=require('ao3lib.library.history')
-local original_get=history.get
-history.get=function(id)
+local original_get=history.getProgress
+history.getProgress=function(id)
     if id=='a' then return {read=true} end
     if id=='b' then return {last_accessed='2024-01-01'} end
     if id=='d' then return {last_accessed='2026-01-01'} end
@@ -152,7 +152,7 @@ assert(isolated,'A filtered check must park a paused queue containing unrelated 
 service.pending,service.retry=original_pending,original_retry
 option(6)
 assert(menu.review_model.total==5 and menu.review_model.scope.text=='View options…')
-history.get=original_get
+history.getProgress=original_get
 menu:onCloseWidget()
 print('PASS: optional incomplete-only filter; complete/unfinished/unknown metadata; combined author scope; filtered group counts; completed works included by default')
 print('PASS: exact author/coauthor/fandom scopes; scoped checks, updates, counts and clearing; late cache merges; selection reset; stale Wi-Fi continuation ignored')

@@ -23,17 +23,24 @@ function M.new(saved)
         length=saved.length or 'all',sort=saved.sort or 'title'}
 end
 
+-- Keep derived counts out of work records passed to the update queue.
+local summaries=setmetatable({}, {__mode='k'})
 function M.withProgress(source)
-    local saved=require('ao3lib.library.history').get(source.id)
+    local count=tonumber((source.chapters or ''):match('^(%d+)/'))
+    local saved=require('ao3lib.library.history').getProgress(source.id,count)
     if not saved or (saved.path and saved.path~=source.path) then return source end
     local work=require('ao3lib.core.table').shallowCopy(source)
-    work.chapter_data=saved.chapter_data or work.chapter_data
+    summaries[work]=saved
     work.read=saved.read
     work.last_accessed=saved.last_accessed
     return work
 end
 
 local function progress(work)
+    local saved=summaries[work]
+    if saved and saved.total then
+        return saved.chapters_read==saved.total,saved.chapters_read,saved.total
+    end
     local chapters=work.chapter_data or {}
     local count=tonumber((work.chapters or ''):match('^(%d+)/'))
     if #chapters>0 then

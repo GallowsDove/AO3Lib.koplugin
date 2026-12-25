@@ -70,6 +70,7 @@ function M.report()
     local history = metrics("library.history")
     if history and history.loaded then
         add(_("Download history: %d works"), history.count)
+        add(_("History lookups: %d progress, %d full"), history.progress_reads, history.full_reads)
         add("%s", saveState(history))
     else
         add(_("Download history: %s"), unused)

@@ -8,6 +8,7 @@ local DownloadedFanfics = {}
 local history_file_path
 local downloaded_fanfics = {}
 local revision = 0
+local progress_reads, full_reads = 0, 0
 local progress_dirty, save_scheduled, worker
 local waiters = {}
 local startBackgroundSave
@@ -21,7 +22,8 @@ end
 function DownloadedFanfics.metrics()
     local count = 0
     for __ in pairs(downloaded_fanfics) do count = count + 1 end
-    return {loaded=loaded_stamp~=nil, count=count, dirty=progress_dirty, saving=worker~=nil}
+    return {loaded=loaded_stamp~=nil, count=count,
+        progress_reads=progress_reads, full_reads=full_reads, dirty=progress_dirty, saving=worker~=nil}
 end
 
 function DownloadedFanfics.revision() return revision end
@@ -242,7 +244,27 @@ end
 -- Saved state only; callers must establish file identity separately.
 function DownloadedFanfics.get(fanficId)
     ensureLoaded()
+    full_reads = full_reads + 1
     return deepcopy(downloaded_fanfics[tostring(fanficId)])
+end
+
+-- List and shelf lookups only need scalars. The EPUB's current chapter
+-- count can differ from the stored map after an external update.
+function DownloadedFanfics.getProgress(fanficId, count)
+    ensureLoaded()
+    progress_reads = progress_reads + 1
+    local work = downloaded_fanfics[tostring(fanficId)]
+    if not work then return end
+    local summary = {path=work.path, read=work.read, last_accessed=work.last_accessed}
+    local chapters = work.chapter_data
+    if type(chapters) == "table" and #chapters > 0 then
+        local total, read = count or #chapters, 0
+        for i = 1, math.min(total, #chapters) do
+            if chapters[i] and chapters[i].read then read = read + 1 end
+        end
+        summary.chapters_read, summary.total = read, total
+    end
+    return summary
 end
 
 -- Identity has already been verified from the EPUB. History contributes
