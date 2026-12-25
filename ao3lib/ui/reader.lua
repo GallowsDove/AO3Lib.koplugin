@@ -330,10 +330,19 @@ function FanficReader:initializeFromReaderUI(ui)
     -- Every entry point (Bookshelf, History, file manager, AO3) takes this
     -- path. Download history contributes progress only after EPUB identity.
     local path = ui.document and ui.document.file
+    local started = logger.isPerformance() and logger.nowMs()
+    local identified
     local ok, work = pcall(function()
         local epub = require("ao3lib.library.epub").read(path)
+        if started then identified = logger.nowMs() end
         if epub then return DownloadedFanfics.rememberLocal(epub) end
     end)
+    if started then
+        local finished = logger.nowMs()
+        identified = identified or finished
+        logger.perf("reader: ok=%s matched=%s identify_ms=%.2f history_ms=%.2f",
+            tostring(ok), tostring(ok and work~=nil), identified-started, finished-identified)
+    end
     if not ok then logger.warn("AO3 reader identification failed:", work); return end
     if not work then return end
     self.current_fanfic, self._reader_ui, self.is_showing = work, ui, true

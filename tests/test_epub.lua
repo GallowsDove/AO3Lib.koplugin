@@ -1,3 +1,4 @@
+package.loaded.logger={}
 -- Run from the plugin directory: luajit tests/test_epub.lua
 package.path = './?.lua;' .. package.path
 local function stub(name, value) package.loaded[name] = value end

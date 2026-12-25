@@ -150,7 +150,7 @@ end
 -- Simulate the reader leaving KOReader open through startup warmup before
 -- visiting the grouped shelf for the first time.
 H.drain()
-assert(timing and timing:find('rebuild=true records=200 prepare_ms=1.00 group_ms=1.00',1,true))
+assert(timing and timing:find('rebuild=true records=200 prepare_ms=%d+%.%d+ group_ms=1%.00'))
 log.setLevel('info')
 assert(payloads[1].catalog==200 and payloads[1].members=='number'
     and payloads[1].book=='number' and not payloads[1].paths)

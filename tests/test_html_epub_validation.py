@@ -8,6 +8,7 @@ import zipfile
 
 LUA = r'''
 package.path='./?.lua;'..package.path
+package.loaded.logger={}
 package.loaded['libs/libkoreader-lfs']={}
 package.loaded.util={trim=function(s) return (s:gsub('^%s+',''):gsub('%s+$','')) end}
 local html=[[<!DOCTYPE html><html><head><title>Example</title></head><body>

@@ -1,4 +1,5 @@
 -- Runtime extension owned by AO3Lib. Bookshelf files stay untouched.
+local logger = require("ao3lib.core.logger")
 local Metadata = require("ao3lib.bookshelf.metadata")
 local _ = require("gettext")
 local M = {}
@@ -136,8 +137,11 @@ function M.install()
         return out
     end
     local function counts(dim, filter, source)
+        local started = logger.isPerformance() and logger.nowMs()
         local candidates = records(source)
+        local listed = started and logger.nowMs()
         if filter and Filter.isActive(filter) then candidates = Repo.applyFilter(candidates, filter) end
+        local filtered = started and logger.nowMs()
         local out, seen = {}, {}
         for __, book in ipairs(candidates) do
             if book.filepath and not seen[book.filepath] then
@@ -148,6 +152,10 @@ function M.install()
                     if not counted[value] then out[value] = (out[value] or 0)+1; counted[value] = true end
                 end
             end
+        end
+        if started then
+            logger.perf("filter counts: dimension=%s candidates=%d list_ms=%.2f filter_ms=%.2f count_ms=%.2f",
+                dim, #candidates, listed-started, filtered-listed, logger.nowMs()-filtered)
         end
         return out
     end

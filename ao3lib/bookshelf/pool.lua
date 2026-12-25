@@ -1,4 +1,5 @@
 -- Local candidate pool and filter picker shared by Bookshelf cards.
+local logger = require("ao3lib.core.logger")
 local _ = require("gettext")
 local M = {}
 local source = {kind="ao3_downloaded"}
@@ -66,10 +67,18 @@ local function onShelf(books, chip)
 end
 
 function M.books(chip, filter)
+    local started = logger.isPerformance() and logger.nowMs()
     local Repo = require("lib/bookshelf_book_repository")
     local books = require("lib/bookshelf_sources").list(source.kind, source) or {}
+    local listed = started and logger.nowMs()
+    local total = started and #books
     if chip then books = onShelf(books, chip) end
-    return Repo.applyFilter(books, filter)
+    if not started then return Repo.applyFilter(books, filter) end
+    local selected = logger.nowMs()
+    local matches = Repo.applyFilter(books, filter)
+    logger.perf("widget pool: books=%d selected=%d matches=%d list_ms=%.2f shelf_ms=%.2f filter_ms=%.2f",
+        total, #books, #matches, listed-started, selected-listed, logger.nowMs()-selected)
+    return matches
 end
 
 function M.edit(ctx, dialog, filters, update, reopen)

@@ -1,5 +1,6 @@
 -- Identify native AO3 downloads by the original-work link in their preface.
 -- Never infer identity from filenames, arbitrary body links, or history.
+local logger = require("ao3lib.core.logger")
 local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
 local Roots = require("ao3lib.library.roots")
@@ -213,7 +214,19 @@ function M.scanReader(rd)
     end
 end
 
+-- Snapshot process totals so overlapping measurements never reset one another.
+local checks, stats, check_ms, copies, copy_ms, scans, scan_ms = 0, 0, 0, 0, 0, 0, 0
+function M.profile(scope)
+    if not logger.isPerformance() then return end
+    local c, s, t, n, d, a, r = checks, stats, check_ms, copies, copy_ms, scans, scan_ms
+    return function()
+        logger.perf("epub: scope=%s checks=%d stats=%d validation_ms=%.2f copies=%d copy_ms=%.2f scans=%d scan_ms=%.2f",
+            scope, checks-c, stats-s, check_ms-t, copies-n, copy_ms-d, scans-a, scan_ms-r)
+    end
+end
+
 local function scan(path)
+    local started = logger.isPerformance() and logger.nowMs()
     local rd
     local ok, result = pcall(function()
         rd = require("ffi/archiver").Reader:new()
@@ -227,16 +240,26 @@ local function scan(path)
         return M.scanReader(rd)
     end)
     if rd then pcall(function() rd:close() end) end
+    if started then scans, scan_ms = scans+1, scan_ms+logger.nowMs()-started end
     return ok and result or nil, ok
 end
 
 local function getCache()
     if cache then return cache end
+    local started = logger.isPerformance() and logger.nowMs()
+    local heap = started and collectgarbage("count")
     local ok, value = pcall(function()
         settings = require("luasettings"):open(require("datastorage"):getDataDir() .. "/cache/ao3_epubs.lua")
         return settings:readSetting("preface_v1", {})
     end)
     cache = ok and type(value) == "table" and value or {}
+    if started then
+        local elapsed, delta = logger.nowMs()-started, collectgarbage("count")-heap
+        local counts = M.metrics()
+        local bytes = settings and settings.file and lfs.attributes(settings.file, "size")
+        logger.perf("epub load: ok=%s bytes=%d works=%d other=%d load_ms=%.2f heap_delta_kib=%.1f",
+            tostring(ok), tonumber(bytes) or 0, counts.works, counts.other, elapsed, delta)
+    end
     return cache
 end
 
@@ -249,7 +272,9 @@ function M.flush()
     flush_scheduled = false
     cache_revision=cache_revision+1
     if cache_dirty and settings then
+        local started = logger.isPerformance() and logger.nowMs()
         local ok = pcall(function() settings:saveSetting("preface_v1", cache); settings:flush() end)
+        if started then logger.perf("epub checkpoint: ok=%s elapsed_ms=%.2f", tostring(ok), logger.nowMs()-started) end
         if ok then cache_dirty = false end
     end
 end
@@ -281,10 +306,12 @@ function M.flushAsync()
     local revision=cache_revision
     cache_worker=true
     Background.run(function()
+        local started=logger.isPerformance() and logger.nowMs()
         local data={}
         for key,value in pairs(settings.data or {}) do data[key]=value end
         data.preface_v1=cache
         local bytes='return '..require('dump')(data)..'\n'
+        local serialized=started and logger.nowMs()
         local file,open_err=io.open(staging,'wb')
         assert(file,open_err)
         local wrote,write_err=file:write(bytes)
@@ -293,6 +320,10 @@ function M.flushAsync()
         if ffiutil.fsyncOpenedFile then ffiutil.fsyncOpenedFile(file) end
         local closed,close_err=file:close()
         assert(closed,close_err)
+        if started then
+            logger.perf("epub save: bytes=%d serialize_ms=%.2f write_sync_ms=%.2f",
+                #bytes,serialized-started,logger.nowMs()-serialized)
+        end
         return true
     end,function(value,why)
         cache_worker=nil
@@ -321,30 +352,46 @@ function M.invalidate(path, defer)
         else M.flush() end
     end
 end
+local function copyWork(entry)
+    local started = logger.isPerformance() and logger.nowMs()
+    local work = util.tableDeepCopy(entry.work)
+    if started then copies, copy_ms = copies+1, copy_ms+logger.nowMs()-started end
+    return work
+end
+
 -- Return indexed works without checking the filesystem. Callers validate in a
 -- worker so temporarily inaccessible storage does not erase the index.
 -- Include older positive entries as seeds: the worker re-inspects their EPUBs
 -- when cached() rejects the old metadata version, without a directory rescan.
 function M.indexWorks(roots)
+    local started = logger.isPerformance() and logger.nowMs()
+    local report = M.profile("index")
     local out,normalized={},Roots.normalize(roots)
     for path,entry in pairs(getCache()) do
         if type(entry)=="table" and type(entry.work)=="table" and entry.work.id
                 and Roots.contains(normalized,path) then
-            local work=util.tableDeepCopy(entry.work);work.path=path
+            local work=copyWork(entry);work.path=path
             out[tostring(work.id)]=work
         end
     end
+    if report then report() end
+    if started then logger.perf("epub indexWorks: elapsed_ms=%.2f", logger.nowMs()-started) end
     return out
 end
 
 local function current(path, entry, stat)
+    local started = logger.isPerformance() and logger.nowMs()
+    if started and not stat then stats = stats+1 end
     stat=stat or lfs.attributes(path)
-    return stat and stat.mode=="file" and entry and (not entry.work or entry.metadata_version==METADATA_VERSION)
+    local valid = stat and stat.mode=="file" and entry and (not entry.work or entry.metadata_version==METADATA_VERSION)
         and entry.size==stat.size and entry.mtime==stat.modification and entry.change==stat.change
+    if started then checks, check_ms = checks+1, check_ms+logger.nowMs()-started end
+    return valid
 end
 -- Shelf workers validate each candidate with cached() as they build records.
 -- Keep only paths here so a large library needs no second copy of every work.
 function M.candidatePaths(roots)
+    local started = logger.isPerformance() and logger.nowMs()
     local out,normalized={},Roots.normalize(roots)
     for path,entry in pairs(getCache()) do
         if type(entry)=="table" and entry.work and entry.metadata_version==METADATA_VERSION
@@ -352,11 +399,12 @@ function M.candidatePaths(roots)
             out[#out+1]=path
         end
     end
+    if started then logger.perf("epub candidatePaths: elapsed_ms=%.2f", logger.nowMs()-started) end
     return out
 end
 local function result(path,entry)
     if not entry or not entry.work then return end
-    local work=util.tableDeepCopy(entry.work)
+    local work=copyWork(entry)
     work.path=path
     if work.title=="" then work.title=path:match("([^/]+)$") end
     return work
@@ -408,12 +456,13 @@ end
 
 function M.read(path, stat)
     if type(path) ~= "string" or not path:lower():match("%.epub$") then return end
+    local started = logger.isPerformance() and logger.nowMs()
+    if started and not stat then stats = stats+1 end
     stat = stat or lfs.attributes(path)
+    if started then check_ms = check_ms+logger.nowMs()-started end
     if not stat or stat.mode ~= "file" then return end
-    local entries = getCache()
-    local entry = entries[path]
-    if not entry or (entry.work and entry.metadata_version ~= METADATA_VERSION)
-            or entry.size ~= stat.size or entry.mtime ~= stat.modification or entry.change ~= stat.change then
+    local entry = getCache()[path]
+    if not current(path, entry, stat) then
         misses = misses + 1
         local work, ok = scan(path)
         if not ok then failures = failures + 1; return end -- Retry transient archive failures.

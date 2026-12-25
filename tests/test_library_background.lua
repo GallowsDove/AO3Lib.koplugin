@@ -8,7 +8,7 @@ for i=1,30 do
 end
 fs['/books']={mode='directory'}
 local clock,cost=0,0
-package.loaded['ui/time']={monotonic=function() return clock end,
+package.loaded['ui/time']={to_us=function(t) return t*1000 end,monotonic=function() return clock end,
     ms=function(t) return t end,to_ms=function(t) return t end}
 local closed=0
 package.loaded['libs/libkoreader-lfs']={attributes=function(p,key)
@@ -80,9 +80,12 @@ lfs.symlinkattributes=function(path)
     if path=='/books/2.epub' then return {mode='link'} end
     return symlinkattributes(path)
 end
-local timing
+local timing,epub_timing
 local logger=require('ao3lib.core.logger')
-package.loaded.logger.dbg=function(line) timing=line end
+package.loaded.logger.dbg=function(line)
+    timing=line
+    if line:find('AO3 PERF epub:',1,true) then epub_timing=line end
+end
 logger.setLevel('debug')
 before=H.forks
 Library.scan({'/books'},function(works) final=works end,nil,{read_only=true});H.drain()
@@ -90,10 +93,12 @@ assert(H.forks==before,'Warm scans must not spawn an EPUB parser')
 assert(final['2'] and #lookups==1 and lookups[1]=='/books/2.epub')
 assert(timing:find('batches=1 epubs=30 queued=0'),'Fast cached entries should share one batch')
 assert(timing:find('walk=0ms worker_wait=0ms'))
+assert(not epub_timing)
 logger.setLevel('performance')
 Library.scan({'/books'},function(works) final=works end,nil,{read_only=true})
 clock=clock+18
 H.drain()
+assert(epub_timing:find('scope=discovery checks=30 stats=1',1,true),epub_timing)
 assert(timing:find('AO3 PERF discovery:',1,true) and timing:find('scheduled_wait_ms=18 max_wait_ms=18',1,true))
 logger.setLevel('info')
 lfs.attributes,lfs.symlinkattributes=attributes,symlinkattributes

@@ -1,3 +1,4 @@
+package.loaded.logger={}
 -- Run from the plugin directory: luajit tests/test_html_epub.lua
 package.path='./?.lua;'..package.path
 package.loaded['libs/libkoreader-lfs']={}

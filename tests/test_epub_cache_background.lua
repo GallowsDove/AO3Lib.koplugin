@@ -33,6 +33,13 @@ package.loaded.dump=function(data)
     out[#out+1]='}}';return table.concat(out)
 end
 local Epub=require('ao3lib.library.epub')
+local log=require('ao3lib.core.logger')
+assert(not Epub.profile('disabled'))
+local lines,clock={},0
+package.loaded.logger.dbg=function(line) lines[#lines+1]=line end
+package.loaded['ui/time']={monotonic=function() clock=clock+1000;return clock end,to_us=function(t) return t end}
+log.setLevel('performance')
+local report=Epub.profile('test')
 local function accept(path,id)
     local stat=stats[path]
     assert(Epub.accept{path=path,size=stat.size,mtime=stat.modification,change=stat.change,
@@ -43,6 +50,9 @@ assert(Epub.isCurrent('/books/1.epub'))
 stats['/books/1.epub'].change=3
 assert(not Epub.isCurrent('/books/1.epub'))
 stats['/books/1.epub'].change=1
+report()
+assert(lines[1]:find('AO3 PERF epub load: ok=true bytes=0 works=0 other=0',1,true))
+assert(lines[2]:find('scope=test checks=3 stats=3 validation_ms=3.00 copies=1 copy_ms=1.00',1,true))
 H.tick() -- start first serialization worker
 assert(H.forks==1 and not io.open(filename,'r'))
 accept('/books/2.epub','2') -- supersede the in-flight snapshot
@@ -55,6 +65,9 @@ Epub.invalidate('/books/1.epub',true);H.tick()
 accept('/books/1.epub','1')
 allow_parent=true;Epub.flush();allow_parent=false
 H.drain()
+local output=table.concat(lines,'\n')
+assert(output:find('AO3 PERF epub checkpoint: ok=true',1,true))
+assert(output:find('AO3 PERF background: pid=%d+ bytes=%d+ spawn_ms='))
 saved=assert(dofile(filename)).preface_v1
 assert(saved['/books/1.epub'] and saved['/books/2.epub'],'Stale worker overwrote an explicit checkpoint')
 os.remove(filename);assert(os.execute('rmdir '..root)==0,'Temporary cache files leaked')

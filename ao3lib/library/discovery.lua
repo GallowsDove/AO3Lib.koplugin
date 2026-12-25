@@ -20,6 +20,7 @@ function M.scan(roots, done, cancelled, options)
     local started=logger.isDebug() and now()
     local active, waiting, batches, epubs, queued=0, 0, 0, 0, 0
     local profiling=logger.isPerformance()
+    local report=profiling and Epub.profile and Epub.profile("discovery")
     local scheduled_at,scheduled,longest_gap,longest_batch,importing=started,0,0,0,0
     local stopped=false
     local function invalid() return stopped or (cancelled and cancelled()) end
@@ -57,6 +58,7 @@ function M.scan(roots, done, cancelled, options)
                 batches,epubs,queued,time.to_ms(elapsed),time.to_ms(active),time.to_ms(waiting),
                 time.to_ms(elapsed-active-waiting)))
             if profiling then
+                if report then report() end
                 logger.perf("discovery: batches=%d epubs=%d total_ms=%d walk_ms=%d max_batch_ms=%d scheduled_wait_ms=%d max_wait_ms=%d worker_wait_ms=%d import_ms=%d",
                     batches,epubs,time.to_ms(elapsed),time.to_ms(active),time.to_ms(longest_batch),
                     time.to_ms(scheduled),time.to_ms(longest_gap),time.to_ms(waiting),time.to_ms(importing))
@@ -128,11 +130,13 @@ function M.scan(roots, done, cancelled, options)
         if #uncached>0 then
             local submitted=started and now()
             Background.run(function()
+                local inspected=profiling and Epub.profile and Epub.profile("inspect")
                 local entries={}
                 for _,path in ipairs(uncached) do
                     local entry=Epub.inspect(path)
                     if entry then entries[#entries+1]=entry end
                 end
+                if inspected then inspected() end
                 return entries
             end,function(entries,err)
                 if started then waiting=waiting+(now()-submitted) end

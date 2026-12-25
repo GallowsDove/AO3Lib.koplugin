@@ -1,4 +1,5 @@
 -- Fork CPU/network work; only the parent may publish results or update widgets.
+local logger = require("ao3lib.core.logger")
 local ffiutil = require('ffi/util')
 local M = {}
 local CANCELLED = {}
@@ -24,11 +25,13 @@ local function readResult(path)
     local size=f:seek('end');f:seek('set',0)
     if not size or size>64*1024*1024 then f:close();error('Background result exceeds size limit') end
     local bytes=f:read('*a');f:close()
-    return require('string.buffer').decode(bytes)
+    local read=logger.isPerformance() and logger.nowMs()
+    return require('string.buffer').decode(bytes),size,read
 end
 function M.run(task,done,options)
     options=options or {}
     local UI=require('ui/uimanager')
+    local started=logger.isPerformance() and logger.nowMs()
     local job={}
     local path,err=require('ao3lib.core.tempfile').reserve()
     if not path then
@@ -82,6 +85,7 @@ function M.run(task,done,options)
     end
     job.pid=pid
     local last_progress
+    local spawned_at=started and logger.nowMs()
     poll=function()
         if not job.cancelled and options.valid and not options.valid() then job:cancel() end
         if not job.cancelled and options.on_progress then
@@ -94,10 +98,17 @@ function M.run(task,done,options)
         if not ffiutil.isSubProcessDone(pid) then UI:scheduleIn(0.1,poll);return end
         job.finished=true
         if job.cancelled then clean();return end
-        local ok,result=pcall(readResult,result_path)
+        local finished=started and logger.nowMs()
+        local ok,result,size,read=pcall(readResult,result_path)
+        local decoded=started and logger.nowMs()
         -- Consumers may atomically move a staged download before cleanup.
         if ok and type(result)=='table' and result.ok then deliver(result.value)
         else deliver(nil,ok and type(result)=='table' and result.error or 'The background worker did not return a valid result.') end
+        if started then
+            read=read or decoded
+            logger.perf("background: pid=%s bytes=%d spawn_ms=%.2f wait_ms=%.2f read_ms=%.2f decode_ms=%.2f callback_ms=%.2f",
+                tostring(pid),size or 0,spawned_at-started,finished-spawned_at,read-finished,decoded-read,logger.nowMs()-decoded)
+        end
         clean()
     end
     UI:scheduleIn(0.1,poll)

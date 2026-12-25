@@ -1,5 +1,6 @@
 -- Local AO3 shelves. Discovery is incremental and read-only; Bookshelf keeps
 -- ownership of filtering, sorting, cover loading and opening local files.
+local logger = require("ao3lib.core.logger")
 local _ = require("gettext")
 local Roots = require("ao3lib.library.roots")
 local Epub = require("ao3lib.library.epub")
@@ -182,37 +183,59 @@ local function byTitle(a,b)
 end
 
 local function buildRecords(bootstrap_paths)
+    local started=logger.isPerformance() and logger.nowMs()
+    local report=started and Epub.profile and Epub.profile("catalog")
+    local epub_ms,native_ms,fields_ms=0,0,0
     local out, seen, paths={}, {}, {}
     for i,path in ipairs(bootstrap_paths or state.paths) do paths[i]=path end
     table.sort(paths)
+    local sorted=started and logger.nowMs()
     local read=bootstrap_paths and Epub.cached or Epub.read
     for __,path in ipairs(paths) do
+        local mark=started and logger.nowMs()
         local ok, work=pcall(read,path)
+        if started then epub_ms=epub_ms+logger.nowMs()-mark end
         if ok and work and not seen[tostring(work.id)] then
             seen[tostring(work.id)]=true
             local defaults={title=work.title,authors=work.authors or {work.author or _("Anonymous")},
                 description=work.summary,lang=work.language}
+            if started then mark=logger.nowMs() end
             local record=nativeRecord(path,defaults)
+            if started then
+                local now=logger.nowMs()
+                native_ms,mark=native_ms+now-mark,now
+            end
             record._ao3_defaults=defaults
             record._ao3_fields=Metadata.fromWork(work)
+            if started then fields_ms=fields_ms+logger.nowMs()-mark end
             out[#out+1]=record
         end
     end
+    local built=started and logger.nowMs()
     table.sort(out,byTitle)
+    if started then
+        logger.perf("catalog: bootstrap=%s paths=%d records=%d paths_ms=%.2f epub_ms=%.2f native_ms=%.2f fields_ms=%.2f sort_ms=%.2f",
+            tostring(bootstrap_paths~=nil),#paths,#out,sorted-started,epub_ms,native_ms,fields_ms,logger.nowMs()-built)
+        if report then report() end
+    end
     return out
 end
 
 -- Run in the worker. Send only changed Bookshelf fields back to the UI.
 local function refreshRecords(catalog,paths)
+    local started=logger.isPerformance() and logger.nowMs()
+    local checked,changed=0,0
     local changes={}
     for i,old in ipairs(catalog) do
         if not paths or paths[old.filepath] then
             local record=nativeRecord(old.filepath,old._ao3_defaults)
             local native=copy(old)
             native._ao3_defaults,native._ao3_fields=nil,nil
-            if not same(native,record) then changes[i]=record end
+            checked=checked+1
+            if not same(native,record) then changes[i]=record;changed=changed+1 end
         end
     end
+    if started then logger.perf("catalog refresh: checked=%d changed=%d elapsed_ms=%.2f",checked,changed,logger.nowMs()-started) end
     return changes
 end
 

@@ -1,5 +1,6 @@
 -- Run from the plugin directory: luajit tests/test_bookshelf_random.lua
 package.path = './?.lua;' .. package.path
+package.loaded.logger={}
 local function stub(name,value) package.loaded[name]=value end
 local function identity(v) return v end
 local store, jobs, shown, books = {}, {}, nil, {}
