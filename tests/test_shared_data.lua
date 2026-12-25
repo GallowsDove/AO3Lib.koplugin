@@ -18,6 +18,15 @@ local shallow = Tables.shallowCopy(original)
 assert(shallow ~= original and shallow.first == shared and shallow.self == original)
 assert(next(Tables.shallowCopy(nil)) == nil)
 
+local snapshot = {books={{id='1', finished=false}}, tags={'A', 'B'}}
+local updated = Tables.deepCopy(snapshot)
+assert(Tables.deepEqual(snapshot, updated))
+updated.books[1].finished = nil
+assert(not Tables.deepEqual(snapshot, updated) and not Tables.deepEqual(updated, snapshot))
+updated.books[1].finished = true
+assert(not Tables.deepEqual(snapshot, updated))
+assert(not Tables.deepEqual({tags={}}, {tags=false}))
+
 package.loaded.util = {trim=function(text) return text:match('^%s*(.-)%s*$') end}
 local Fields = require('ao3lib.library.fields')
 local stored = Fields.list('Smith, John')

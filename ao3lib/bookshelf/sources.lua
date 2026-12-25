@@ -5,6 +5,7 @@ local _ = require("gettext")
 local Roots = require("ao3lib.library.roots")
 local Epub = require("ao3lib.library.epub")
 local Metadata = require("ao3lib.bookshelf.metadata")
+local deepEqual = require("ao3lib.core.table").deepEqual
 local M = {}
 local ids = {"ao3_downloaded", "ao3_authors", "ao3_fandoms"}
 local groups = {ao3_authors={key="ao3_authors", kind="author"},
@@ -29,13 +30,6 @@ end
 local function trace(...)
     local ok,logger=pcall(require,"ao3lib.core.logger")
     if ok and logger.info then logger.info("AO3 shelf:",...) end
-end
-local function same(a,b)
-    if type(a)~=type(b) then return false end
-    if type(a)~="table" then return a==b end
-    for k,v in pairs(a) do if not same(v,b[k]) then return false end end
-    for k in pairs(b) do if a[k]==nil then return false end end
-    return true
 end
 local function notify()
     if not Sources.revision and Repo and Repo.cacheEpoch and Repo.invalidateBookCache then
@@ -92,7 +86,7 @@ local function ensureScan(force, done)
         -- until a scan covering the change has completed.
         if state.dirty then return ensureScan(force) end
         publish(works)
-        local changed=force or not same(state.works,works)
+        local changed=force or not deepEqual(state.works,works)
         -- The first scan has no previous discovery snapshot. Compare it to
         -- the warm catalog instead, unless EPUB metadata changed mid-scan.
         if initial and cache and not force and not err and epub_revision
@@ -238,7 +232,7 @@ local function refreshRecords(catalog,paths)
             local native=copy(old)
             native._ao3_defaults,native._ao3_fields=nil,nil
             checked=checked+1
-            if not same(native,record) then changes[i]=record;changed=changed+1 end
+            if not deepEqual(native,record) then changes[i]=record;changed=changed+1 end
         end
     end
     if started then logger.perf("catalog refresh: checked=%d changed=%d elapsed_ms=%.2f",checked,changed,logger.nowMs()-started) end

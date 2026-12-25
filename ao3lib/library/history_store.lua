@@ -2,6 +2,7 @@
 local buffer = require("string.buffer")
 local Fields = require("ao3lib.library.fields")
 local logger = require("ao3lib.core.logger")
+local deepEqual = require("ao3lib.core.table").deepEqual
 local M = {}
 local VERSION = 1
 
@@ -62,14 +63,6 @@ function M.read(path, legacy)
     return history
 end
 
-local function same(a, b)
-    if type(a) ~= "table" then return a == b end
-    if type(b) ~= "table" then return false end
-    for k, v in pairs(a) do if not same(v, b[k]) then return false end end
-    for k in pairs(b) do if a[k] == nil then return false end end
-    return true
-end
-
 function M.write(works, destination, temporary, migrating)
     local started = logger.isPerformance() and logger.nowMs()
     local ok, content = pcall(buffer.encode, {version=VERSION, works=works})
@@ -82,7 +75,7 @@ function M.write(works, destination, temporary, migrating)
     if migrating then
         -- Verify the on-disk round trip before the parent can publish it.
         local restored, why = M.read(temporary, false)
-        if not restored or not same(works, restored) then
+        if not restored or not deepEqual(works, restored) then
             os.remove(temporary)
             return nil, why or "History migration verification failed"
         end

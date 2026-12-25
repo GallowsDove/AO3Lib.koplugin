@@ -62,6 +62,16 @@ slow=false;result=nil
 Network.schedule(0,function() result=Client:searchForUsers(origin.input) end)
 H.drain()
 assert(result.success,'Legacy delayed menu callbacks must keep a network continuation')
+-- A worker session check must notify the loaded cache in the parent.
+local observed
+package.loaded['ao3lib.ao3.mute_cache']={observeSession=function(status)
+    assert(not H.inChild() and not observed)
+    observed=status
+end}
+Network.run(function() result=Client:GetSessionStatus() end)
+H.drain()
+assert(observed==result and not result.success)
+package.loaded['ao3lib.ao3.mute_cache']=nil
 -- Account POSTs are attempted only once, including an error response.
 Client.GetSessionStatus=function() return {success=true,logged_in=true} end
 Client.requestAO3Token=function() return {success=true,token='token'} end

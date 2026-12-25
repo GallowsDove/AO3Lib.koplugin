@@ -1,4 +1,4 @@
--- Copy policies shared by settings, saved metadata and Bookshelf snapshots.
+-- Table helpers shared by settings, saved metadata and Bookshelf snapshots.
 local M = {}
 
 function M.shallowCopy(value)
@@ -17,6 +17,19 @@ function M.deepCopy(value, seen)
         result[M.deepCopy(key, seen)] = M.deepCopy(item, seen)
     end
     return setmetatable(result, M.deepCopy(getmetatable(value), seen))
+end
+
+-- Compare plain, acyclic data such as persisted records and shelf snapshots.
+function M.deepEqual(a, b)
+    if rawequal(a, b) then return true end
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    for key, value in pairs(a) do
+        if not M.deepEqual(value, b[key]) then return false end
+    end
+    for key in pairs(b) do
+        if a[key] == nil then return false end
+    end
+    return true
 end
 
 return M

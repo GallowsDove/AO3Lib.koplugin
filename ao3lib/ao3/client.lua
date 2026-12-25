@@ -506,8 +506,9 @@ function AO3LibClient:searchByParameters(parameters, page_no)
 end
 
 local function tagPath(tag_name)
-    if type(tag_name)~='string' or not tag_name:find('%S') then return nil end
-    return '/tags/'..encodeHelper:urlEncode(tag_name:gsub('/', '*s*'):gsub('&', '*a*'):gsub('%.', '*d*'))..'/works'
+    if type(tag_name) ~= "string" or not tag_name:find("%S") then return nil end
+    local escaped = tag_name:gsub("/", "*s*"):gsub("&", "*a*"):gsub("%.", "*d*")
+    return "/tags/" .. encodeHelper:urlEncode(escaped) .. "/works"
 end
 
 local function favoriteTags(status,root,silent)
@@ -632,15 +633,9 @@ function AO3LibClient:searchByTag(tag_name, sort_by, page_no)
     logger.dbg("AO3Lib.koplugin: Executing work search by tag: " .. tostring(tag_name) .. ", page no: " .. tostring(page_no))
     local sort_column = sort_by or "revised_at"
 
-    local encoded_tag_name = tag_name
-        :gsub("/", "*s*")
-        :gsub("&", "*a*")
-        :gsub("%.", "*d*")
-
-    encoded_tag_name = encodeHelper:urlEncode(encoded_tag_name)
-
-    local AO3URL = Config:readSetting("AO3_domain")
-    local url = T("%1/tags/%2/works?page=%3&work_search[sort_column]=%4", AO3URL, encoded_tag_name, page, sort_column)
+    local path = tagPath(tag_name)
+    if not path then return {success=false, error="Invalid tag name."} end
+    local url = getAO3URL() .. path .. T("?page=%1&work_search[sort_column]=%2", page, sort_column)
 
     local request_result, root = Http.getHTML(HTTPQueryHandler, url)
 
@@ -2737,16 +2732,32 @@ local payloads = {
     getUsersSeriesBookmark = "bookmark_data",
 }
 
+-- Account actions must not load caches that the UI has not used yet.
+local accountCaches = {"ao3lib.ao3.favorite_cache", "ao3lib.ao3.mute_cache"}
+local function notifyAccountCaches(method, ...)
+    for _, module in ipairs(accountCaches) do
+        local cache = package.loaded[module]
+        if cache then cache[method](...) end
+    end
+end
+
+local function observeSessionResult(name, result)
+    if name == "GetSessionStatus" then
+        notifyAccountCaches("observeSession", result)
+    elseif name == "startLoggedInSession" and result.success then
+        local favorites = package.loaded["ao3lib.ao3.favorite_cache"]
+        if favorites then favorites.ensure() end
+    end
+    return result
+end
+
 -- Every public operation has the same failure contract, including malformed
 -- HTML/JSON, changed selectors, and network-library exceptions. Never let an
 -- unexpected server response unwind KOReader's event loop.
 for name, operation in pairs(AO3LibClient) do
     AO3LibClient[name] = function(...)
         if name=='startLoggedInSession' or name=='endLoggedInSession' then
-            local cache=package.loaded['ao3lib.ao3.favorite_cache']
-            if cache then cache.invalidate() end
-            local mutes=package.loaded['ao3lib.ao3.mute_cache']
-            if mutes then mutes.invalidate() end
+            notifyAccountCaches("invalidate")
         end
         local Background = require("ao3lib.ao3.background")
         if not HTTPQueryHandler.in_worker and Background.available() then
@@ -2815,17 +2826,7 @@ for name, operation in pairs(AO3LibClient) do
                 AO3LibClient.recovering_auth = nil
                 if not ok then error(authenticated,0) end
             end
-            if name=='GetSessionStatus' then
-                local cache=package.loaded['ao3lib.ao3.favorite_cache']
-                if cache then cache.observeSession(result) end
-                local mutes=package.loaded['ao3lib.ao3.mute_cache']
-                if mutes then mutes.observeSession(result) end
-            end
-            if name=='startLoggedInSession' and result.success then
-                local cache=package.loaded['ao3lib.ao3.favorite_cache']
-                if cache then cache.ensure() end
-            end
-            return result
+            return observeSessionResult(name, result)
         end
         local ok, result = pcall(operation, ...)
         local payload = payloads[name]
@@ -2835,17 +2836,7 @@ for name, operation in pairs(AO3LibClient) do
             return { success = false, unexpected_response = true, error = "AO3 returned an unexpected response. The site may be unavailable or its page format may have changed. Please try again later." }
         end
         if not result.success and type(result.error) ~= "string" then result.error = "AO3 request failed. Please try again later." end
-        if name=='GetSessionStatus' then
-            local cache=package.loaded['ao3lib.ao3.favorite_cache']
-            if cache then cache.observeSession(result) end
-            local mutes=package.loaded['ao3lib.ao3.mute_cache']
-            if mutes then mutes.observeSession(result) end
-        end
-        if name=='startLoggedInSession' and result.success then
-            local cache=package.loaded['ao3lib.ao3.favorite_cache']
-            if cache then cache.ensure() end
-        end
-        return result
+        return observeSessionResult(name, result)
     end
 end
 

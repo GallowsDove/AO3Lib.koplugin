@@ -126,7 +126,11 @@ assert(Client:getWorkMetadata('123').retry_later)
 enqueue(response(200,'unexpected search page'))
 fails(Client:searchForUsers('Writer'),'unexpected response')
 enqueue(response(200,'SEARCH'))
-assert(Client:searchByTag('tag','title').success)
+assert(Client:searchByTag('A/B & C.D','title').success)
+assert(calls[#calls].url=='https://archiveofourown.org/tags/A%2As%2AB%20%2Aa%2A%20C%2Ad%2AD/works?page=1&work_search[sort_column]=title')
+local tag_calls=#calls
+fails(Client:searchByTag('   '),'Invalid tag name')
+assert(#calls==tag_calls)
 local ResultPages=require('ao3lib.ao3.result_pages')
 local Paging=require('ao3lib.ao3.work_paging')
 enqueue(response(200,'TAG PAGE 1'), response(200,'TAG PAGE 2'))
@@ -183,10 +187,26 @@ enqueue(response(302,'',{location='https://archiveofourown.org/users/Writer'}))
 local posted=Http.request({url='https://archiveofourown.org/users/login',method='POST',sink=function() return 1 end},handler)
 assert(posted.success and posted.status==302)
 enqueue(response(200,'SESSION'),response(200,'TOKEN'),response(302,'',{location='https://archiveofourown.org/users/Writer'}),response(200,'<body class="logged-in"></body>'))
+local events={}
+stub('ao3lib.ao3.favorite_cache',{
+    invalidate=function() events[#events+1]='favorites' end,
+    ensure=function() events[#events+1]='ensure' end,
+    observeSession=function(status) events[#events+1]=status end,
+})
+stub('ao3lib.ao3.mute_cache',{
+    invalidate=function() events[#events+1]='mutes' end,
+    observeSession=function(status) events[#events+1]=status end,
+})
 assert(Client:startLoggedInSession('Writer','C++').success)
 assert(calls[#calls-1].body:find('user%5Bpassword%5D=C%2B%2B',1,true))
 assert(calls[#calls-1].body:find('commit=Log+In',1,true))
 assert(calls[#calls-1].body:find('user%%5Bremember_me%%5D=1'))
+assert(table.concat(events,',')=='favorites,mutes,ensure')
+enqueue(response(200,'<body class="logged-out"></body>'))
+local session=Client:GetSessionStatus()
+assert(session.success and not session.logged_in and events[4]==session and events[5]==session and #events==5)
+stub('ao3lib.ao3.favorite_cache',nil)
+stub('ao3lib.ao3.mute_cache',nil)
 enqueue(response(200,'<body class="logged-in"></body>'),response(200,'TOKEN'),response(503,maintenance))
 fails(Client:setWorkSubscription('123',nil),'maintenance')
 -- Downloads are staged: failures, maintenance pages, invalid ZIPs, and partial
