@@ -152,8 +152,11 @@ assert(Filter.signature({ao3_authors={Writer=true, Coauthor=true}})
     == Filter.signature({ao3_authors={Coauthor=true, Writer=true}}))
 assert(Filter.signature({ao3_authors={['a,b']=true}})
     ~= Filter.signature({ao3_authors={a=true,b=true}}))
+local authors_only={ao3_authors={Writer=true}}
+local authors_signature=Filter.signature(authors_only)
 local before = Filter.signature(filter)
 revision=revision+1
+assert(Filter.signature(authors_only)==authors_signature,'Chapter progress must preserve author-only orders')
 assert(Filter.signature(filter) ~= before, 'Reading-state changes must invalidate filtered orders')
 local choices = Repo.distinctFilterValues('ao3_authors')
 assert(#choices==3 and choices[1].value=='Anonymous' and choices[2].value=='Coauthor')
@@ -172,6 +175,7 @@ local epoch, version, stale = 1, 1, {}
 local Epub = require('ao3lib.library.epub')
 Repo.cacheEpoch = function() return epoch end
 Epub.revision = function() return version end
+assert(Filter.signature(authors_only)~=authors_signature,'EPUB changes must expire metadata filters')
 Epub.isCurrent = function(fp) return not stale[fp] end
 local results = Repo.searchBooks('First Fandom A')
 assert(#results==1 and results[1].filepath==fp1)

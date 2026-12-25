@@ -54,10 +54,8 @@ function M.install()
     end
     Filter.signature = function(filter)
         local parts = {original.signature(filter)}
-        local has_ao3 = false
         for __, key in ipairs(KEYS) do
             if active(filter and filter[key]) then
-                has_ao3 = true
                 local values = {}
                 for value in pairs(filter[key]) do values[#values+1] = tostring(value) end
                 table.sort(values)
@@ -65,7 +63,11 @@ function M.install()
                 for __, value in ipairs(values) do parts[#parts+1] = #value .. ":" .. value end
             end
         end
-        if has_ao3 then
+        if #parts>1 then
+            local Epub = require("ao3lib.library.epub")
+            parts[#parts+1] = "ao3_metadata:" .. tostring(Epub.revision and Epub.revision() or 0)
+        end
+        if active(filter and filter.ao3_unread) then
             local History = require("ao3lib.library.history")
             parts[#parts+1] = "ao3_revision:" .. tostring(History.revision and History.revision() or 0)
         end

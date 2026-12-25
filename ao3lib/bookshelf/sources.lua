@@ -9,7 +9,7 @@ local groups = {ao3_authors={key="ao3_authors", kind="author"},
     ao3_fandoms={key="ao3_fandoms", kind="genre"}}
 local state = {paths={}, generation=0, dirty=true}
 local Sources, Repo, cache
-local revision=0
+local revision,progress_revision=0,0
 local published_epochs=0
 local warmCache, scheduleWarm
 local copy = require("ao3lib.core.table").shallowCopy
@@ -163,6 +163,30 @@ function M.acceptScan(paths,works)
     notify()
 end
 
+-- Native metadata can change while the EPUB stays put. Keep the EPUB
+-- fallbacks so a field removed from Bookshelf does not retain its old value.
+local function nativeRecord(path,defaults)
+    local record={}
+    if Repo.lightMetaFor then
+        local ok,meta=pcall(Repo.lightMetaFor,path)
+        if ok and meta then record=copy(meta) end
+    end
+    record.filepath=path
+    record.title=record.title or defaults.title
+    record.authors=record.authors or defaults.authors
+    record.author=record.author or record.authors[1]
+    record.description=record.description or defaults.description
+    record.lang=record.lang or defaults.lang
+    record.filename=record.filename or path:match("([^/]+)$")
+    record.format=record.format or "EPUB"
+    return record
+end
+
+local function byTitle(a,b)
+    if (a.title or ""):lower()~=(b.title or ""):lower() then return (a.title or ""):lower()<(b.title or ""):lower() end
+    return a.filepath<b.filepath
+end
+
 local function buildRecords(bootstrap_paths)
     local out, seen, paths={}, {}, {}
     for i,path in ipairs(bootstrap_paths or state.paths) do paths[i]=path end
@@ -171,29 +195,30 @@ local function buildRecords(bootstrap_paths)
         local ok, work=pcall(Epub.read,path)
         if ok and work and not seen[tostring(work.id)] then
             seen[tostring(work.id)]=true
-            local record
-            if Repo.lightMetaFor then
-                local meta_ok, meta=pcall(Repo.lightMetaFor,path)
-                if meta_ok then record=copy(meta) end
-            end
-            record=record or {}
+            local defaults={title=work.title,authors=work.authors or {work.author or _("Anonymous")},
+                description=work.summary,lang=work.language}
+            local record=nativeRecord(path,defaults)
+            record._ao3_defaults=defaults
             record._ao3_fields=Metadata.fromWork(work)
-            record.filepath=path
-            record.title=record.title or work.title
-            record.authors=record.authors or work.authors or {work.author or _("Anonymous")}
-            record.author=record.author or record.authors[1]
-            record.description=record.description or work.summary
-            record.lang=record.lang or work.language
-            record.filename=record.filename or path:match("([^/]+)$")
-            record.format=record.format or "EPUB"
             out[#out+1]=record
         end
     end
-    table.sort(out,function(a,b)
-        if (a.title or ""):lower()~=(b.title or ""):lower() then return (a.title or ""):lower()<(b.title or ""):lower() end
-        return a.filepath<b.filepath
-    end)
+    table.sort(out,byTitle)
     return out
+end
+
+-- Run in the worker. Send only changed Bookshelf fields back to the UI.
+local function refreshRecords(catalog,paths)
+    local changes={}
+    for i,old in ipairs(catalog) do
+        if not paths or paths[old.filepath] then
+            local record=nativeRecord(old.filepath,old._ao3_defaults)
+            local native=copy(old)
+            native._ao3_defaults,native._ao3_fields=nil,nil
+            if not same(native,record) then changes[i]=record end
+        end
+    end
+    return changes
 end
 
 local function records()
@@ -241,7 +266,10 @@ function M.install(repository)
             list=records, library=id=="ao3_downloaded",
             sort_default={{key=groups[id] and "series_name" or "title",reverse=false}},
             -- Bookshelf also invalidates sources for progress and status edits.
-            invalidate=function() revision=revision+1 end,
+            invalidate=function(path)
+                progress_revision=progress_revision+1
+                if cache then cache:progressChanged(path) end
+            end,
             refresh=function(_,_,done) ensureScan(true,done) end,
         })
         if not registered then return false end
@@ -259,12 +287,12 @@ function M.install(repository)
     local default_priority={{key="series_name",reverse=false}}
     if background_ok and background.available() then
         cache=require("ao3lib.bookshelf.source_cache").new{
+            catalogStamp=function() return state.generation..":"..revision end,
+            dataGeneration=function() return Repo.dataGeneration and Repo.dataGeneration() or 0 end,
             stamp=function()
-                local history=require("ao3lib.library.history")
-                return table.concat({state.generation,revision,
+                return table.concat({state.generation,revision,progress_revision,
                     Repo.dataGeneration and Repo.dataGeneration() or 0,
-                    Repo.cacheEpoch and Repo.cacheEpoch()-published_epochs or 0,
-                    history.revision and history.revision() or 0},":")
+                    Repo.cacheEpoch and Repo.cacheEpoch()-published_epochs or 0},":")
             end,
             busy=function() return state.busy end,
             bootstrap=function()
@@ -272,8 +300,10 @@ function M.install(repository)
                 local paths=roots()
                 return Epub.cachedPaths(paths)
             end,
-            build=buildRecords,groupAll=grouped,specs={groups.ao3_authors,groups.ao3_fandoms},
-            group=function(query) return calculate(query.source,query.filter,query.priority) end,
+            build=buildRecords,refresh=refreshRecords,byTitle=byTitle,specs=groups,
+            filtered=function(query)
+                return original(query.source,query.filter,nil,0,nil,{light_only=true}) or {}
+            end,
             default_queries=function()
                 local queries={
                     {kind="ao3_authors",source={kind="ao3_authors"},priority=default_priority},

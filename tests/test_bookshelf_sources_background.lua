@@ -4,11 +4,15 @@ package.loaded.gettext=function(s) return s end
 local folder='/books'
 package.loaded["ao3lib.core.config"]={readSetting=function() return folder end}
 package.loaded['apps/filemanager/filemanagerutil']={getHomeFolder=function() return '/home' end}
-package.loaded["ao3lib.library.history"]={revision=function() return 0 end}
+local history_revision=0
+local native={}
+local reads,lookups=0,0
+package.loaded["ao3lib.library.history"]={revision=function() return history_revision end}
 local works={}
 for i=1,200 do works['/books/'..i..'.epub']={id=i,title='Book '..i,authors={'Author '..i%5},fandoms=i%2==0 and {'Fandom'} or {}} end
 package.loaded["ao3lib.library.epub"]={read=function(path)
     assert(H.inChild(),'EPUB metadata read on UI thread')
+    reads=reads+1
     return works[path]
 end}
 local scans=0
@@ -63,13 +67,20 @@ local Repo={dataGeneration=function() return generation end,
     invalidateFavoritesCache=function() repo_epoch=repo_epoch+1 end,
     lightMetaFor=function(path)
         assert(H.inChild(),'Library metadata built on UI thread')
+        lookups=lookups+1
         if path=='/books/1.epub' then H.sleep(80) end
-        return {}
+        return native[path] or {}
     end,
     getBySource=function(source,filter)
         assert(H.inChild(),'Whole-library filtering on UI thread')
         local all=Sources.list(source.kind)
         if not filter then return all end
+        if filter.ao3_unread then return history_revision==0 and all or {} end
+        if filter.finished then
+            local out={}
+            for _,book in ipairs(all) do if book._status=='complete' then out[#out+1]=book end end
+            return out
+        end
         if filter.favorite then return favorite and all or {} end
         local out={};for _,book in ipairs(all) do if book._ao3_fields.ao3_authors[1]==filter.author then out[#out+1]=book end end
         return out
@@ -201,6 +212,54 @@ page[1].title='mutated';page[1].books[1].title='mutated';page[1].filepaths[1]='m
 page=Repo.getBySource(source,{author='Author 1'},nil,0,10)
 assert(page[1].title=='Author 1' and page[1].books[1].title~='mutated')
 assert(page[1].filepaths[1]==page[1].books[1].filepath)
+-- Count reads inside the fork, and inspect what was actually sent back.
+local report
+background.run=function(task,done,opts)
+    return run(function()
+        local result=task()
+        result.reads,result.lookups=reads,lookups
+        return result
+    end,function(result,err)
+        report=result
+        done(result,err)
+    end,opts)
+end
+local unread={ao3_unread={unread=true}}
+Repo.getBySource(source,unread,nil,0,10);H.drain()
+assert(select(2,Repo.getBySource(source,unread,nil,0,10))==5)
+local before_progress=H.forks
+local fields=page[1].books[1]._ao3_fields
+history_revision=history_revision+1
+page,total=Repo.getBySource(source,{author='Author 1'},nil,0,10)
+assert(total==1 and page[1].books[1]._ao3_fields==fields)
+assert(#Extension.members('ao3_authors','Author 1')==40)
+Repo.getBySource(fandom_source,{},fandom_sort,0,10);H.drain()
+assert(H.forks==before_progress,'A chapter update must reuse metadata-only shelves')
+Repo.getBySource(source,unread,nil,0,10);H.drain()
+assert(select(2,Repo.getBySource(source,unread,nil,0,10))==0)
+assert(report.reads==0 and report.lookups==0 and not report.catalog and not report.members)
+
+local changed_path='/books/1.epub'
+native[changed_path]={_status='complete',last_opened=1234}
+generation=generation+1;Sources.invalidate(changed_path)
+Repo.getBySource(source,nil,nil,0,10);H.drain()
+assert(report.reads==0 and report.lookups==1 and not report.catalog and not report.members)
+assert(report.list==true,'Default author groups should reuse their previous order')
+local index,patch=next(report.changes)
+assert(patch.filepath==changed_path and not next(report.changes,index) and not patch._ao3_fields)
+page,total=Repo.getBySource(source,nil,nil,0,10)
+assert(page[2].title=='Author 1' and page[2].latest==1234)
+assert(page[2].books[1]._status=='complete' and page[2].books[1]._ao3_fields==fields)
+Repo.getBySource(source,{finished=true},nil,0,10);H.drain()
+page,total=Repo.getBySource(source,{finished=true},nil,0,10)
+assert(total==1 and page[1].book_count==1 and page[1].filepaths[1]==changed_path)
+native[changed_path]={}
+generation=generation+1;Sources.invalidate(changed_path)
+Repo.getBySource(source,{finished=true},nil,0,10);H.drain()
+assert(select(2,Repo.getBySource(source,{finished=true},nil,0,10))==0)
+assert(report.lookups==1 and report.reads==0 and not report.members)
+assert(Extension.members('ao3_authors','Author 1')[1]._status==nil)
+print('PASS: history-only filter refresh, single-record progress updates and stable membership')
 -- A native invalidation with no data-generation change must refresh AO3
 -- results too. Worker publications must not restart other queued queries.
 Repo.getBySource(source,{favorite=true},nil,0,10);H.drain()
@@ -257,12 +316,20 @@ variant,variant_total=Repo.getBySource(saved_source,{},saved_sort,0,2)
 assert(variant_total==5 and variant[1].title=='Author 4' and H.forks==after_epoch,
     'A cache-only invalidation should rewarm saved shelves before they open')
 assert(scans==2,'Only startup and manual refresh should walk directories')
+assert(report.reads==0 and not report.catalog and not report.members,'Native epoch changes must reuse EPUBs and memberships')
+works[changed_path].authors={'Changed author'}
+Sources.get('ao3_downloaded').refresh(nil,nil,function() end);H.drain()
+assert(report.members.ao3_authors and not report.members.ao3_fandoms)
+assert(#Extension.members('ao3_authors','Changed author')==1)
+assert(#Extension.members('ao3_authors','Author 1')==39)
+assert(#Extension.members('ao3_fandoms','unused',true)==100)
+background.run=run
 -- Changing roots must clear the snapshot immediately, even with a worker pending.
 generation=generation+1
 Repo.getBySource(source,nil,nil,0,2)
 folder='/different';works={}
 page,total=Repo.getBySource(source,nil,nil,0,2)
-assert(scans==3)
+assert(scans==4)
 assert(total==0 and #page==0,'Old-root books leaked into a new source')
 H.drain()
 page,total=Repo.getBySource(source,nil,nil,0,10)

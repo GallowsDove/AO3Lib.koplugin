@@ -3,25 +3,68 @@ local Background = require('ao3lib.ao3.background')
 local _ = require('gettext')
 local M = {}
 local copy = require("ao3lib.core.table").shallowCopy
+local function clone(book)
+    local record=copy(book)
+    record._ao3_defaults=nil
+    return record
+end
 local function clones(list)
-    local out={};for i,v in ipairs(list or {}) do out[i]=copy(v) end;return out
+    local out={};for i,v in ipairs(list or {}) do out[i]=clone(v) end;return out
 end
--- Bookshelf filters shallow copies of the records. Match by path, not table
--- identity, and send only positions within this generation's catalog.
-local function compact(groups,positions)
-    for _,group in ipairs(groups) do
-        for i,book in ipairs(group.books) do
-            group.books[i]=assert(positions[book.filepath],"AO3 shelf record missing from catalog")
-        end
-        group.filepaths=nil
+-- Membership is expressed as catalog positions. Progress and native filters
+-- change which positions are visible, never which authors or fandoms own them.
+local function membership(catalog,field)
+    local index={}
+    local function add(name,i)
+        local members=index[name]
+        if not members then members={};index[name]=members end
+        members[#members+1]=i
     end
-    return groups
+    for i,book in ipairs(catalog) do
+        local values=book._ao3_fields[field]
+        if #values==0 and field=="ao3_fandoms" then add(false,i) end
+        for _,name in ipairs(values) do add(name,i) end
+    end
+    return index
 end
+
+local function sameMembership(before,after,field)
+    if #before~=#after then return false end
+    for i,book in ipairs(after) do
+        if before[i].filepath~=book.filepath then return false end
+        local a,b=before[i]._ao3_fields[field],book._ao3_fields[field]
+        if #a~=#b then return false end
+        for j,name in ipairs(a) do if b[j]~=name then return false end end
+    end
+    return true
+end
+
+local function applyChanges(catalog,changes)
+    local resort=false
+    for i,fields in pairs(changes) do
+        local old,record=catalog[i],copy(fields)
+        if old.title~=record.title then resort=true end
+        record._ao3_defaults,record._ao3_fields=old._ao3_defaults,old._ao3_fields
+        catalog[i]=record
+    end
+    return resort
+end
+
+-- The member positions and order of these groups do not depend on progress.
+-- Their latest-opened timestamps are read from the visible page's records.
+local function stableOrder(query)
+    if query.filter then return false end
+    for _,level in ipairs(query.priority or {}) do
+        if level.key~='series_name' and level.key~='book_count' then return false end
+    end
+    return true
+end
+
 local function expand(catalog,indices,paths)
     local books={}
     for i,index in ipairs(indices or {}) do
         local book=catalog[index]
-        books[i]=copy(book)
+        books[i]=clone(book)
         if paths then paths[i]=book.filepath end
     end
     return books
@@ -39,6 +82,50 @@ local function key(value)
     table.sort(parts)
     return '{'..table.concat(parts,';')..'}'
 end
+local function historyRevision()
+    local history=require('ao3lib.library.history')
+    return history.revision and history.revision() or 0
+end
+
+-- Chapter history is read only by the unread predicate. A worker that
+-- started before a chapter change can only populate the old query key.
+local function queryKey(query,revision)
+    local unread=query.filter and query.filter.ao3_unread
+    if type(unread)=='table' and next(unread) then
+        return key(query)..':'..tostring(revision or historyRevision())
+    end
+    return key(query)
+end
+
+local function groups(options,query,catalog,members,sort)
+    if not query.kind then return end
+    local spec=options.specs[query.kind]
+    local selected
+    if query.filter then
+        selected={}
+        for _,book in ipairs(options.filtered(query)) do selected[book.filepath]=true end
+    end
+    local list={}
+    for name,indices in pairs(members[spec.key]) do
+        local books,latest=selected and {} or indices,0
+        for _,i in ipairs(indices) do
+            local book=catalog[i]
+            if not selected or selected[book.filepath] then
+                if selected then books[#books+1]=i end
+                latest=math.max(latest,tonumber(book.last_opened) or 0)
+            end
+        end
+        if #books>0 then
+            local title=name or _("Unknown fandom")
+            list[#list+1]={kind=spec.kind,title=title,series_name=title,books=books,
+                book_count=#books,latest=latest,
+                _fanfic_ao3={key=spec.key,value=title,source="ao3_downloaded",unknown=not name or nil}}
+        end
+    end
+    table.sort(list,sort.chainedComparator(query.priority))
+    return list
+end
+
 local function trace(...)
     local logger=require('ao3lib.core.logger')
     if logger.info then logger.info('AO3 shelf cache:',...) end
@@ -57,24 +144,37 @@ function M.new(options)
             trace('generation changed',tostring(self.stamp),'->',stamp)
             self.stamp=stamp;self.epoch=self.epoch+1
             -- Retain at most one old generation, even across repeated invalidations.
-            if self.catalog_stamp then
+            if self.view_stamp then
                 self.previous={}
                 for id,entry in pairs(self.queries) do
                     if entry.list then self.previous[id]=entry end
                 end
             end
-            self.queries={};self.queue={};self.catalog_stamp=nil
+            self.queries={};self.queue={};self.view_stamp=nil
             local job=self.job;self.job=nil
             if job then job:cancel() end
         end
     end
+    function self:progressChanged(path)
+        if not path then self.all_progress=true;return end
+        local generation=options.dataGeneration()
+        local last=self.progress_generation or self.data_generation
+        if last and generation~=last and (type(last)~='number' or generation~=last+1) then
+            self.all_progress=true
+        end
+        self.progress_generation=generation
+        self.progress_paths=self.progress_paths or {}
+        self.progress_paths[path]=true
+    end
     function self:clear()
-        self.stamp=nil;self.catalog={};self.members_index=nil
+        self.stamp=nil;self.view_stamp=nil;self.catalog_stamp=nil
+        self.catalog={};self.members_index=nil
+        self.progress_paths,self.progress_generation,self.all_progress=nil,nil,nil
         self.queries={};self.previous={};synchronize()
     end
     local function request(query,bootstrap)
         synchronize()
-        local id=key(query)
+        local id=queryKey(query)
         if query.kind and not (self.queries[id] and self.queries[id].list)
                 and not self.trace_misses[id] then
             self.trace_misses[id]=true
@@ -99,36 +199,64 @@ function M.new(options)
             if not item then return end
         until self.queries[item.id] and self.queries[item.id].pending
         local epoch,stamp=self.epoch,self.stamp
-        trace('worker started',item.query.kind or 'catalog','query',queryId(item.id))
+        local structure=options.catalogStamp()
+        local generation=options.dataGeneration()
+        local history=historyRevision()
+        local rebuild=self.catalog_stamp~=structure
+        local warm=self.view_stamp~=stamp
+        trace('worker started',item.query.kind or 'catalog','query',queryId(item.id),'rebuild',tostring(rebuild))
         self.job=Background.run(function()
             self.worker=true
-            local needs_warm=self.catalog_stamp~=stamp
-            local paths=needs_warm and item.bootstrap and options.bootstrap and options.bootstrap() or nil
-            local catalog=not needs_warm and self.catalog or options.build(paths)
+            local catalog,members=self.catalog,self.members_index
+            local changes,targeted,new_members
+            local replace=rebuild
+            if rebuild then
+                local paths=item.bootstrap and options.bootstrap and options.bootstrap() or nil
+                catalog=options.build(paths)
+            elseif warm then
+                -- A path-specific progress event only needs that native record.
+                -- A broader generation change may replace any light metadata.
+                if not self.all_progress and self.progress_generation==generation then
+                    targeted=self.progress_paths
+                end
+                changes=options.refresh(catalog,targeted)
+                catalog=copy(catalog)
+                if applyChanges(catalog,changes) then
+                    table.sort(catalog,options.byTitle)
+                    replace,changes,targeted=true,nil,nil
+                end
+            end
+            if replace then
+                members=copy(members)
+                new_members={}
+                for _,spec in pairs(options.specs) do
+                    local field=spec.key
+                    if not members[field] or not sameMembership(self.catalog,catalog,field) then
+                        members[field]=membership(catalog,field)
+                        new_members[field]=members[field]
+                    end
+                end
+            end
             self.worker_catalog=catalog
-            local positions={}
-            for i,book in ipairs(catalog) do positions[book.filepath]=i end
-            local list=item.query.kind and compact(options.group(item.query),positions) or nil
-            if not needs_warm then return {list=list} end
-            local members={}
-            for _,spec in ipairs(options.specs) do
-                local index={};members[spec.key]=index
-                for _,group in ipairs(compact(options.groupAll(catalog,spec),positions)) do
-                    local name=group.title
-                    if group._fanfic_ao3.unknown then name=false end
-                    index[name]=group.books
+            local sort=require("lib/bookshelf_sort_engine")
+            local sort_key=sort.keySignature and sort.keySignature() or ""
+            local function calculate(query,id)
+                -- true tells the parent to keep its list, avoiding a round trip
+                -- for thousands of unchanged member positions.
+                if not replace and self.sort_key==sort_key and self.previous[id] and stableOrder(query) then
+                    return true
                 end
+                return groups(options,query,catalog,members,sort)
             end
+            local list=calculate(item.query,item.id)
+            if not warm then return {list=list} end
             local defaults={}
-            local queries=type(options.default_queries)=='function' and options.default_queries()
-                or options.default_queries or {}
-            for _,query in ipairs(queries) do
-                local query_id=key(query)
-                if query_id~=item.id and not defaults[query_id] then
-                    defaults[query_id]=compact(options.group(query),positions)
-                end
+            for _,query in ipairs(options.default_queries()) do
+                local query_id=queryKey(query,history)
+                if query_id~=item.id and not defaults[query_id] then defaults[query_id]=calculate(query,query_id) end
             end
-            return {catalog=catalog,members=members,list=list,defaults=defaults}
+            return {catalog=replace and catalog or nil,members=new_members,
+                changes=changes,list=list,defaults=defaults,sort_key=sort_key}
         end,function(result,err)
             if epoch~=self.epoch then return end
             self.job=nil
@@ -138,8 +266,18 @@ function M.new(options)
                 local warmed=0
                 for _ in pairs(result.defaults or {}) do warmed=warmed+1 end
                 if result.catalog then
-                    self.catalog,self.members_index=result.catalog,result.members
-                    self.catalog_stamp=stamp
+                    self.catalog=result.catalog
+                    self.members_index=self.members_index or {}
+                    for field,index in pairs(result.members) do self.members_index[field]=index end
+                    self.catalog_stamp=structure
+                elseif result.changes then
+                    applyChanges(self.catalog,result.changes)
+                end
+                if warm then
+                    self.view_stamp=stamp
+                    self.sort_key=result.sort_key
+                    self.data_generation=generation
+                    self.progress_paths,self.progress_generation,self.all_progress=nil,nil,nil
                 end
                 trace('worker ready',item.query.kind or 'catalog','records',#self.catalog,
                     'saved queries',warmed,'query',queryId(item.id))
@@ -148,12 +286,14 @@ function M.new(options)
                     self.trace_misses[id]=nil
                 end
                 entry.catalog=self.catalog
-                entry.list=result.list;entry.pending=nil
+                entry.list=result.list==true and self.previous[item.id].list or result.list
+                entry.pending=nil
                 self.previous[item.id]=nil
                 for id,default_list in pairs(result.defaults or {}) do
                     local default_entry=self.queries[id] or {}
                     default_entry.catalog=self.catalog
-                    default_entry.list=default_list;default_entry.pending=nil;default_entry.failed=nil
+                    default_entry.list=default_list==true and self.previous[id].list or default_list
+                    default_entry.pending=nil;default_entry.failed=nil
                     self.queries[id]=default_entry;self.previous[id]=nil
                 end
                 -- Bound retained filter/sort variants. Pending requests must survive.
@@ -164,10 +304,11 @@ function M.new(options)
                         if count>64 and id~=item.id then self.queries[id]=nil end
                     end
                 end
+                self.trace_misses[item.id]=nil
                 options.changed()
                 -- Once the visible shelves have requested their replacements,
                 -- don't let unused filter variants pin the entire old catalog.
-                if result.catalog then
+                if warm then
                     for id in pairs(self.previous) do
                         if not self.queries[id] then self.previous[id]=nil end
                     end
@@ -186,13 +327,13 @@ function M.new(options)
     function self:records()
         if self.worker then return clones(self.worker_catalog) end
         synchronize()
-        if self.catalog_stamp~=self.stamp then request({}) end
+        if self.view_stamp~=self.stamp then request({}) end
         return clones(self.catalog)
     end
     -- Discovery and the startup worker enumerate paths in different orders.
     -- Only a published catalog from the current generation can be reused.
     function self:matchesPaths(paths)
-        if self.catalog_stamp~=options.stamp() or #self.catalog~=#paths then return false end
+        if self.catalog_stamp~=options.catalogStamp() or #self.catalog~=#paths then return false end
         local remaining={}
         for _,book in ipairs(self.catalog) do remaining[book.filepath]=true end
         for _,path in ipairs(paths) do
@@ -207,20 +348,24 @@ function M.new(options)
     function self:groups(source,filter,priority,offset,limit)
         local query={kind=source.kind,source=source,filter=filter,priority=priority}
         local entry=request(query)
-        if not (entry and entry.list) then entry=self.previous[key(query)] end
+        if not (entry and entry.list) then entry=self.previous[queryKey(query)] end
         local list=entry and entry.list or {}
         local page,total={},#list
         for i=(offset or 0)+1,math.min((offset or 0)+(limit or total),total) do
             local group=copy(list[i])
             group.filepaths={}
             group.books=expand(entry.catalog,group.books,group.filepaths)
+            group.latest=0
+            for _,book in ipairs(group.books) do
+                group.latest=math.max(group.latest,tonumber(book.last_opened) or 0)
+            end
             page[#page+1]=group
         end
         return page,total
     end
     function self:members(field,value,unknown)
         synchronize()
-        if self.catalog_stamp~=self.stamp then request({}) end
+        if self.view_stamp~=self.stamp then request({}) end
         local index=self.members_index and self.members_index[field]
         if unknown then value=false end
         return expand(self.catalog,index and index[value])
