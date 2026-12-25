@@ -166,9 +166,32 @@ assert(#scoped==1 and scoped[1].value=='Writer' and scoped[1].count==1 and sourc
 assert(#Repo.distinctFilterValues('ao3_authors', {kind='remote'})==0 and source_calls==1)
 assert(Repo.distinctFilterValues('genres')[1].value=='native' and native_distinct==1)
 assert(Repo.filterValueCounts('genres', filter).native==1 and native_counts==1)
+-- Earlier Bookshelf versions lack cacheEpoch. Search must still work there.
+assert(#Repo.searchBooks('First Fandom A')==1)
+local epoch, version, stale = 1, 1, {}
+local Epub = require('ao3lib.library.epub')
+Repo.cacheEpoch = function() return epoch end
+Epub.revision = function() return version end
+Epub.isCurrent = function(fp) return not stale[fp] end
 local results = Repo.searchBooks('First Fandom A')
 assert(#results==1 and results[1].filepath==fp1)
 assert(#Repo.searchBooks('Coauthor')==1)
+local before = reads
+assert(#Repo.searchBooks('no-such-tag')==0)
+assert(reads-before==2, 'Only ordinary and broken EPUBs should need another lookup')
+epubs[fp1].tags={'Changed externally'}
+stale[fp1]=true
+assert(#Repo.searchBooks('changed externally')==1)
+stale[fp1]=nil
+assert(#Repo.searchBooks('Slow Burn')==0)
+epubs[fp1].tags={'Slow Burn', 'Fluff, with a comma'}
+version=version+1
+assert(#Repo.searchBooks('Slow Burn')==1)
+books[fp1].series_name='New series'
+epoch=epoch+1
+assert(#Repo.searchBooks('new series Fandom')==1)
+books[fp1].series_name=nil
+epoch=epoch+1
 local native_light = Repo.lightMetaFor
 Repo.lightMetaFor = function(fp) if fp~=fp1 then return native_light(fp) end end
 local uncached = Repo.searchBooks('First Fandom A')

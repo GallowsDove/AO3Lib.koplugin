@@ -39,6 +39,10 @@ local function accept(path,id)
         metadata_version=4,work={id=id,title='Work'}})
 end
 accept('/books/1.epub','1')
+assert(Epub.isCurrent('/books/1.epub'))
+stats['/books/1.epub'].change=3
+assert(not Epub.isCurrent('/books/1.epub'))
+stats['/books/1.epub'].change=1
 H.tick() -- start first serialization worker
 assert(H.forks==1 and not io.open(filename,'r'))
 accept('/books/2.epub','2') -- supersede the in-flight snapshot

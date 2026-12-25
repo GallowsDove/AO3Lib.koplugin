@@ -387,6 +387,11 @@ local function remember(path,entry)
     cache_revision=cache_revision+1
     scheduleFlush()
 end
+-- Validate derived data without copying the cached work.
+function M.isCurrent(path)
+    return current(path, getCache()[path])
+end
+
 -- Warm cache only: library discovery never opens an uncached EPUB in the UI.
 function M.cached(path)
     local entry=getCache()[path]

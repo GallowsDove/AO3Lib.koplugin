@@ -168,43 +168,7 @@ function M.install()
     Repo.searchBooks = function(query, limit)
         local out = repo_original.searchBooks(query, limit) or {}
         if not query or not query:find("%S") or (limit and #out >= limit) then return out end
-        local seen = {}
-        for __, book in ipairs(out) do if book.filepath then seen[book.filepath] = true end end
-        local Settings = require("lib/bookshelf_settings_store")
-        local skip_tags = Settings.read("search_include_genres") == false
-        for __, fp in ipairs(Repo.getAllFilepaths()) do
-            if not seen[fp] then
-                local data = metadata(fp)
-                if data then
-                    local book = copy(Repo.lightMetaFor(fp))
-                    book.filepath = fp
-                    book.title = book.title or data.title
-                    book.author = book.author or table.concat(data.ao3_authors or {}, ", ")
-                    book.authors = book.authors or data.ao3_authors
-                    book.filename = book.filename or fp:match("([^/]+)$")
-                    local parts = {book.title or "", book.author or "", book.series_name or "", book.filename or ""}
-                    for __, author in ipairs(book.authors or {}) do parts[#parts+1] = author end
-                    if not skip_tags then
-                        for __, genre in ipairs(book.genres or {}) do parts[#parts+1] = genre end
-                    end
-                    for __, field in ipairs(Fields.list()) do
-                        local key = field.key
-                        if not field.no_search and (not skip_tags or not field.tags) then
-                            for __, value in ipairs(data[key] or {}) do parts[#parts+1] = label(key, value) end
-                        end
-                    end
-                    local haystack, hit = table.concat(parts, " "):lower(), true
-                    for word in query:lower():gmatch("%S+") do
-                        if not haystack:find(word, 1, true) then hit = false; break end
-                    end
-                    if hit then
-                        seen[fp] = true
-                        out[#out+1] = book
-                        if limit and #out >= limit then break end
-                    end
-                end
-            end
-        end
+        require("ao3lib.bookshelf.search").append(Repo, out, query, limit)
         return out
     end
     local ok_modules, Modules = pcall(require, "lib/bookshelf_start_menu_modules")
