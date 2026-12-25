@@ -46,3 +46,21 @@ state:load(1);assert(state.rendered:find('Collection &lt;one&gt;',1,true) and Co
 state:next();assert(state.index==2 and state.rendered:find('Second',1,true))
 state:previous();assert(state.index==1 and fetched==1)
 print('PASS: collection rendered details, individual pagination, clickable works/bookmarks/tags/authors')
+
+-- Item numbers and inferred totals must use the same batch size as page jumps.
+Context.items_per_batch=2
+local batches={{collection,{title='Second'}},{{title='Third'},{title='Fourth'}},{{title='Fifth'}}}
+Context.fetch=function(page)
+    return {success=true,collections=batches[page],total_pages=3,next_page=page<3 and page+1 or nil}
+end
+local small=View.new(Context)
+small:load(1)
+assert(Context.page_label(small)=='Page 1' and not small.total_items)
+small:goToItem(4)
+assert(small.page==2 and small.index==2 and Context.page_label(small)=='Page 4')
+small:next()
+assert(small.total_items==5 and Context.page_label(small)=='Page 5 of 5')
+small:previous()
+assert(Context.page_label(small)=='Page 4 of 5')
+small:enter(1,nil,{collections={},total_items=0})
+assert(Context.page_label(small)=='No items')

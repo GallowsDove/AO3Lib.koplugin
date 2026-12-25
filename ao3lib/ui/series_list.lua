@@ -25,11 +25,7 @@ function M.show(owner,user)
     return require('ao3lib.ui.comment_view').show(owner,{
         title=_('Series: ')..(user.pseud or user.username),network=Network.run,
         fetch=function(page)
-            local result=require('ao3lib.ao3.client'):getUserSeries(user.username,user.pseud,page)
-            if result.success and not result.next_page and not result.total_items then
-                result.total_items=(page-1)*20+#(result.series or {})
-            end
-            return result
+            return require('ao3lib.ao3.client'):getUserSeries(user.username,user.pseud,page)
         end,
         error=function(result) UI:show(require('ui/widget/infomessage'):new{text=result.error or _('Could not load series.')}) end,
         prepare=function(result) return result.series or {} end,
@@ -40,15 +36,7 @@ function M.show(owner,user)
             series.words=series.words or series.word_count
             return result
         end,
-        html=html,css=View.css,hide_actions=true,item_pages=true,items_per_batch=20,
-        link_action=function(action) if action.tap then action.tap() end end,
-        link_hold=function(action) if action.hold then action.hold() end end,
-        page_label=function(state)
-            if #state.comments==0 then return _('No items') end
-            local index=(state.page-1)*20+state.index
-            if state.total_items then return string.format(_('Page %d of %d'),index,state.total_items) end
-            return string.format(_('Page %d'),index)
-        end,
+        html=html,css=View.css,hide_actions=true,item_pages=true,
     })
 end
 return M

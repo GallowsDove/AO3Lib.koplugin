@@ -52,10 +52,34 @@ p { margin: 0 0 .65em; }
 .comment { margin-bottom: 1em; border-bottom: 1px solid #888; }
 .context { font-size: .8em; margin: 0 0 .6em; }
 ]]
+local function itemLabel(state)
+    if #state.comments==0 then return _('No items') end
+    local index=state:itemNumber()
+    if state.total_items then return string.format(_('Page %d of %d'),index,state.total_items) end
+    return string.format(_('Page %d'),index)
+end
+
+local function tapItem(action)
+    if action.tap then action.tap() end
+end
+
+local function holdItem(action)
+    if action.hold then action.hold() end
+end
+
 -- AO3 pages are fetched lazily. Each displayed page contains one thread;
 -- moving within a fetched batch or back to an earlier batch needs no request.
 function M.new(context)
+    local size=context.items_per_batch or 20
+    if context.item_pages then
+        context.page_label=context.page_label or itemLabel
+        context.link_action=context.link_action or tapItem
+        context.link_hold=context.link_hold or holdItem
+    end
     local state={page=1,index=1,chapter=context.chapter_id,comments={},cache={},closed=false,loading=false}
+    function state:itemNumber(index)
+        return (self.page-1)*size+(index or self.index)
+    end
     function state:current() return self.comments[self.index] end
     function state:hasPrevious() return self.index>1 or self.page>1 end
     function state:hasNext() return self.index<#self.comments or self.next_page~=nil end
@@ -83,7 +107,11 @@ function M.new(context)
         self.page,self.chapter,self.comments,self.next_page=page,chapter,
             context.prepare and context.prepare(result) or threads(result.comments),result.next_page
         self.total_pages=result.total_pages
-        self.total_items=result.total_items or self.total_items
+        if context.item_pages and not self.next_page and not result.total_items then
+            self.total_items=self:itemNumber(#self.comments)
+        else
+            self.total_items=result.total_items or self.total_items
+        end
         self.cache[page]=result
         self.index=math.max(1,math.min(index or 1,math.max(1,#self.comments)))
         self:render()
@@ -132,7 +160,6 @@ function M.new(context)
     function state:goToItem(index)
         if self.closed or self.loading or type(index)~='number' or index%1~=0 or index<1
                 or (self.total_items and index>self.total_items) then return end
-        local size=context.items_per_batch or 20
         local page=math.floor((index-1)/size)+1
         local within=(index-1)%size+1
         if self.cache[page] then self:enter(page,self.chapter,self.cache[page],within)
@@ -218,9 +245,10 @@ function M.show(owner,context)
             self.action_buttons[i]=Button:new(options);actions[#actions+1]=self.action_buttons[i]
         end
         local pager
-        local total=context.item_pages and state.total_items or state.total_pages
+        local total=state.total_pages
+        if context.item_pages then total=state.total_items end
         local goto_page=context.item_pages and function(page) state:goToItem(page) end or function(page) state:goToPage(page) end
-        local current=context.item_pages and ((state.page-1)*(context.items_per_batch or 20)+state.index) or state.page
+        local current=context.item_pages and state:itemNumber() or state.page
         pager,self.page_buttons=require('ao3lib.ui.rendered_pager').new(self,{
             width=width,total=total,
             label=context.page_label and context.page_label(state) or string.format(_("Thread %d/%d · Page %d"),#state.comments>0 and state.index or 0,#state.comments,state.page),

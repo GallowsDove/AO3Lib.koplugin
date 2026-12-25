@@ -42,6 +42,19 @@ local function paragraphs(value)
     return '<p>'..html..'</p>'
 end
 
+local function actionLinks(wrapLabel)
+    local actions,holds={},{}
+    local function link(label,callback,hold)
+        local text=escape(label)
+        if not callback then return text end
+        local id=#actions+1
+        actions[id],holds[id]=callback,hold
+        if wrapLabel then text='<span style="color:#000000">'..text..'</span>' end
+        return '<a href="ao3-action:'..id..'" style="color:#000000;text-decoration:none">'..text..'</a>'
+    end
+    return link,actions,holds
+end
+
 function M.html(work,rows,options)
     local function bookmarkHTML(bookmark)
         if not bookmark then return '' end
@@ -65,13 +78,7 @@ function M.html(work,rows,options)
     if work.is_deleted or work.is_unavailable then
         return '<h2>'..escape(work.is_unavailable and _('Unavailable work') or _('Deleted work'))..'</h2>'..bookmarkHTML(work.bookmark),{}
     end
-    local actions,holds={},{}
-    local function link(label,callback,hold)
-        if not callback then return escape(label) end
-        actions[#actions+1]=callback
-        holds[#actions]=hold
-        return '<a href="ao3-action:'..#actions..'" style="color:#000000;text-decoration:none"><span style="color:#000000">'..escape(label)..'</span></a>'
-    end
+    local link,actions,holds=actionLinks(true)
     local function tagLink(kind,name)
         local callback=options and options.tag_action and function() options.tag_action(kind,name) end
         local star=options and options.is_favorite and options.is_favorite(name)
@@ -228,12 +235,7 @@ function M.seriesRows(info,open_bookmarks)
 end
 function M.seriesHTML(info,open_bookmarks,options)
     options=options or {}
-    local actions,holds={},{}
-    local function link(label,callback,hold)
-        if not callback then return escape(label) end
-        actions[#actions+1]=callback;holds[#actions]=hold
-        return '<a href="ao3-action:'..#actions..'" style="color:#000000;text-decoration:none">'..escape(label)..'</a>'
-    end
+    local link,actions,holds=actionLinks(false)
     local open,manage=options.open,options.hold
     if manage then open,manage=Bindings.pair('series',open,manage) end
     local out={'<h1>'..link(info.title or _('Series'),open,manage)..'</h1>'}

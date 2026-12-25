@@ -1,6 +1,13 @@
 dofile('tests/test_network.lua')
 local WorkView=require('ao3lib.ui.work_view')
 assert(WorkView.css:find('a:link',1,true) and not WorkView.css:find('text-decoration: underline',1,true))
+do
+    local open,bookmarks=function() end,function() end
+    local series,taps,holds=WorkView.seriesHTML({id=1,title='A & B',author='<Writer>'},bookmarks,{open=open})
+    assert(series:find('<a href="ao3-action:1" style="color:#000000;text-decoration:none">A &amp; B</a>',1,true))
+    assert(series:find('&lt;Writer&gt;',1,true) and #taps==2 and taps[1]==open and taps[2]==bookmarks)
+    assert(not holds[1] and not holds[2])
+end
 local Browser=require('ao3lib.ui.work_browser')
 local work={id='formatted',title='<Story & title>',author='Writer',rating='Explicit',category='M/M',
     warnings={'No Archive Warnings Apply'},chapters='2/?',words='12345',language='English',
