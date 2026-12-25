@@ -209,6 +209,7 @@ fs['/home'], dirs['/home'] = {mode='directory'}, {'renamed.epub','ordinary.epub'
 fs['/home/.hidden'], dirs['/home/.hidden'] = {mode='directory'}, {'private.epub'}
 fixture('/home/.hidden/private.epub', '999')
 fs['/home/loop'] = {mode='link'}
+stub('ui/time', {ms=function(t) return t end, monotonic=function() return 0 end})
 local Library = require('ao3lib.library.discovery')
 local discovered
 local beforeReadOnly=saves

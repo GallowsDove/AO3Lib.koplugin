@@ -7,13 +7,16 @@ for i=1,30 do
     names[i]=i..'.epub';fs['/books/'..names[i]]={mode='file',size=100,modification=1,change=1}
 end
 fs['/books']={mode='directory'}
+local clock,cost=0,0
+package.loaded['ui/time']={monotonic=function() return clock end,
+    ms=function(t) return t end,to_ms=function(t) return t end}
 local closed=0
 package.loaded['libs/libkoreader-lfs']={attributes=function(p,key)
     local s=fs[p]
     if not s then return nil,'No such file or directory',2 end
     return key and s[key] or s
 end,
-symlinkattributes=function(p) return fs[p] end,
+symlinkattributes=function(p) clock=clock+cost;return fs[p] end,
 dir=function()
     local i=0;local handle={close=function() closed=closed+1 end}
     return function() i=i+1;if names[i] then return names[i] end;handle:close() end,handle
@@ -77,8 +80,7 @@ lfs.symlinkattributes=function(path)
     if path=='/books/2.epub' then return {mode='link'} end
     return symlinkattributes(path)
 end
-local timing,clock=nil,0
-package.loaded['ui/time']={monotonic=function() clock=clock+1;return clock end,to_ms=function(t) return t end}
+local timing
 local logger=require('ao3lib.core.logger')
 package.loaded.logger.dbg=function(line) timing=line end
 logger.setLevel('debug')
@@ -86,9 +88,20 @@ before=H.forks
 Library.scan({'/books'},function(works) final=works end,nil,{read_only=true});H.drain()
 assert(H.forks==before,'Warm scans must not spawn an EPUB parser')
 assert(final['2'] and #lookups==1 and lookups[1]=='/books/2.epub')
-assert(timing:find('epubs=30 queued=0') and timing:find('walk=2ms worker_wait=0ms'))
+assert(timing:find('batches=1 epubs=30 queued=0'),'Fast cached entries should share one batch')
+assert(timing:find('walk=0ms worker_wait=0ms'))
 logger.setLevel('info')
 lfs.attributes,lfs.symlinkattributes=attributes,symlinkattributes
+-- The time budget also applies with DEBUG timing disabled.
+cost=5
+final=nil
+local partial
+Library.scan({'/books'},function(works) final=works end,nil,{read_only=true,progress=function(works) partial=works end})
+H.tick()
+assert(not final and partial['5'] and not partial['6'] and clock==25,'Yield after 25 ms of directory work')
+H.drain()
+assert(final['30'] and H.forks==before,'Resume without skipping cached EPUBs')
+cost=0
 -- Cancellation during a batch cannot import results into the parent cache.
 for _,s in pairs(fs) do if s.mode=='file' then s.modification=2 end end
 local completed=false
