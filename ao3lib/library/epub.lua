@@ -5,7 +5,7 @@ local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
 local Roots = require("ao3lib.library.roots")
 local M = {}
-local cache, settings, flush_scheduled, cache_dirty
+local cache, cache_path, migrating, flush_scheduled, cache_dirty
 local cache_revision, cache_worker = 0, nil
 local MAX_TEXT = 4 * 1024 * 1024
 local METADATA_VERSION = 4
@@ -244,23 +244,49 @@ local function scan(path)
     return ok and result or nil, ok
 end
 
+local function scheduleFlush()
+    if flush_scheduled or cache_worker or not cache_dirty then return end
+    flush_scheduled=true
+    require('ui/uimanager'):scheduleIn(1,M.flushAsync)
+end
+
 local function getCache()
     if cache then return cache end
     local started = logger.isPerformance() and logger.nowMs()
     local heap = started and collectgarbage("count")
-    local ok, value = pcall(function()
-        settings = require("luasettings"):open(require("datastorage"):getDataDir() .. "/cache/ao3_epubs.lua")
-        return settings:readSetting("preface_v1", {})
+    local ok, value, format = pcall(function()
+        cache_path = require("datastorage"):getDataDir() .. "/cache/ao3_epubs.bin"
+        return require("ao3lib.library.epub_store").read(cache_path)
     end)
-    cache = ok and type(value) == "table" and value or {}
+    if not ok then logger.warn("AO3 EPUB cache load failed:", value) end
+    cache = ok and value or {}
+    migrating = format == "lua"
+    if migrating then
+        cache_dirty = true
+        scheduleFlush()
+    end
     if started then
         local elapsed, delta = logger.nowMs()-started, collectgarbage("count")-heap
         local counts = M.metrics()
-        local bytes = settings and settings.file and lfs.attributes(settings.file, "size")
-        logger.perf("epub load: ok=%s bytes=%d works=%d other=%d load_ms=%.2f heap_delta_kib=%.1f",
-            tostring(ok), tonumber(bytes) or 0, counts.works, counts.other, elapsed, delta)
+        local source = cache_path and (migrating and cache_path:gsub("%.bin$", ".lua") or cache_path)
+        local bytes = source and lfs.attributes(source, "size")
+        logger.perf("epub load: ok=%s bytes=%d works=%d other=%d load_ms=%.2f heap_delta_kib=%.1f format=%s",
+            tostring(ok), tonumber(bytes) or 0, counts.works, counts.other, elapsed, delta, format or "error")
     end
     return cache
+end
+
+local function stage()
+    local path, err = require("ao3lib.core.tempfile").reserve(cache_path..".ao3-")
+    if not path then logger.warn("AO3 EPUB cache staging failed:", err) end
+    return path
+end
+
+local function publish(path)
+    local moved, err = os.rename(path, cache_path)
+    if moved then cache_dirty, migrating = false, false
+    else logger.warn("AO3 EPUB cache publish failed:", err) end
+    return moved ~= nil and moved ~= false
 end
 
 -- Explicit checkpoints remain synchronous and supersede any worker snapshot.
@@ -271,18 +297,16 @@ function M.flush()
     end
     flush_scheduled = false
     cache_revision=cache_revision+1
-    if cache_dirty and settings then
+    if cache_dirty and cache_path then
         local started = logger.isPerformance() and logger.nowMs()
-        local ok = pcall(function() settings:saveSetting("preface_v1", cache); settings:flush() end)
-        if started then logger.perf("epub checkpoint: ok=%s elapsed_ms=%.2f", tostring(ok), logger.nowMs()-started) end
-        if ok then cache_dirty = false end
+        local path = stage()
+        if not path then return end
+        local ok, err = pcall(require("ao3lib.library.epub_store").write, path, cache, migrating)
+        if not ok then logger.warn("AO3 EPUB cache checkpoint failed:", err) end
+        local saved = ok and publish(path)
+        if not saved then os.remove(path) end
+        if started then logger.perf("epub checkpoint: ok=%s elapsed_ms=%.2f", tostring(saved), logger.nowMs()-started) end
     end
-end
-
-local function scheduleFlush()
-    if flush_scheduled or cache_worker or not cache_dirty then return end
-    flush_scheduled=true
-    require('ui/uimanager'):scheduleIn(1,M.flushAsync)
 end
 
 -- Fork a snapshot to serialize off the UI thread. The parent alone publishes
@@ -293,48 +317,25 @@ function M.flushAsync()
         if UI.unschedule then UI:unschedule(M.flushAsync) end
     end
     flush_scheduled=false
-    if not cache_dirty or not settings or cache_worker then return end
+    if not cache_dirty or not cache_path or cache_worker then return end
     local ok,Background=pcall(require,'ao3lib.ao3.background')
-    if not ok or not Background.available() or type(settings.file)~='string' then
+    if not ok or not Background.available() then
         return M.flush()
     end
-    local staging,err=require('ao3lib.core.tempfile').reserve(settings.file..'.ao3-')
-    if not staging then
-        require('ao3lib.core.logger').warn('AO3 EPUB cache staging failed:',err)
-        return
-    end
+    local staging=stage()
+    if not staging then return end
     local revision=cache_revision
     cache_worker=true
     Background.run(function()
-        local started=logger.isPerformance() and logger.nowMs()
-        local data={}
-        for key,value in pairs(settings.data or {}) do data[key]=value end
-        data.preface_v1=cache
-        local bytes='return '..require('dump')(data)..'\n'
-        local serialized=started and logger.nowMs()
-        local file,open_err=io.open(staging,'wb')
-        assert(file,open_err)
-        local wrote,write_err=file:write(bytes)
-        if not wrote then file:close();error(write_err) end
-        local ffiutil=require('ffi/util')
-        if ffiutil.fsyncOpenedFile then ffiutil.fsyncOpenedFile(file) end
-        local closed,close_err=file:close()
-        assert(closed,close_err)
-        if started then
-            logger.perf("epub save: bytes=%d serialize_ms=%.2f write_sync_ms=%.2f",
-                #bytes,serialized-started,logger.nowMs()-serialized)
-        end
-        return true
+        return require("ao3lib.library.epub_store").write(staging,cache,migrating)
     end,function(value,why)
         cache_worker=nil
         if value and revision==cache_revision then
-            local moved,move_err=os.rename(staging,settings.file)
-            if moved then cache_dirty=false
-            else require('ao3lib.core.logger').warn('AO3 EPUB cache publish failed:',move_err) end
+            publish(staging)
         elseif not value then
-            require('ao3lib.core.logger').warn('AO3 EPUB cache worker failed:',why)
+            logger.warn('AO3 EPUB cache worker failed:',why)
         end
-        os.remove(staging);os.remove(staging..'.old')
+        os.remove(staging)
         if cache_dirty and revision~=cache_revision then scheduleFlush() end
     end)
 end

@@ -23,13 +23,21 @@ local function drain()
     end
 end
 local persistent, flushes = {}, 0
-local settings = {
-    readSetting = function(_, k, default) if persistent[k] == nil then persistent[k] = default end; return persistent[k] end,
-    saveSetting = function(_, k, v) persistent[k] = v end,
-    flush = function() flushes = flushes + 1 end,
-}
-stub('luasettings', { open = function() return settings end })
-stub('datastorage', { getDataDir = function() return '/data' end })
+local root=os.tmpname();os.remove(root);assert(os.execute('mkdir -p '..root..'/cache')==0)
+stub('luasettings',{open=function() return {readSetting=function() return {} end} end})
+stub('datastorage',{getDataDir=function() return root end})
+stub('ffi/util',{})
+local store=require('ao3lib.library.epub_store')
+local read,write=store.read,store.write
+function store.read(path)
+    local entries,format=read(path)
+    persistent.preface_v1=entries
+    return entries,format
+end
+function store.write(...)
+    flushes=flushes+1
+    return write(...)
+end
 local fs, dirs, archives = {}, {}, {}
 local handlesClosed, opens, archivesClosed = 0, 0, 0
 local lfs = {}
@@ -257,3 +265,6 @@ assert(flushes==cold_flush+1,'Explicit invalidation must still persist cache rem
 Epub.invalidate('/not-cached.epub')
 assert(flushes==cold_flush+1,'Invalidating an absent entry must not rewrite the cache')
 print('PASS: unchanged scans and absent invalidations do not write cache; scheduled flush deduplication')
+
+assert(os.remove(root..'/cache/ao3_epubs.bin'))
+assert(os.execute('rmdir '..root..'/cache '..root)==0)
