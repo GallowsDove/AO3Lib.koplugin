@@ -17,11 +17,12 @@ package.loaded["ao3lib.library.discovery"]={scan=function(_,done)
     local found={};for path,work in pairs(works) do found[#found+1]={path=path} end
     done(found)
 end}
-local specs,notices={},0
-local on_changed
-local Sources={API=1,register=function(id,spec) specs[id]=spec;return true end,
-    changed=function(id) notices=notices+1;if on_changed then on_changed(id) end end,
-    list=function(id) return specs[id].list() end}
+local notices,on_changed=0,nil
+local Sources=dofile('../bookshelf.koplugin/lib/bookshelf_sources.lua')
+Sources.onChanged('test',function(id)
+    notices=notices+1
+    if on_changed then on_changed(id) end
+end)
 package.loaded['lib/bookshelf_sources']=Sources
 local saved_source={kind='ao3_authors',id='stored-shelf'}
 local saved_sort={{key='series_name',reverse=true}}
@@ -103,17 +104,19 @@ local memo_body=widget_source:match('\nfunction BookshelfWidget:_subShelfMemo%(s
 local preview
 if memo_body then
     local env=setmetatable({Repo=Repo,require=function(name)
-        assert(name=='lib/bookshelf_tab_model');return {generation=function() return 1 end}
+        if name=='lib/bookshelf_sources' then return Sources end
+        assert(name=='lib/bookshelf_tab_model')
+        return {generation=function() return 1 end,isShelves=function() return false end}
     end},{__index=_G})
     local load=assert(loadstring('return function(self,slot,tab,compute)\n'..memo_body..'\nend'))
     setfenv(load,env)
     preview={_subShelfMemo=load(),_currentRegisteredSource=function() return {kind='ao3_authors'} end,
         _shelvesHoldSource=function() return false end}
     function preview:_rebuild()
-        self.items=self:_subShelfMemo('members',{id='authors'},function()
+        self.items=self:_subShelfMemo('members',{id='authors',source=source},function()
             return Repo.getBySource(source,nil,nil,0,10)
         end)
-        self.covers=self:_subShelfMemo('covers4',{id='authors'},function()
+        self.covers=self:_subShelfMemo('covers4',{id='authors',source=source},function()
             return Repo.getBySource(source,nil,nil,0,4)
         end)
     end
@@ -125,6 +128,8 @@ if memo_body then
     local body=assert(widget_source:match('    self%._on_source_changed = function%(id%)(.-)\n    end\n    require%("lib/bookshelf_sources"%)'))
     assert(loadstring('return function(self,UIManager) self._on_source_changed=function(id)'..body..'\nend end'))()(preview,H.UI)
     on_changed=function(id) preview._on_source_changed(id) end
+    preview:_rebuild()
+    assert(#preview.items==0 and #preview.covers==0)
 end
 -- Simulate the reader leaving KOReader open through startup warmup before
 -- visiting the grouped shelf for the first time.
@@ -173,7 +178,11 @@ assert(H.forks==2,'Repeated queries should share a catalog and queue distinct fi
 background.run=run
 assert(payloads[2].book=='number' and not payloads[2].catalog and not payloads[2].members
     and not payloads[2].defaults and not payloads[2].paths,'A filter should only send compact groups')
-assert(publication_invalidations>=3,'Scan and worker publications must invalidate native previews')
+if Sources.revision then
+    assert(publication_invalidations==0 and repo_epoch==0,'AO3 results must preserve native repository caches')
+else
+    assert(publication_invalidations>=3,'Legacy Bookshelf previews require an epoch change')
+end
 if preview then
     assert(#preview.items==5 and #preview.covers==4,'The empty subshelf count/cover snapshots survived publication')
 end
@@ -230,7 +239,7 @@ local failed_forks=H.forks
 Repo.getBySource(source,nil,nil,0,2)
 assert(H.forks==failed_forks and #H.stack==1)
 H.fail_fork=false
-specs.ao3_authors.refresh(nil,nil,function() end)
+Sources.get("ao3_authors").refresh(nil,nil,function() end)
 Repo.getBySource(source,nil,nil,0,2);H.drain()
 page,total=Repo.getBySource(source,nil,nil,0,10)
 assert(total==5 and notices>0 and #H.warnings==1)

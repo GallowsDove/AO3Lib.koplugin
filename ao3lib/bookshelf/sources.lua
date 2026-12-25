@@ -44,9 +44,9 @@ local function roots()
     return paths, table.concat(parts,"|")
 end
 local function notify()
-    if Repo and Repo.cacheEpoch and Repo.invalidateBookCache then
-        -- Bookshelf 6.5 caches subshelf counts and cover previews by this
-        -- epoch. Expire those snapshots before announcing the new records.
+    if not Sources.revision and Repo and Repo.cacheEpoch and Repo.invalidateBookCache then
+        -- Older Bookshelf versions only expire tile counts and covers on
+        -- repository changes. Newer ones track Sources.changed per source.
         local before=Repo.cacheEpoch()
         Repo.invalidateBookCache("ao3-source")
         -- Our publication is an output, not an input change. Exclude only
