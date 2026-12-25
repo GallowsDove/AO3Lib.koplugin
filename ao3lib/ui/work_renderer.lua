@@ -2,33 +2,13 @@ local _ = require("gettext")
 local escape = require("ao3lib.core.html").escape
 local M = {}
 local Bindings = require("ao3lib.ui.bindings")
-local function tagBindings(plugin, name, menu)
-    if not menu then return end
-    return Bindings.pair("tag", function()
-        require("ao3lib.ui.tag_actions").browse(plugin, name)
-    end, menu)
-end
-local function text(value)
-    if type(value) == "table" then return table.concat(value, ", ") end
-    return tostring(value or "")
-end
-local function paragraphs(value)
-    local html = escape(text(value)):gsub("\r\n", "\n"):gsub("\n\n+", "</p><p>"):gsub("\n", "<br/>")
-    return "<p>" .. html .. "</p>"
-end
+local Markup = require("ao3lib.ui.work_markup")
 
-local function actionLinks(wrapLabel)
-    local actions, holds = {}, {}
-    local function link(label, callback, hold)
-        local text = escape(label)
-        if not callback then return text end
-        local id = #actions + 1
-        actions[id], holds[id] = callback, hold
-        if wrapLabel then text = '<span style="color:#000000">' .. text .. "</span>" end
-        return '<a href="ao3-action:' .. id .. '" style="color:#000000;text-decoration:none">' .. text .. "</a>"
-    end
-    return link, actions, holds
-end
+-- Keep the original renderer API available to existing callers.
+local SeriesRenderer = require("ao3lib.ui.series_renderer")
+M.seriesHTML = SeriesRenderer.seriesHTML
+M.seriesStatus = SeriesRenderer.seriesStatus
+M.css = Markup.css
 
 function M.html(work, model, options)
     local function bookmarkHTML(bookmark)
@@ -56,7 +36,7 @@ function M.html(work, model, options)
             end
         end
         if bookmark.notes and bookmark.notes ~= "" then
-            lines[#lines + 1] = '<div class="bookmark-notes">' .. paragraphs(bookmark.notes) .. "</div>"
+            lines[#lines + 1] = '<div class="bookmark-notes">' .. Markup.paragraphs(bookmark.notes) .. "</div>"
         end
         if #lines == 0 then return "" end
         return '<div class="bookmark-info"><p class="bookmark-heading">'
@@ -72,7 +52,7 @@ function M.html(work, model, options)
             .. bookmarkHTML(work.bookmark),
             {}
     end
-    local link, actions, holds = actionLinks(true)
+    local link, actions, holds = Markup.actionLinks(true)
     local function tagLink(kind, name)
         local callback = options
             and options.tag_action
@@ -84,7 +64,7 @@ function M.html(work, model, options)
                 and options.is_favorite(name)
                 and '<span style="color:#000000">&#9733;</span> '
             or ""
-        return star .. link(name, tagBindings(options and options.plugin, name, callback))
+        return star .. link(name, Markup.tagBindings(options and options.plugin, name, callback))
     end
     local function tagList(value, kind, split)
         if type(value) == "string" then
@@ -165,7 +145,7 @@ function M.html(work, model, options)
         .. "</p>"
     local advisory = { '<span class="status">' .. escape(status) .. "</span>" }
     for __, field in ipairs({ "rating", "category", "warnings" }) do
-        local value = text(work[field])
+        local value = Markup.text(work[field])
         if field == "warnings" and work.warnings_hidden then
             advisory[#advisory + 1] = link(_("Show warnings"), model.showWarnings)
         elseif value ~= "" and value ~= "N/A" then
@@ -174,7 +154,7 @@ function M.html(work, model, options)
         end
     end
     if #advisory > 0 then out[#out + 1] = '<p class="advisory">' .. table.concat(advisory, " &#183; ") .. "</p>" end
-    local summary = text(work.summary)
+    local summary = Markup.text(work.summary)
     if options and options.summary_html then
         -- EPUB descriptions contain HTML; online summaries are already plain
         -- text. Match the online paragraph layout without executing markup.
@@ -185,7 +165,7 @@ function M.html(work, model, options)
             :gsub("<[^>]*>", "")
             :match("^%s*(.-)%s*$")
     end
-    local summary_body = paragraphs(summary)
+    local summary_body = Markup.paragraphs(summary)
     if options and options.summary_html then
         -- Preserve encoded characters after stripping tags and escaping text.
         summary_body = summary_body:gsub("&amp;([#%w]+);", function(entity)
@@ -275,172 +255,5 @@ function M.html(work, model, options)
     end
     return table.concat(out, "\n"), actions, holds
 end
-
-function M.seriesStatus(value)
-    if value == nil or value == "" then return nil end
-    local normalized = tostring(value):lower():match("^%s*(.-)%s*$")
-    if normalized == "yes" then return _("Complete") end
-    if normalized == "no" then return _("In Progress") end
-    return tostring(value)
-end
-function M.seriesHTML(info, open_bookmarks, options)
-    options = options or {}
-    local link, actions, holds = actionLinks(false)
-    local open, manage = options.open, options.hold
-    if manage then
-        open, manage = Bindings.pair("series", open, manage)
-    end
-    local out = { "<h1>" .. link(info.title or _("Series"), open, manage) .. "</h1>" }
-    if info.author and info.author ~= "" then
-        local tap, hold = options.author, options.author_hold
-        local authors = info.authors
-        if not authors and info.author_username then
-            authors = {
-                {
-                    name = info.author,
-                    username = info.author_username,
-                    pseud = info.author_pseud or info.author_username,
-                },
-            }
-        end
-        if options.owner and authors and #authors > 0 then
-            local function choose(manage)
-                require("ao3lib.ui.user_actions").chooseAuthor(options.owner, authors, manage)
-            end
-            tap = function()
-                choose(false)
-            end
-            hold = function()
-                choose(true)
-            end
-        end
-        out[#out + 1] = '<p class="author">'
-            .. escape(_("by"))
-            .. " "
-            .. link(info.author, Bindings.pair("author", tap, hold))
-            .. "</p>"
-    end
-    local function tagLinks(values, kind)
-        local result = {}
-        for _, name in ipairs(type(values) == "table" and values or {}) do
-            if type(name) == "string" and name ~= "" then
-                local callback = options.tag
-                    and function()
-                        options.tag(kind, name)
-                    end
-                result[#result + 1] = link(name, tagBindings(options.owner, name, callback))
-            end
-        end
-        return table.concat(result, " &#183; ")
-    end
-    local fandoms = tagLinks(info.fandoms, "Fandom")
-    if fandoms ~= "" then out[#out + 1] = '<p class="fandom">' .. fandoms .. "</p>" end
-    if info.summary and info.summary ~= "" then
-        out[#out + 1] = '<div class="summary">' .. paragraphs(info.summary) .. "</div>"
-    end
-    if info.notes and info.notes ~= "" then
-        out[#out + 1] = '<div class="summary"><p><b>'
-            .. escape(_("Notes"))
-            .. "</b></p>"
-            .. paragraphs(info.notes)
-            .. "</div>"
-    end
-    for __, field in ipairs({
-        { "warnings", "Warning", _("Archive Warnings") },
-        { "relationships", "Relationship", _("Relationships") },
-        { "characters", "Character", _("Characters") },
-        { "tags", options.tag_kind or "Freeform", options.tag_label or _("Additional Tags") },
-    }) do
-        local kind = field[2]
-        if field[1] == "tags" and options.generic_tags then kind = nil end
-        local tags = tagLinks(info[field[1]], kind)
-        if tags ~= "" then
-            out[#out + 1] = '<div class="tag-group"><p><span class="tag-heading">'
-                .. escape(field[3])
-                .. "</span> "
-                .. tags
-                .. "</p></div>"
-        end
-    end
-    local stats = {}
-    local format = require("ao3lib.core.format").integer
-    for _, field in ipairs({ { "work_count", _("works") }, { "words", _("words") } }) do
-        if info[field[1]] and tostring(info[field[1]]) ~= "" then
-            local value = escape(format(info[field[1]]))
-            if field[1] == "work_count" and options.works then value = link(format(info[field[1]]), options.works) end
-            stats[#stats + 1] = "<b>" .. value .. "</b> " .. escape(field[2])
-        end
-    end
-    if info.id and open_bookmarks then
-        local count = info.bookmarks or info.bookmark_count
-        local label = count and (format(count) .. " " .. _("Bookmarks")) or _("Bookmarks")
-        stats[#stats + 1] = "<b>"
-            .. link(label, not require("ao3lib.core.format").isZero(count) and open_bookmarks or nil)
-            .. "</b>"
-    end
-    for _, extra in ipairs(options.extra_stats or {}) do
-        stats[#stats + 1] = escape(extra)
-    end
-    local status = options.status or M.seriesStatus(info.complete)
-    if status then stats[#stats + 1] = escape(status) end
-    local dates = {}
-    if info.begun and info.begun ~= "" then dates[#dates + 1] = escape(_("Begun:")) .. " " .. escape(info.begun) end
-    if info.updated and info.updated ~= "" then
-        dates[#dates + 1] = escape(_("Updated:")) .. " " .. escape(info.updated)
-    end
-    if #stats > 0 or #dates > 0 then
-        out[#out + 1] = '<div class="footnote">'
-            .. (#stats > 0 and "<p>" .. table.concat(stats, " &#183; ") .. "</p>" or "")
-            .. (#dates > 0 and "<p>" .. table.concat(dates, " &#183; ") .. "</p>" or "")
-            .. "</div>"
-    end
-    return table.concat(out, "\n"), actions, holds
-end
-
--- Conservative HTML/CSS supported by KOReader's MuPDF renderer: tables for
--- alignment, relative sizes for device scaling, no browser-only layout rules.
-M.css = [[
-@page { margin: 0; }
-body { margin: 0; line-height: 1.22; color: #000; background-color: #fff; }
-a, a:link, a:visited, a:active { color: #000; text-decoration: none; }
-p { margin: .25em 0; }
-h1 { font-size: 1.25em; font-weight: bold; line-height: 1.1; margin: 0 0 .12em; }
-h1, h1 a, h1 a:link, h1 a:visited, h1 a:active { color: #000; }
-.tag-group .tag-heading { font-size: .72em; font-weight: bold; color: #000; }
-table.heading { width: 100%; border-spacing: 0; margin: 0 0 .3em; }
-table.heading td { vertical-align: top; padding: 0; }
-table.heading td.square { width: 4em; padding-right: .5em; }
-table.heading td.heading-text { text-align: left; }
-table.badges { border-spacing: .1em; width: 3.6em; }
-table.badges td { width: 1.7em; height: 1.7em; }
-table.badges img { width: 1.7em; height: 1.7em; }
-.author { font-size: .95em; font-style: normal; margin: 0; }
-.fandom { font-size: .82em; color: #111; margin: .2em 0 0; }
-.series { font-size: .9em; font-style: normal; margin: .25em 0; }
-.work-facts { font-size: .85em; margin: .35em 0 .2em; }
-.advisory { font-size: .74em; color: #111; margin: .2em 0; }
-.status { font-weight: bold; color: #000; }
-.summary { margin: .55em 0; }
-.summary p { margin: .4em 0; }
-.tag-group { margin: .3em 0; }
-.tag-group p { font-size: .85em; line-height: 1.4; }
-.chip { background-color: #fff; padding: .03em .15em; }
-.relationships .chip { font-style: normal; }
-.bookmark-info { border-top: 1px solid #777; margin-top: .8em; padding-top: .35em; color: #000; }
-.bookmark-heading { font-size: .85em; font-weight: bold; margin: 0 0 .1em; }
-.bookmark-meta { font-size: .78em; margin: .15em 0; }
-.bookmark-tags { font-size: .85em; line-height: 1.4; margin: .2em 0; }
-.bookmark-tags .tag-heading { font-size: .85em; font-weight: bold; }
-.bookmark-notes { margin: .35em 0 0; font-size: .9em; }
-.bookmark-notes p { margin: .25em 0; }
-.footnote { border-top: 1px solid #777; margin-top: 1.1em; padding-top: .4em; font-size: .72em; color: #111; }
-.footnote b { color: #000; }
-.date { font-style: normal; }
-.hidden-work h1 { margin-bottom: .4em; }
-.hidden-work .hidden-label { font-size: .85em; font-weight: bold; margin: .5em 0 .2em; }
-.hidden-work .hidden-tag { margin: .2em 0; }
-.hidden-work .hidden-action { border-top: 1px solid #777; margin-top: .8em; padding-top: .5em; }
-.hidden-work .hidden-action a { font-weight: bold; }
-]]
 
 return M
