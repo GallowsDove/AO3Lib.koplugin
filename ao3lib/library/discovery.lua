@@ -4,6 +4,7 @@ local UIManager = require("ui/uimanager")
 local Epub = require("ao3lib.library.epub")
 local DownloadedFanfics = require("ao3lib.library.history")
 local Background = require("ao3lib.ao3.background")
+local logger = require("ao3lib.core.logger")
 local M = {}
 
 -- Walk in small batches so a first scan of a large library can be cancelled.
@@ -11,6 +12,10 @@ local M = {}
 function M.scan(roots, done, cancelled, options)
     options=options or {}
     local stack, seen, found, errors = {}, {}, {}, {}
+    local time=logger.isDebug() and require("ui/time")
+    local now=time and time.monotonic
+    local started=now and now()
+    local active, waiting, batches, epubs, queued=0, 0, 0, 0, 0
     local stopped=false
     local function invalid() return stopped or (cancelled and cancelled()) end
     local function progress()
@@ -36,6 +41,13 @@ function M.scan(roots, done, cancelled, options)
     for i = #roots, 1, -1 do push(roots[i]) end
     local step
     local function finish(err)
+        if now then
+            local elapsed=now()-started
+            -- Other time includes UI scheduling, progress callbacks and importing worker results.
+            logger.dbg(string.format("AO3 discovery: batches=%d epubs=%d queued=%d total=%dms walk=%dms worker_wait=%dms other=%dms",
+                batches,epubs,queued,time.to_ms(elapsed),time.to_ms(active),time.to_ms(waiting),
+                time.to_ms(elapsed-active-waiting)))
+        end
         closeDirectories()
         if invalid() then Epub.flushAsync();return end
         if not err and #errors>0 then err=table.concat(errors,"; ") end
@@ -52,13 +64,11 @@ function M.scan(roots, done, cancelled, options)
     end
     step=function()
         if invalid() then closeDirectories(); Epub.flushAsync(); return end
+        local batch_start=now and now()
         local uncached={}
         for _ = 1, 20 do
             local frame = stack[#stack]
-            if not frame then
-                if #uncached==0 then finish();return end
-                break
-            end
+            if not frame then break end
             local ok, name = pcall(frame.iter, frame.handle)
             if not ok or not name then
                 if not ok then
@@ -72,19 +82,29 @@ function M.scan(roots, done, cancelled, options)
                 if stat and stat.mode == "directory" then
                     if name:sub(1, 1) ~= "." and not name:match("%.sdr$") then push(path) end
                 elseif stat and (stat.mode == "file" or stat.mode == "link") and name:lower():match("%.epub$") then
+                    -- A link's own attributes cannot validate its target.
+                    local file_stat=stat.mode=="file" and stat or nil
+                    if now then epubs=epubs+1 end
                     if Background.available() then
-                        local work,known=Epub.cached(path)
+                        local work,known=Epub.cached(path,file_stat)
                         if work and not found[work.id] then found[work.id]=work end
                         if not known then uncached[#uncached+1]=path end
                     else
-                        local read_ok,work=pcall(Epub.read,path)
+                        local read_ok,work=pcall(Epub.read,path,file_stat)
                         if read_ok and work and not found[work.id] then found[work.id]=work end
                     end
                 end
             end
         end
+        if now then
+            batches=batches+1
+            active=active+(now()-batch_start)
+            queued=queued+#uncached
+        end
+        if #stack==0 and #uncached==0 then finish();return end
         progress()
         if #uncached>0 then
+            local submitted=now and now()
             Background.run(function()
                 local entries={}
                 for _,path in ipairs(uncached) do
@@ -93,6 +113,7 @@ function M.scan(roots, done, cancelled, options)
                 end
                 return entries
             end,function(entries,err)
+                if now then waiting=waiting+(now()-submitted) end
                 if invalid() or Background.isCancelled(err) then closeDirectories();return end
                 if not entries then finish(tostring(err));return end
                 for _,entry in ipairs(entries) do

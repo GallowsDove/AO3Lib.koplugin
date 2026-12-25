@@ -185,8 +185,9 @@ local function buildRecords(bootstrap_paths)
     local out, seen, paths={}, {}, {}
     for i,path in ipairs(bootstrap_paths or state.paths) do paths[i]=path end
     table.sort(paths)
+    local read=bootstrap_paths and Epub.cached or Epub.read
     for __,path in ipairs(paths) do
-        local ok, work=pcall(Epub.read,path)
+        local ok, work=pcall(read,path)
         if ok and work and not seen[tostring(work.id)] then
             seen[tostring(work.id)]=true
             local defaults={title=work.title,authors=work.authors or {work.author or _("Anonymous")},
@@ -290,9 +291,9 @@ function M.install(repository)
             end,
             busy=function() return state.busy end,
             bootstrap=function()
-                if type(Epub.cachedPaths)~="function" then return {} end
+                if type(Epub.candidatePaths)~="function" then return {} end
                 local paths=Roots.configured()
-                return Epub.cachedPaths(paths)
+                return Epub.candidatePaths(paths)
             end,
             build=buildRecords,refresh=refreshRecords,byTitle=byTitle,specs=groups,
             filtered=function(query)

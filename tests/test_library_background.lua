@@ -65,9 +65,30 @@ assert(incremental,'Discovery did not publish intermediate results')
 local before=H.forks
 Library.scan({'/books'},function(works) final=works end,nil,{read_only=true});H.drain()
 assert(final['1'] and H.forks==before+1,'Only the changed/unaccepted EPUB should be parsed again')
+-- Reuse regular file attributes, but follow symlinks to validate the target.
+local lfs=package.loaded['libs/libkoreader-lfs']
+local attributes,symlinkattributes=lfs.attributes,lfs.symlinkattributes
+local lookups={}
+lfs.attributes=function(path,key)
+    if path:match('%.epub$') then lookups[#lookups+1]=path end
+    return attributes(path,key)
+end
+lfs.symlinkattributes=function(path)
+    if path=='/books/2.epub' then return {mode='link'} end
+    return symlinkattributes(path)
+end
+local timing,clock=nil,0
+package.loaded['ui/time']={monotonic=function() clock=clock+1;return clock end,to_ms=function(t) return t end}
+local logger=require('ao3lib.core.logger')
+package.loaded.logger.dbg=function(line) timing=line end
+logger.setLevel('debug')
 before=H.forks
 Library.scan({'/books'},function(works) final=works end,nil,{read_only=true});H.drain()
 assert(H.forks==before,'Warm scans must not spawn an EPUB parser')
+assert(final['2'] and #lookups==1 and lookups[1]=='/books/2.epub')
+assert(timing:find('epubs=30 queued=0') and timing:find('walk=2ms worker_wait=0ms'))
+logger.setLevel('info')
+lfs.attributes,lfs.symlinkattributes=attributes,symlinkattributes
 -- Cancellation during a batch cannot import results into the parent cache.
 for _,s in pairs(fs) do if s.mode=='file' then s.modification=2 end end
 local completed=false

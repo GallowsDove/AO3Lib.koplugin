@@ -337,18 +337,18 @@ function M.indexWorks(roots)
     return out
 end
 
-local function current(path, entry)
-    local stat=lfs.attributes(path)
+local function current(path, entry, stat)
+    stat=stat or lfs.attributes(path)
     return stat and stat.mode=="file" and entry and (not entry.work or entry.metadata_version==METADATA_VERSION)
         and entry.size==stat.size and entry.mtime==stat.modification and entry.change==stat.change
 end
--- Used in a background worker to seed library shelves before a directory walk
--- completes. Only current, positive entries under the configured roots qualify.
-function M.cachedPaths(roots)
+-- Shelf workers validate each candidate with cached() as they build records.
+-- Keep only paths here so a large library needs no second copy of every work.
+function M.candidatePaths(roots)
     local out,normalized={},Roots.normalize(roots)
     for path,entry in pairs(getCache()) do
         if type(entry)=="table" and entry.work and entry.metadata_version==METADATA_VERSION
-                and Roots.contains(normalized,path) and current(path,entry) then
+                and Roots.contains(normalized,path) then
             out[#out+1]=path
         end
     end
@@ -373,9 +373,9 @@ function M.isCurrent(path)
 end
 
 -- Warm cache only: library discovery never opens an uncached EPUB in the UI.
-function M.cached(path)
+function M.cached(path, stat)
     local entry=getCache()[path]
-    if current(path,entry) then return result(path,entry),true end
+    if current(path,entry,stat) then return result(path,entry),true end
     return nil,false
 end
 -- Worker-safe: no cache/history writes. Fingerprints travel with the result.
@@ -406,9 +406,9 @@ function M.metrics()
         failures=failures, dirty=cache_dirty, saving=cache_worker}
 end
 
-function M.read(path)
+function M.read(path, stat)
     if type(path) ~= "string" or not path:lower():match("%.epub$") then return end
-    local stat = lfs.attributes(path)
+    stat = stat or lfs.attributes(path)
     if not stat or stat.mode ~= "file" then return end
     local entries = getCache()
     local entry = entries[path]

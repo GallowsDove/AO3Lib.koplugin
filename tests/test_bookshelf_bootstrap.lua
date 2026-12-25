@@ -10,11 +10,12 @@ local books={
     ['/books/two.epub']={id='2',title='Two',authors={'Author'},fandoms={'Fandom'}},
 }
 package.loaded['ao3lib.library.epub']={
-    cachedPaths=function(roots)
+    candidatePaths=function(roots)
         assert(H.inChild() and roots[1]=='/books')
-        return {'/books/one.epub'}
+        return {'/books/one.epub','/books/stale.epub'}
     end,
-    read=function(path) assert(H.inChild());return books[path] end,
+    cached=function(path) assert(H.inChild());return books[path] end,
+    read=function() error('Bootstrap must only use validated cache entries') end,
 }
 local finish_scan
 package.loaded['ao3lib.library.discovery']={scan=function(_,done) finish_scan=done end}
@@ -38,6 +39,7 @@ H.drain()
 local page,total=Repo.getBySource({kind='ao3_fandoms'},{},sort,0,10)
 assert(total==1 and page[1].book_count==1,
     'A warm cached shelf must be available while discovery is still running')
+package.loaded['ao3lib.library.epub'].read=function(path) assert(H.inChild());return books[path] end
 finish_scan({one={path='/books/one.epub'},two={path='/books/two.epub'}})
 H.drain()
 page,total=Repo.getBySource({kind='ao3_fandoms'},{},sort,0,10)
@@ -50,7 +52,7 @@ print('PASS: cached AO3 shelves become available during slow discovery and refre
 local Epub=require('ao3lib.library.epub')
 local version=0
 Epub.revision=function() return version end
-Epub.cachedPaths=function() return {'/books/one.epub','/books/two.epub'} end
+Epub.candidatePaths=function() return {'/books/one.epub','/books/two.epub'} end
 local function startup(change)
     package.loaded['ao3lib.bookshelf.sources']=nil
     local generation,epoch,ready=0,0
