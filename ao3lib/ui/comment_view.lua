@@ -1,8 +1,6 @@
 local _=require('gettext')
+local escape=require('ao3lib.core.html').escape
 local M={}
-local function escape(value)
-    return tostring(value or ''):gsub('&','&amp;'):gsub('<','&lt;'):gsub('>','&gt;'):gsub('"','&quot;'):gsub("'",'&#39;')
-end
 local function formatDate(value)
     value=tostring(value or ''):gsub('%s+',' '):match('^%s*(.-)%s*$')
     local day,month,year,hour,minute,period,zone=value:match('^%a+ (%d+) (%a+) (%d+) (%d+):(%d+)([AP]M)%s*(.*)$')

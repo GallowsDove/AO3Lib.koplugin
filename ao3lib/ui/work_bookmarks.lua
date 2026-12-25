@@ -1,11 +1,9 @@
 local UI=require('ui/uimanager')
 local Network=require('ao3lib.ao3.network')
 local _=require('gettext')
+local escape=require('ao3lib.core.html').escape
 local M={}
 
-local function escape(value)
-    return tostring(value or ''):gsub('&','&amp;'):gsub('<','&lt;'):gsub('>','&gt;'):gsub('"','&quot;'):gsub("'",'&#39;')
-end
 function M.html(page)
     local entries=page and page.entries or {}
     if #entries==0 then return '<p>'..escape(_('No visible bookmarks on this page.'))..'</p>',{} end

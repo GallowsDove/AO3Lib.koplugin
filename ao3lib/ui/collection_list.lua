@@ -1,10 +1,8 @@
 local _=require('gettext')
 local Network=require('ao3lib.ao3.network')
 local UI=require('ui/uimanager')
+local escape=require('ao3lib.core.html').escape
 local M={}
-local function escape(value)
-    return tostring(value or ''):gsub('&','&amp;'):gsub('<','&lt;'):gsub('>','&gt;'):gsub('"','&quot;'):gsub("'",'&#39;')
-end
 function M.html(collection,handlers)
     if not collection then return '<p>'..escape(_('No collections found.'))..'</p>',{} end
     handlers=handlers or {}

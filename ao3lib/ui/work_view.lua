@@ -1,6 +1,7 @@
 -- Formatted work browser. Uses KOReader widgets and local AO3 symbols only;
 -- Bookshelf need not be installed, and remote markup is never executed.
 local _=require('gettext')
+local escape=require('ao3lib.core.html').escape
 local M={}
 local Bindings=require('ao3lib.ui.bindings')
 local function tagBindings(plugin,name,menu)
@@ -31,9 +32,6 @@ function M.baseTextSize()
     local size=tonumber(require('ao3lib.core.config'):readSetting('work_view_font_size',20)) or 20
     if size~=size then size=18 end
     return math.max(12,math.min(32,math.floor(size)))
-end
-local function escape(value)
-    return tostring(value or ''):gsub('&','&amp;'):gsub('<','&lt;'):gsub('>','&gt;'):gsub('"','&quot;'):gsub("'",'&#39;')
 end
 local function text(value)
     if type(value)=='table' then return table.concat(value,', ') end
