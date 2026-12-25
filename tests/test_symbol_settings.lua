@@ -1,4 +1,4 @@
-dofile("tests/test_network.lua")
+dofile("tests/support/network.lua")
 local Config = require("ao3lib.core.config")
 local Menu = require("ao3lib.ui.menu")
 local Badges = require("ao3lib.bookshelf.badges")

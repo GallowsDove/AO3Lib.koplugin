@@ -1,9 +1,18 @@
 -- Reuse metadata/filter/detail fixtures, then exercise the real source registry
 -- and sorting engine with an asynchronous, read-only discovery boundary.
-dofile("tests/support/i18n.lua")
-dofile("tests/test_bookshelf.lua")
-local Repo = package.loaded["lib/bookshelf_book_repository"]
-local Widget = package.loaded["lib/bookshelf_widget"]
+local H = dofile("tests/support/bookshelf.lua")
+local Repo = H.repository()
+local Widget = H.widget()
+Widget._showBookDetail = function() end
+Widget._expandTag = function() end
+Widget._buildPillGroup = function() end
+Widget._sectionHeadingBar = function() end
+package.loaded["lib/bookshelf_reviews_modal"] = { new = function() end }
+package.loaded["ao3lib.library.epub"] = {}
+package.loaded["ao3lib.library.history"] = {}
+package.loaded["lib/bookshelf_settings_store"] = { read = function() end }
+package.loaded["ui/uimanager"] = {}
+package.loaded.logger = { warn = function() end }
 local Sources = dofile("../bookshelf.koplugin/lib/bookshelf_sources.lua")
 package.loaded["lib/bookshelf_sources"] = Sources
 package.loaded["lib/bookshelf_settings_store"].generation = function()
@@ -78,6 +87,19 @@ Repo.getBySource = function(source, filter, priority, offset, limit, opts)
     end
     return page, #list
 end
+Repo.searchBooks = function()
+    return {}
+end
+Repo.distinctFilterValues = function()
+    return {}
+end
+Repo.filterValueCounts = function()
+    return {}
+end
+Repo.getAllFilepaths = function()
+    return {}
+end
+assert(require("ao3lib.bookshelf.integration").install())
 local Extension = require("ao3lib.bookshelf.sources")
 assert(Extension.install(Repo))
 local wrapped = Repo.getBySource

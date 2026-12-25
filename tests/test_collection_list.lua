@@ -1,4 +1,4 @@
-dofile("tests/test_network.lua")
+dofile("tests/support/network.lua")
 local List = require("ao3lib.ui.collection_list")
 local calls = {}
 local collection = {

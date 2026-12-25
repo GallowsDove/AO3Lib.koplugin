@@ -1,4 +1,4 @@
-dofile("tests/test_network.lua")
+dofile("tests/support/network.lua")
 local Fanfic = require("main")
 local UI = require("ui/uimanager")
 local History = require("ao3lib.library.history")

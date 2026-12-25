@@ -1,4 +1,4 @@
-dofile("tests/test_failures.lua")
+dofile("tests/support/client.lua")
 local Hidden = require("ao3lib.ao3.hidden_tags")
 local js =
     '$j("#work_123_category_freeforms").replaceWith("<li class=\\"freeforms\\"><a class=\\"tag\\" href=\\"/tags/Slow%20Burn/works\\">Slow Burn<\\/a><\\/li>");'

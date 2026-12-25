@@ -1,18 +1,7 @@
-dofile("tests/test_failures.lua")
+dofile("tests/support/client.lua")
 local Client = require("ao3lib.ao3.client")
 local Parser = require("ao3lib.ao3.comments")
-local function node(attrs, content, selectors, parent)
-    return {
-        attributes = attrs or {},
-        parent = parent,
-        getcontent = function()
-            return content or ""
-        end,
-        select = function(_, s)
-            return (selectors or {})[s] or {}
-        end,
-    }
-end
+local node = dofile("tests/support/html.lua").node
 local function formRoot(path, id, multiple)
     local inputs = { node({ name = "authenticity_token", value = "csrf" }) }
     if not multiple then inputs[#inputs + 1] = node({ name = "comment[pseud_id]", value = "7" }) end

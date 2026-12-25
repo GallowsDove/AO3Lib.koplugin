@@ -1,7 +1,6 @@
 -- Run from the AO3 plugin directory. Uses Bookshelf's real filter engine;
 -- repository/sidecar fixtures provide local books without KOReader's UI.
-dofile("tests/support/i18n.lua")
-package.path = "./?.lua;../bookshelf.koplugin/?.lua;" .. package.path
+local H = dofile("tests/support/bookshelf.lua")
 local function stub(name, value)
     package.loaded[name] = value
 end
@@ -17,11 +16,6 @@ assert(Fields.label("ao3_unread", "read") == "All downloaded chapters read")
 local initial_translations = translations
 assert(Fields.label("ao3_completion", "unknown") == "Unknown")
 assert(Fields.label("ao3_unread", "other") == "other" and translations == initial_translations)
-stub("lib/bookshelf_i18n", {
-    gettext = function(s)
-        return s
-    end,
-})
 local epubs, saved, sidecars = {}, {}, {}
 local reads, sidecar_reads, revision = 0, 0, 1
 local borrowed = 0
@@ -132,19 +126,12 @@ local books = {
     ["/broken.epub"] = { filepath = "/broken.epub", title = "Broken" },
 }
 local paths = { fp1, fp2, fp3, "/ordinary.epub", "/broken.epub" }
-local Repo = {}
+local Repo = H.repository()
 function Repo.getAllFilepaths()
     return paths
 end
 function Repo.lightMetaFor(fp)
     return books[fp]
-end
-function Repo.applyFilter(records, filter)
-    local out, compiled = {}, Filter.compile(filter)
-    for _, book in ipairs(records) do
-        if Filter.matches(book, compiled) then out[#out + 1] = book end
-    end
-    return out
 end
 local native_distinct, native_counts = 0, 0
 function Repo.distinctFilterValues()
@@ -171,7 +158,6 @@ function Repo.searchBooks(query, limit)
     end
     return out
 end
-stub("lib/bookshelf_book_repository", Repo)
 local include_tags = true
 local tag_mode
 stub("ao3lib.core.config", {
@@ -420,7 +406,7 @@ local Modal = {
         return args
     end,
 }
-local Widget = {}
+local Widget = H.widget()
 function Widget:_showBookDetail(book, opts)
     if book.fail then error("Native detail failure") end
     -- Other modals constructed along the way must remain unchanged.
@@ -438,26 +424,6 @@ function Widget:_expandTag(group, whole)
         whole = whole,
     }
 end
-function Widget:_serializeDrillPath()
-    local out = {}
-    for _, entry in ipairs(self._drilldown_path) do
-        out[#out + 1] = { kind = entry.kind, label = entry.label, whole = entry.whole }
-    end
-    return out
-end
-local restored_native = 0
-function Widget:_restoreDrillPath(entries)
-    for _, entry in ipairs(entries or {}) do
-        restored_native = restored_native + 1
-        self._drilldown_path[#self._drilldown_path + 1] = entry
-    end
-end
-function Widget:_fetchChipItems()
-    return self._drilldown_path[#self._drilldown_path].payload.books
-end
-function Widget:_currentRegisteredSource()
-    return { kind = "native" }
-end
 local current_heading, sections
 function Widget:_sectionHeadingBar(title)
     current_heading = title
@@ -467,7 +433,6 @@ function Widget:_buildPillGroup(specs)
     sections[current_heading] = specs
     return { specs = specs }, { { specs[1] } }
 end
-stub("lib/bookshelf_widget", Widget)
 stub("lib/bookshelf_reviews_modal", Modal)
 stub("device", { screen = {
     scaleBySize = function(_, n)
@@ -533,7 +498,7 @@ local snapshot = bw:_serializeDrillPath()
 assert(snapshot[2]._fanfic_ao3.key == "ao3_authors" and snapshot[2]._fanfic_ao3.value == "Coauthor")
 local restored = setmetatable({ _drilldown_path = {} }, { __index = Widget })
 restored:_restoreDrillPath(snapshot)
-assert(restored_native == 1 and #restored._drilldown_path == 2)
+assert(H.restored_native == 1 and #restored._drilldown_path == 2)
 assert(restored._drilldown_path[2].payload.books[1].filepath == fp1)
 sections.Fandoms[1].on_tap()
 assert(#expanded.books == 1 and expanded.books[1].filepath == fp1)

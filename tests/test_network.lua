@@ -1,121 +1,12 @@
 -- Run from the plugin directory: luajit tests/test_network.lua
 package.path = "./?.lua;" .. package.path
+local H = dofile("tests/support/network.lua")
+local Class, shown, closed, tasks = H.Class, H.shown, H.closed, H.tasks
+local offline, connect, lastShown = H.offline, H.connect, H.lastShown
 local function stub(name, value)
     package.loaded[name] = value
 end
-local Class = {}
-function Class:extend(t)
-    return setmetatable(t, { __index = self })
-end
-function Class:new(t)
-    t = t or {}
-    t.items_per_page = t.items_per_page or 20
-    t.pages = t.pages or 1
-    return setmetatable(t, { __index = self })
-end
-function Class:addWidget(w)
-    self.extra_widget = w
-end
-function Class:onShowKeyboard() end
-function Class:onCloseKeyboard() end
-function Class:getInputText()
-    return self.input
-end
-function Class:getFields()
-    return self.fields
-end
-function Class:_populateItems() end
-function Class:onClose() end
-local connected, pending, prompts = false, nil, 0
-stub("ui/network/manager", {
-    isConnected = function()
-        return connected
-    end,
-    runWhenConnected = function(_, callback)
-        assert(type(callback) == "function", "connection must have a continuation")
-        prompts = prompts + 1
-        pending = callback
-    end,
-})
-local shown, closed, tasks, task_delays = {}, {}, {}, {}
-local UI = {
-    show = function(_, w)
-        shown[#shown + 1] = w
-    end,
-    close = function(_, w)
-        closed[w] = true
-    end,
-    scheduleIn = function(_, delay, callback)
-        tasks[#tasks + 1] = callback
-        task_delays[#task_delays + 1] = delay
-    end,
-    nextTick = function(_, callback)
-        tasks[#tasks + 1] = callback
-    end,
-}
-stub("ui/uimanager", UI)
-local function connect()
-    assert(pending, "no pending operation")
-    local callback = pending
-    pending, connected = nil, true
-    callback()
-end
-local function offline()
-    connected, pending = false, nil
-end
-local function lastShown()
-    return shown[#shown]
-end
-for _, name in ipairs({
-    "ui/widget/menu",
-    "ui/widget/inputdialog",
-    "ui/widget/multiinputdialog",
-    "ui/widget/checkbutton",
-    "ui/widget/buttondialog",
-    "ui/widget/keyvaluepage",
-    "ui/widget/infomessage",
-    "ui/widget/confirmbox",
-    "ui/widget/notification",
-    "ui/widget/container/widgetcontainer",
-}) do
-    stub(name, Class)
-end
-stub("gettext", function(s)
-    return s
-end)
-stub("ffi/util", {
-    template = function(s, ...)
-        local args = { ... }
-        return (s:gsub("%%(%d)", function(i)
-            return tostring(args[tonumber(i)])
-        end))
-    end,
-})
-stub("logger", { dbg = function() end })
-stub("util", {
-    trim = function(s)
-        return s:match("^%s*(.-)%s*$")
-    end,
-})
-stub("ao3lib.core.config", {
-    readSetting = function(_, key, default)
-        if key == "formatted_work_view" then return false end
-        return default
-    end,
-})
-for _, name in ipairs({
-    "ui/bidi",
-    "ui/event",
-    "dispatcher",
-    "ao3lib.ui.reader",
-    "ao3lib.ui.search",
-    "ao3lib.ui.search_filters_menu",
-    "apps/filemanager/filemanagerutil",
-    "apps/reader/readerui",
-    "ao3lib.ui.bookmark_dialog",
-}) do
-    stub(name, {})
-end
+stub("ao3lib.ui.reader", {})
 local work = {
     id = "123",
     path = "/books/test.epub",
@@ -179,20 +70,19 @@ package.preload["ao3lib.ao3.client"] = function()
 end
 local Network = require("ao3lib.ao3.network")
 -- Preserve parameters (including nils) and synchronous return values online.
-connected = true
 local fn = Network.wrap(function(a, b, c)
     assert(a == 1 and b == nil and c == 3)
     return true, "result"
 end)
 local ok, result = fn(1, nil, 3)
-assert(ok and result == "result" and prompts == 0)
+assert(ok and result == "result" and H.prompts == 0)
 offline()
 local count = 0
 Network.run(function()
     count = count + 1
 end)
 assert(count == 0)
-pending = nil -- cancel connection
+H.pending = nil -- cancel connection
 assert(count == 0)
 
 local Fanfic = require("main")
@@ -236,7 +126,7 @@ search.input = "Writer query"
 search.buttons[1][2].callback()
 assert(#queries == 0 and not closed[search])
 assert(client_loads == 0, "An unanswered Wi-Fi prompt loaded the client")
-pending = nil
+H.pending = nil
 assert(search.input == "Writer query" and not closed[search])
 search.buttons[1][2].callback()
 connect()
@@ -275,7 +165,9 @@ rendered.show = function(_, context)
     details_context = context
 end
 fm.row_builder(work.path, true)[1].callback()
-assert(not pending and details_context.title == "AO3 work details" and details_context.works[1].updated == "2026-01-01")
+assert(
+    not H.pending and details_context.title == "AO3 work details" and details_context.works[1].updated == "2026-01-01"
+)
 rendered.show = original_render
 -- Reader inputs survive Wi-Fi cancellation, and submitting after connection
 -- performs the action and closes the input dialog exactly once.
@@ -323,25 +215,6 @@ assert(completed == 0)
 Reader:onPageUpdate(100)
 assert(completed == 1)
 -- Bookmark actions must resume both the request and the caller's close-on-success.
-for _, name in ipairs({
-    "ui/widget/textboxwidget",
-    "ui/widget/inputtext",
-    "ui/widget/checkbutton",
-    "ui/widget/button",
-    "ui/widget/horizontalgroup",
-}) do
-    stub(name, Class)
-end
-stub("device", {})
-stub("ui/font", {
-    getFace = function()
-        return {}
-    end,
-})
-stub("ui/size", {})
-function Class:getTextHeight()
-    return 20
-end
 local stopAfterButtons = {}
 Class.init = function()
     error(stopAfterButtons)
@@ -395,7 +268,7 @@ local confirm = lastShown()
 assert(confirm.buttons[1][1].text == "Cancel" and confirm.buttons[1][2].text == "Delete")
 assert(confirm.buttons[1][1].is_enter_default and not confirm.buttons[1][2].is_enter_default)
 confirm.buttons[1][1].callback()
-assert(not pending and not bookmarkClosed and closed[confirm] and deleted == 0)
+assert(not H.pending and not bookmarkClosed and closed[confirm] and deleted == 0)
 bookmark.buttons[1][2].callback()
 confirm = lastShown()
 confirm.buttons[1][2].callback()
@@ -467,13 +340,13 @@ Browser:showDeleteDialog(work)
 lastShown().buttons[1][2].callback()
 assert(not stored and removals == 1 and reloads == 1)
 assert(Browser:generateTable({}, { work }, function() end, function() end)[1][1] == work.title)
-assert(not pending) -- Deleting a local download never requires Wi-Fi.
+assert(not H.pending) -- Deleting a local download never requires Wi-Fi.
 print(
     "PASS: network continuations; search/profile/login; cached details; pagination; reader/bookmark actions; deletion confirmation, failure, and refresh"
 )
 -- Failed online operations must show their error without losing input or
 -- damaging already-known account state.
-connected = true
+H.connected = true
 local outage = "AO3 is temporarily unavailable or under maintenance (HTTP 503). Please try again later."
 client.getUserData = function()
     return { success = false, error = outage }
@@ -610,7 +483,7 @@ assert(downloadCalls == 1 and updated == added and updated.chapter_data[1].read)
 -- Losing Wi-Fi before the request resumes the same download after reconnecting.
 offline()
 plugin:downloadFanfic("901")
-assert(pending and downloadCalls == 1)
+assert(H.pending and downloadCalls == 1)
 connect()
 assert(downloadCalls == 2 and added.id == "901")
 local earlier = reloads
@@ -671,8 +544,8 @@ local function openSeriesLink(index)
 end
 offline()
 openSeriesLink(1)
-assert(#seriesCalls == 0 and #seriesOpened == 0 and pending)
-pending = nil -- Cancel Wi-Fi: no navigation and the original row can be retried.
+assert(#seriesCalls == 0 and #seriesOpened == 0 and H.pending)
+H.pending = nil -- Cancel Wi-Fi: no navigation and the original row can be retried.
 openSeriesLink(1)
 connect()
 assert(#seriesCalls == 1 and seriesCalls[1].id == 12)

@@ -1,187 +1,31 @@
 -- Run from the plugin directory: luajit tests/test_failures.lua
 package.path = "./?.lua;" .. package.path
+local H = dofile("tests/support/client.lua")
+local queue, calls, timeouts = H.queue, H.calls, H.timeouts
+local enqueue, response, settings = H.enqueue, H.response, H.settings
+local Client = H.client
 local function stub(name, value)
     package.loaded[name] = value
 end
-local translations = {}
-stub("gettext", function(s)
-    return translations[s] or s
-end)
-local queue, calls, resets, parses, warnings, timeouts = {}, {}, 0, 0, 0, {}
-local function enqueue(...)
-    for _, r in ipairs({ ... }) do
-        queue[#queue + 1] = r
-    end
-end
-local function response(status, body, headers)
-    return { status = status, body = body or "", headers = headers or {} }
-end
-stub("ssl.https", {
-    request = function(req)
-        assert(req.redirect == false)
-        calls[#calls + 1] =
-            { url = req.url, method = req.method, headers = req.headers, body = req.source and req.source() }
-        local r = assert(table.remove(queue, 1), "unexpected request")
-        if r.throw then error("TLS exception") end
-        if r.body then assert(req.sink(r.body)) end
-        if r.after then r.after() end
-        if r.timeout then return nil, "timeout" end
-        if r.error then return nil, r.error end
-        return 1, r.status, r.headers
-    end,
-})
-stub("socketutil", {
-    FILE_BLOCK_TIMEOUT = 15,
-    FILE_TOTAL_TIMEOUT = 60,
-    set_timeout = function(_, block, total)
-        timeouts[#timeouts + 1] = { block, total }
-    end,
-    reset_timeout = function()
-        resets = resets + 1
-    end,
-})
-stub("socket.url", {
-    absolute = function(base, rel)
-        if rel:match("^https?://") then return rel end
-        return base:match("^https?://[^/]+") .. rel
-    end,
-})
-stub("ffi/util", {
-    template = function(s, ...)
-        local args = { ... }
-        return (s:gsub("%%(%d)", function(i)
-            return tostring(args[tonumber(i)])
-        end))
-    end,
-})
-stub("logger", {
-    dbg = function() end,
-    warn = function()
-        warnings = warnings + 1
-    end,
-})
-local settings = { cookies = {} }
-stub("ao3lib.core.config", {
-    readSetting = function(_, key)
-        if key == "AO3_domain" then return "https://archiveofourown.org" end
-        return settings[key]
-    end,
-    saveSetting = function(_, key, value)
-        settings[key] = value
-    end,
-})
-stub("util", {})
-stub("ltn12", {
-    sink = {
-        table = function(t)
-            return function(chunk)
-                if chunk then t[#t + 1] = chunk end
-                return 1
-            end
-        end,
-    },
-    source = {
-        string = function(s)
-            local sent = false
-            return function()
-                if not sent then
-                    sent = true
-                    return s
-                end
-            end
-        end,
-    },
-})
-stub("dkjson", {
-    decode = function(s)
-        if s == "TOKEN" then return { token = "csrf" } end
-        if s == "COLLECTIONS" then return { { name = "Collection" } } end
-        return nil, 1, "invalid JSON"
-    end,
-})
-local function element(content, attrs)
-    return {
-        getcontent = function()
-            return content
-        end,
-        attributes = attrs or {},
-    }
-end
-stub("htmlparser", {
-    parse = function(body)
-        parses = parses + 1
-        if body == "PARSER EXCEPTION" then error("malformed HTML") end
-        return {
-            select = function(_, selector)
-                if (body == "PROFILE" or body == "BROKEN PROFILE") and selector == "div.primary > h2.heading" then
-                    return { element("Writer") }
-                end
-                if body == "PROFILE" and selector == "[href$='Writer/bookmarks']" then
-                    return { element("My Bookmarks") }
-                end
-                if body == "BROKEN PROFILE" and selector == "div #user-fandoms > ol > li" then
-                    return {
-                        {
-                            select = function()
-                                return {}
-                            end,
-                        },
-                    }
-                end
-                if
-                    (body == "SEARCH" or body == "SESSION" or body:find("logged%-in") or body:find("logged%-out"))
-                    and selector == "#main"
-                then
-                    return { element("main") }
-                end
-                if body == "SEARCH" and selector == "#main > h3" then return { element("0 Found") } end
-                local tag_page = body:match("^TAG PAGE (%d)$")
-                if tag_page then
-                    if selector == "#main" or selector == "ol.pagination" then return { element("") } end
-                    if selector == "ol.pagination .current" then return { element(tag_page) } end
-                    if selector == "ol.pagination li.next a" and tag_page == "1" then return { element("Next") } end
-                    if selector == "li.work" then
-                        local works = {}
-                        for i = 1, 20 do
-                            works[i] = {
-                                select = function()
-                                    return {}
-                                end,
-                            }
-                        end
-                        return works
-                    end
-                end
-                if body:find("logged%-out") and selector == "body.logged-out" then return { element("body") } end
-                if body:find("logged%-in") and selector == "body.logged-in" then return { element("body") } end
-                if body:find("logged%-in") and selector == 'a[href^="/users/"]' then
-                    return { element("Writer", { href = "/users/Writer" }) }
-                end
-                return {}
-            end,
-        }
-    end,
-})
-local Client = require("ao3lib.ao3.client")
 local function fails(result, match)
     assert(result.success == false and type(result.error) == "string")
     if match then assert(result.error:find(match, 1, true), result.error) end
 end
 local maintenance = "<html><title>AO3 is undergoing maintenance</title><body>Try later</body></html>"
-local before = parses
+local before = H.parses
 enqueue(response(503, maintenance))
 fails(Client:getUserData("Writer", "Writer"), "maintenance")
-assert(parses == before and #queue == 0)
+assert(H.parses == before and #queue == 0)
 enqueue(response(200, maintenance))
 fails(Client:getUserData("Writer", "Writer"), "maintenance")
-assert(parses == before)
+assert(H.parses == before)
 enqueue(response(500, "error"))
 fails(Client:searchByTag("tag", "title"), "500")
 local search_start = #calls
-translations["AO3 is rate-limiting requests (HTTP 429). Retry after %1 seconds."] = "Zkuste to za %1 sekund."
+H.translations["AO3 is rate-limiting requests (HTTP 429). Retry after %1 seconds."] = "Zkuste to za %1 sekund."
 enqueue(response(429, "rate limit", { ["retry-after"] = "120" }))
 fails(Client:searchByParameters({ ["work_search[title]"] = "Story" }, 1), "Zkuste to za 120 sekund.")
-translations = {}
+H.translations = {}
 assert(
     #calls == search_start + 1 and calls[#calls].url:find("/works/search?", 1, true),
     "A rate-limited filter search must not issue extra requests"
@@ -201,7 +45,7 @@ enqueue({ error = "wantread" })
 fails(Client:getUserData("Writer", "Writer"), "timed out")
 enqueue({ body = string.rep("a", 32 * 1024 * 1024 + 1) })
 fails(Client:getUserData("Writer", "Writer"), "32 MiB")
-assert(resets == #calls, "socket timeouts must be reset after every request")
+assert(H.resets == #calls, "socket timeouts must be reset after every request")
 -- Unknown layouts, optional profile sections, and parser exceptions.
 enqueue(response(200, "unexpected page"))
 fails(Client:getUserData("Writer", "Writer"), "unexpected response")
@@ -294,12 +138,12 @@ do
     assert(call.method == "POST" and call.body == "comment%5Btext%5D=A%2BB+%26+A+B")
     assert(call.headers.Referer == url .. "/new" and call.headers["Content-Length"] == tostring(#call.body))
     assert(call.headers["Content-Type"] == "application/x-www-form-urlencoded")
-    local count = parses
+    local count = H.parses
     enqueue(response(200, "TOKEN"), response(404, "missing"))
     local fetched, raw = Http.get(handler, url)
     assert(fetched.success and raw == "TOKEN")
     local missing, root = Http.getHTML(handler, url)
-    assert(missing.status == 404 and not root and parses == count)
+    assert(missing.status == 404 and not root and H.parses == count)
 end
 local data = {}
 before = #calls
@@ -348,9 +192,9 @@ stub("ao3lib.ao3.mute_cache", {
         events[#events + 1] = status
     end,
 })
-translations["Log In"] = "Přihlásit se"
+H.translations["Log In"] = "Přihlásit se"
 assert(Client:startLoggedInSession("Writer", "C++").success)
-translations["Log In"] = nil
+H.translations["Log In"] = nil
 assert(calls[#calls - 1].body:find("user%5Bpassword%5D=C%2B%2B", 1, true))
 assert(calls[#calls - 1].body:find("commit=Log+In", 1, true))
 assert(calls[#calls - 1].body:find("user%%5Bremember_me%%5D=1"))
@@ -371,28 +215,7 @@ io.open = function(path, mode)
     if path:find(".ao3-", 1, true) then partials[path] = true end
     return realOpen(path, mode)
 end
-local Reader = {}
-function Reader:new()
-    return setmetatable({}, { __index = self })
-end
-function Reader:open(path)
-    local file = assert(realOpen(path, "rb"))
-    local content = file:read("*a")
-    file:close()
-    self.valid = content == "PK\003\004VALID EPUB"
-    self.entries = self.valid and { ["META-INF/container.xml"] = {}, mimetype = {} } or {}
-    return self.valid
-end
-function Reader:iterate()
-    return function()
-        return nil
-    end
-end
-function Reader:extractToMemory()
-    return "application/epub+zip"
-end
-function Reader:close() end
-stub("ffi/archiver", { Reader = Reader })
+H.installArchive()
 local destination = os.tmpname()
 local function writeOld()
     local file = assert(realOpen(destination, "wb"))
@@ -440,15 +263,6 @@ for path in pairs(partials) do
     assert(realOpen(path, "rb") == nil)
 end
 -- A new download may not overwrite a file that appears after path planning.
-stub("libs/libkoreader-lfs", {
-    attributes = function(path)
-        local f = realOpen(path, "rb")
-        if f then
-            f:close()
-            return "file"
-        end
-    end,
-})
 before = #calls
 fails(Client:downloadEpub("https://archiveofourown.org/downloads/123.epub", destination, false), "occupied")
 assert(#calls == before)
@@ -463,8 +277,8 @@ for path in pairs(partials) do
 end
 io.open = realOpen
 os.remove(destination)
-assert(#queue == 0 and resets == #calls)
-assert(warnings > 0)
+assert(#queue == 0 and H.resets == #calls)
+assert(H.warnings > 0)
 print(
     "PASS: 503/500/429/404; maintenance HTML; malformed profiles/search/JSON; parser/TLS failures; timeout cleanup; bounded redirects; POST safety; atomic EPUB updates"
 )

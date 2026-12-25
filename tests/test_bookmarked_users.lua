@@ -1,4 +1,4 @@
-dofile("tests/test_network.lua")
+dofile("tests/support/network.lua")
 local Menu = require("ao3lib.ui.menu")
 local Config = require("ao3lib.core.config")
 local UI = require("ui/uimanager")

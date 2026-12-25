@@ -1,31 +1,21 @@
-dofile("tests/test_failures.lua")
+dofile("tests/support/client.lua")
 local Client = require("ao3lib.ao3.client")
 local CollectionParser = require("ao3lib.ao3.collection_parser")
-local function node(content, attrs, selectors)
-    return {
-        attributes = attrs or {},
-        getcontent = function()
-            return content or ""
-        end,
-        select = function(_, selector)
-            return (selectors or {})[selector] or {}
-        end,
-    }
-end
-local entry = node("", nil, {
-    [".heading > a:not([class])"] = { node("Title &amp; More", { href = "/collections/example" }) },
-    [".heading > a.owner"] = { node("Owner", { href = "/users/owner" }) },
-    [".heading > a.mod"] = { node("Pseud", { href = "/users/mod/pseuds/Pseud" }) },
-    ["p.type"] = { node("(Open, Moderated)") },
-    [".summary"] = { node("<p>Full text</p>") },
-    [".tags > a.tag"] = { node("Tag &amp; More") },
-    ["dd.works > a"] = { node("1,200") },
-    ["dd.bookmarks > a"] = { node("33") },
-    ["dd.collections > a"] = { node("4") },
-    ["dd.prompts > a"] = { node("5") },
+local node = dofile("tests/support/html.lua").node
+local entry = node(nil, "", {
+    [".heading > a:not([class])"] = { node({ href = "/collections/example" }, "Title &amp; More") },
+    [".heading > a.owner"] = { node({ href = "/users/owner" }, "Owner") },
+    [".heading > a.mod"] = { node({ href = "/users/mod/pseuds/Pseud" }, "Pseud") },
+    ["p.type"] = { node(nil, "(Open, Moderated)") },
+    [".summary"] = { node(nil, "<p>Full text</p>") },
+    [".tags > a.tag"] = { node(nil, "Tag &amp; More") },
+    ["dd.works > a"] = { node(nil, "1,200") },
+    ["dd.bookmarks > a"] = { node(nil, "33") },
+    ["dd.collections > a"] = { node(nil, "4") },
+    ["dd.prompts > a"] = { node(nil, "5") },
 })
 local parsed = CollectionParser.parseUserCollectionsPage(
-    node("", nil, { ["#main"] = { node() }, ["li.collection"] = { entry } })
+    node(nil, "", { ["#main"] = { node() }, ["li.collection"] = { entry } })
 )[1]
 assert(parsed.id == "example" and parsed.title == "Title & More" and parsed.type == "(Open, Moderated)")
 assert(
@@ -38,23 +28,23 @@ assert(
         and parsed.prompt_count == 5
 )
 assert(parsed.summary == "Full text" and parsed.tags[1] == "Tag & More")
-local no_type = node("", nil, { [".heading > a:not([class])"] = { node("Untyped", { href = "/collections/empty" }) } })
+local no_type = node(nil, "", { [".heading > a:not([class])"] = { node({ href = "/collections/empty" }, "Untyped") } })
 assert(
     CollectionParser.parseUserCollectionsPage(
-        node("", nil, { ["#main"] = { node() }, ["li.collection"] = { no_type } })
+        node(nil, "", { ["#main"] = { node() }, ["li.collection"] = { no_type } })
     )[1].title == "Untyped"
 )
-local header = node("", nil, {
-    ["h2.heading"] = { node("Bookmark collection") },
-    ["blockquote.userstuff"] = { node("<p>Description</p>") },
-    ["p.type"] = { node("(Open, Moderated)") },
+local header = node(nil, "", {
+    ["h2.heading"] = { node(nil, "Bookmark collection") },
+    ["blockquote.userstuff"] = { node(nil, "<p>Description</p>") },
+    ["p.type"] = { node(nil, "(Open, Moderated)") },
 })
 local dashboard = {
-    node("Works (0)", { href = "/collections/example/works" }),
-    node("Bookmarked Items (1,234)", { href = "/collections/example/bookmarks" }),
+    node({ href = "/collections/example/works" }, "Works (0)"),
+    node({ href = "/collections/example/bookmarks" }, "Bookmarked Items (1,234)"),
 }
 require("htmlparser").parse = function()
-    return node("", nil, { ["div.primary.header.module"] = { header }, ["#dashboard a"] = dashboard })
+    return node(nil, "", { ["div.primary.header.module"] = { header }, ["#dashboard a"] = dashboard })
 end
 require("ssl.https").request = function(req)
     req.sink("body")

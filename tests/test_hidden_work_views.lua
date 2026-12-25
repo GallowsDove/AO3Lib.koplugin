@@ -1,4 +1,4 @@
-dofile("tests/test_network.lua")
+dofile("tests/support/network.lua")
 local View = require("ao3lib.ui.work_view")
 package.loaded["ao3lib.library.blacklist"] = {
     match = function(work)

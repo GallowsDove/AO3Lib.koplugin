@@ -1,5 +1,5 @@
 -- Exercise the real update-review screen with a deliberately unfinished scan.
-dofile("tests/test_updates.lua")
+dofile("tests/support/updates.lua").setupReview()
 local UI = require("ui/uimanager")
 local Review = require("ao3lib.ui.update_review")
 local work1 = { id = "cache", path = "/books/cache.epub", title = "Cached work", author = "Writer" }

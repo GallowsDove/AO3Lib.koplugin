@@ -1,4 +1,4 @@
-dofile("tests/test_updates.lua")
+dofile("tests/support/updates.lua").setupReview()
 local Scope = require("ao3lib.ui.update_scope")
 assert(
     Scope.matches(

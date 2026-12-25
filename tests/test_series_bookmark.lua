@@ -1,4 +1,4 @@
-dofile("tests/test_failures.lua")
+dofile("tests/support/client.lua")
 local Client = require("ao3lib.ao3.client")
 local parser = require("htmlparser")
 local request
@@ -103,7 +103,6 @@ Client.deleteBookmark = function(_, id)
     deleted = id
     return { success = true }
 end
-package.loaded["ao3lib.ui.series_actions"] = nil
 local Actions = require("ao3lib.ui.series_actions")
 local menu = Actions.show({}, { id = 12, title = "Series" })
 menu.buttons[1][1].callback()

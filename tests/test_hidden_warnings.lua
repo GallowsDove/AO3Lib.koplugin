@@ -1,23 +1,13 @@
-dofile("tests/test_failures.lua")
+dofile("tests/support/network.lua")
 local Parser = require("ao3lib.ao3.parser")
 local WorkParser = require("ao3lib.ao3.work_parser")
 local BookmarkParser = require("ao3lib.ao3.bookmark_parser")
-local function node(content, attrs, selectors)
-    return {
-        attributes = attrs or {},
-        getcontent = function()
-            return content or ""
-        end,
-        select = function(_, s)
-            return (selectors or {})[s] or {}
-        end,
-    }
-end
-local title = node("Story", { href = "/works/123" })
+local node = dofile("tests/support/html.lua").node
+local title = node({ href = "/works/123" }, "Story")
 local toggle =
-    node("Show warnings", { href = "/tags/show_hidden?creation_id=123&amp;creation_type=Work&amp;tag_type=warnings" })
-local symbol = node("", { title = "Graphic Depictions Of Violence, Major Character Death" })
-local hidden = node("", nil, {
+    node({ href = "/tags/show_hidden?creation_id=123&amp;creation_type=Work&amp;tag_type=warnings" }, "Show warnings")
+local symbol = node({ title = "Graphic Depictions Of Violence, Major Character Death" }, "")
+local hidden = node(nil, "", {
     ["h4.heading > a"] = { title },
     [".tags > .warnings strong > a"] = { toggle },
     [".required-tags .warnings"] = {
@@ -26,9 +16,9 @@ local hidden = node("", nil, {
 })
 local work = WorkParser.parseWorkElement(hidden)
 assert(#work.warnings == 0 and work.warnings_hidden)
-local localized = node("Afficher les avertissements", toggle.attributes)
+local localized = node(toggle.attributes, "Afficher les avertissements")
 assert(#Parser.parseArchiveWarnings(hidden, { localized }) == 0)
-local visible = node("No Archive Warnings Apply", { href = "/tags/No%20Archive%20Warnings%20Apply/works" })
+local visible = node({ href = "/tags/No%20Archive%20Warnings%20Apply/works" }, "No Archive Warnings Apply")
 local warnings = Parser.parseArchiveWarnings(hidden, { visible, visible })
 assert(#warnings == 1 and warnings[1] == "No Archive Warnings Apply", "Visible tags take precedence over symbols")
 assert(
@@ -36,51 +26,51 @@ assert(
     "Missing data must stay unknown rather than becoming a reveal label"
 )
 local detail =
-    node("", nil, { ["#workskin .title"] = { title }, [".title"] = { title }, [".warning > ul a"] = { visible } })
+    node(nil, "", { ["#workskin .title"] = { title }, [".title"] = { title }, [".warning > ul a"] = { visible } })
 assert(WorkParser.parseWorkPage(detail).warnings[1] == "No Archive Warnings Apply")
 local tags = node(
-    "",
     nil,
-    { a = { node("Fluff, with a comma", { href = "/tags/fluff" }), node("Comfort", { href = "/tags/comfort" }) } }
+    "",
+    { a = { node({ href = "/tags/fluff" }, "Fluff, with a comma"), node({ href = "/tags/comfort" }, "Comfort") } }
 )
 local detail_tags =
-    node("", nil, { ["#workskin .title"] = { title }, [".title"] = { title }, [".freeform > ul"] = { tags } })
+    node(nil, "", { ["#workskin .title"] = { title }, [".title"] = { title }, [".freeform > ul"] = { tags } })
 local exact = WorkParser.parseWorkPage(detail_tags)
 assert(
     #exact.tag_names == 2 and exact.tag_names[1] == "Fluff, with a comma" and exact.tag_names[2] == "Comfort",
     "Work metadata must retain individual tags, including commas in a name"
 )
-local freeform = node("Show additional tags", { href = "/tags/show_hidden?creation_id=123&tag_type=freeforms" })
-local tagset = node("", nil, { a = { freeform } })
-local both = node("", nil, {
+local freeform = node({ href = "/tags/show_hidden?creation_id=123&tag_type=freeforms" }, "Show additional tags")
+local tagset = node(nil, "", { a = { freeform } })
+local both = node(nil, "", {
     ["h4.heading > a"] = { title },
     [".tags > .warnings strong > a"] = { toggle },
     [".tags > .freeforms"] = { tagset },
 })
 local hidden_work = WorkParser.parseWorkElement(both)
 assert(hidden_work.tags_hidden and hidden_work.warnings_hidden)
-local bookmark_user = node("", nil, {
-    ["h5.byline a"] = { node("Reader") },
-    ["p.datetime"] = { node("24 Nov 2026") },
-    ["blockquote.notes"] = { node("<p>First note</p><p>Second note</p>") },
-    ["ul.tags a.tag"] = { node("Tag, with comma"), node("Favorite") },
+local bookmark_user = node(nil, "", {
+    ["h5.byline a"] = { node(nil, "Reader") },
+    ["p.datetime"] = { node(nil, "24 Nov 2026") },
+    ["blockquote.notes"] = { node(nil, "<p>First note</p><p>Second note</p>") },
+    ["ul.tags a.tag"] = { node(nil, "Tag, with comma"), node(nil, "Favorite") },
     ["ul.meta a"] = {
-        node("Collection", { href = "/collections/example" }),
-        node("Favorite", { href = "/tags/favorite/bookmarks" }),
+        node({ href = "/collections/example" }, "Collection"),
+        node({ href = "/tags/favorite/bookmarks" }, "Favorite"),
     },
 })
-local bookmark_element = node(
-    "",
-    nil,
-    { ["h4.heading > a"] = { title }, ["div.user.module"] = { bookmark_user }, ["p.status span.rec"] = { node("Rec") } }
-)
-local bookmark_root = node("", nil, { ["#main"] = { node() }, ["li.bookmark"] = { bookmark_element } })
+local bookmark_element = node(nil, "", {
+    ["h4.heading > a"] = { title },
+    ["div.user.module"] = { bookmark_user },
+    ["p.status span.rec"] = { node(nil, "Rec") },
+})
+local bookmark_root = node(nil, "", { ["#main"] = { node() }, ["li.bookmark"] = { bookmark_element } })
 local bookmarked = BookmarkParser.parseUserBookmarks(bookmark_root)[1]
 assert(bookmarked.bookmark.bookmarker == "Reader" and bookmarked.bookmark.date == "24 Nov 2026")
 assert(bookmarked.bookmark.status == "rec" and bookmarked.bookmark.tags[1] == "Tag, with comma")
 assert(bookmarked.bookmark.collections[1] == "Collection" and bookmarked.bookmark.notes:find("Second note", 1, true))
 assert(bookmarked.tag_names and #bookmarked.tag_names == 0, "Bookmark tags must not become work tags")
-local detail_hidden = node("", nil, {
+local detail_hidden = node(nil, "", {
     ["#workskin .title"] = { title },
     [".title"] = { title },
     [".warning > ul a"] = { toggle },
@@ -89,7 +79,6 @@ local detail_hidden = node("", nil, {
     },
 })
 assert(WorkParser.parseWorkPage(detail_hidden).tags_hidden and WorkParser.parseWorkPage(detail_hidden).warnings_hidden)
-dofile("tests/test_network.lua")
 local Browser = require("ao3lib.ui.work_browser")
 local rows = Browser:generateTable({}, { work }, function() end, function() end)
 local html = require("ao3lib.ui.work_view").html(work, rows)

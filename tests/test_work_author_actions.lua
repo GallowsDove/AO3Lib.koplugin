@@ -1,4 +1,4 @@
-dofile("tests/test_network.lua")
+dofile("tests/support/network.lua")
 local Browser = require("ao3lib.ui.work_browser")
 local UI = require("ui/uimanager")
 local shown, closed, opened = {}, {}, {}

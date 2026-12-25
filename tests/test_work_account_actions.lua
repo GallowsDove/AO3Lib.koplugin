@@ -1,5 +1,4 @@
-dofile("tests/test_network.lua")
-package.loaded["ao3lib.ui.reader"] = nil
+dofile("tests/support/network.lua")
 local UI = require("ui/uimanager")
 local shown, closed
 UI.show = function(_, w)

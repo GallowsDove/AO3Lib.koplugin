@@ -1,41 +1,31 @@
-dofile("tests/test_failures.lua")
+dofile("tests/support/client.lua")
 local Parser = require("ao3lib.ao3.bookmark_entries")
-local function node(content, attrs, selectors)
-    return {
-        attributes = attrs or {},
-        getcontent = function()
-            return content or ""
-        end,
-        select = function(_, selector)
-            return (selectors or {})[selector] or {}
-        end,
-    }
-end
-local entry = node("", nil, {
-    ["h5.byline a"] = { node("Reader", { href = "/users/reader/pseuds/Reader" }) },
-    ["p.datetime"] = { node("25 Nov 2026") },
-    ["blockquote.summary"] = { node("My note") },
-    ["ul.tags a.tag"] = { node("Tag, with comma"), node("Favorite") },
+local node = dofile("tests/support/html.lua").node
+local entry = node(nil, "", {
+    ["h5.byline a"] = { node({ href = "/users/reader/pseuds/Reader" }, "Reader") },
+    ["p.datetime"] = { node(nil, "25 Nov 2026") },
+    ["blockquote.summary"] = { node(nil, "My note") },
+    ["ul.tags a.tag"] = { node(nil, "Tag, with comma"), node(nil, "Favorite") },
     ["ul.meta a"] = {
-        node("Collection", { href = "/collections/example" }),
-        node("Favorite", { href = "/tags/favorite/bookmarks" }),
+        node({ href = "/collections/example" }, "Collection"),
+        node({ href = "/tags/favorite/bookmarks" }, "Favorite"),
     },
-    ["p.status span.rec"] = { node("Rec") },
+    ["p.status span.rec"] = { node(nil, "Rec") },
 })
-local root = node("", nil, {
+local root = node(nil, "", {
     ["#main"] = { node() },
     ["li.user.short.blurb"] = { entry },
-    ['a[rel="next"]'] = { node("", { href = "?page=2" }) },
+    ['a[rel="next"]'] = { node({ href = "?page=2" }, "") },
 })
 local parsed = assert(Parser.parse(root, function(s)
     return s
 end, 1))
 assert(#parsed.bookmarks == 1 and parsed.next_page == 2)
-local pagy = node("", nil, {
+local pagy = node(nil, "", {
     ["#main"] = { node() },
     ["li.user.short.blurb"] = { entry },
-    ["ol.pagination li.next a"] = { node("", { href = "/works/123/bookmarks?view_adult=true&page=2" }) },
-    ["ol.pagination a"] = { node("2", { href = "?page=2" }), node("10", { href = "?page=10" }) },
+    ["ol.pagination li.next a"] = { node({ href = "/works/123/bookmarks?view_adult=true&page=2" }, "") },
+    ["ol.pagination a"] = { node({ href = "?page=2" }, "2"), node({ href = "?page=10" }, "10") },
 })
 assert(Parser.parse(pagy, function(s)
     return s
@@ -46,7 +36,7 @@ end, 1).total_pages == 10)
 assert(Parser.parse(root, function(s)
     return s
 end, 1).total_pages == nil)
-assert(Parser.parse(node("", nil, { ["#main"] = { node() } }), function(s)
+assert(Parser.parse(node(nil, "", { ["#main"] = { node() } }), function(s)
     return s
 end, 1).total_pages == 1)
 local bookmark = parsed.bookmarks[1]
@@ -79,7 +69,7 @@ assert(client:getSeriesBookmarks("123", 2).success and request.url:find("/series
 assert(not client:getSeriesBookmarks("../bad", 1).success)
 require("htmlparser").parse = previous
 
-dofile("tests/test_work_view.lua")
+dofile("tests/support/network.lua")
 local View = require("ao3lib.ui.work_view")
 local series_opened = false
 local series_html, series_actions = View.seriesHTML(

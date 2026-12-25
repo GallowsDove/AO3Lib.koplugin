@@ -1,4 +1,4 @@
-dofile("tests/test_network.lua")
+dofile("tests/support/network.lua")
 local Fanfic = require("main")
 local Client = require("ao3lib.ao3.client")
 local Paging = require("ao3lib.ao3.work_paging")

@@ -1,4 +1,4 @@
-dofile("tests/test_network.lua")
+dofile("tests/support/network.lua")
 local UI = require("ui/uimanager")
 local shown, requests = {}, {}
 UI.show = function(_, widget)
@@ -42,7 +42,6 @@ config.saveSetting = function(_, key, value)
     writes = writes + 1
 end
 package.loaded["ao3lib.ui.search_filters_menu"] = nil
-package.loaded["ao3lib.ui.menu"] = nil
 local translations = {}
 package.loaded.gettext = function(text)
     return translations[text] or text

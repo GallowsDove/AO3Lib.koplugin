@@ -1,5 +1,5 @@
 package.path = "./?.lua;" .. package.path
-dofile("tests/test_updates.lua")
+dofile("tests/support/updates.lua")
 local H = dofile("tests/support/async.lua")
 package.loaded["ao3lib.ao3.background"] = nil
 local B = require("ao3lib.ao3.background")

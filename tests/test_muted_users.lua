@@ -1,17 +1,7 @@
-dofile("tests/test_failures.lua")
+dofile("tests/support/client.lua")
 local Client = require("ao3lib.ao3.client")
 local Parser = require("ao3lib.ao3.muted_users")
-local function node(attrs, content, selectors)
-    return {
-        attributes = attrs or {},
-        getcontent = function()
-            return content or ""
-        end,
-        select = function(_, key)
-            return (selectors or {})[key] or {}
-        end,
-    }
-end
+local node = dofile("tests/support/html.lua").node
 local function list(entries, next_page)
     local items = {}
     for _, entry in ipairs(entries) do

@@ -1,4 +1,4 @@
-dofile("tests/test_network.lua")
+dofile("tests/support/network.lua")
 local UI = require("ui/uimanager")
 UI.setDirty = function() end
 local shown

@@ -1,6 +1,8 @@
 -- Reuse failure/EPUB validation fixtures, then enable real subprocesses.
 package.path = "./?.lua;" .. package.path
-dofile("tests/test_failures.lua")
+local env = dofile("tests/support/client.lua")
+env.installArchive()
+package.loaded["ao3lib.library.html_epub"] = {}
 local H = dofile("tests/support/async.lua")
 package.loaded["ao3lib.ao3.background"] = nil
 package.loaded["ao3lib.ao3.network"] = nil

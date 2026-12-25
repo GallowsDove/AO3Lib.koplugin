@@ -1,4 +1,4 @@
-dofile("tests/test_network.lua")
+dofile("tests/support/network.lua")
 local Actions = require("ao3lib.ui.work_actions")
 local History = require("ao3lib.library.history")
 local UI = require("ui/uimanager")

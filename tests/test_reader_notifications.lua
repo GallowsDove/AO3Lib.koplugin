@@ -1,5 +1,5 @@
 -- Completion tracking must stay silent, including single-chapter works.
-dofile("tests/test_reader_tracking.lua")
+dofile("tests/support/network.lua")
 local Reader = require("ao3lib.ui.reader")
 local UI = package.loaded["ui/uimanager"]
 local History = package.loaded["ao3lib.library.history"]

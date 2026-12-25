@@ -1,4 +1,4 @@
-dofile("tests/test_network.lua")
+dofile("tests/support/network.lua")
 local Fanfic = require("main")
 local suspended, resumed, flushed = 0, 0, 0
 package.loaded["ao3lib.updates.service"] = {

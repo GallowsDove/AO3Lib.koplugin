@@ -1,4 +1,4 @@
-dofile("tests/test_network.lua")
+dofile("tests/support/network.lua")
 local View = require("ao3lib.ui.work_view")
 local function rows(work)
     return { { work.title }, { "Author:", work.author } }

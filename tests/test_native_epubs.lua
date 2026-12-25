@@ -1,5 +1,5 @@
--- Reuse the update test's KOReader UI stubs, then exercise native-only mode.
-dofile("tests/test_updates.lua")
+-- Exercise native-only mode with the shared update fixtures.
+dofile("tests/support/updates.lua").setupReview()
 local Updates = require("ao3lib.updates.checks")
 local Epub = require("ao3lib.library.epub")
 local History = require("ao3lib.library.history")

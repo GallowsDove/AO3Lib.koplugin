@@ -1,6 +1,5 @@
 -- Real review lifecycle with a reference-counted, reversible power hold.
-dofile("tests/test_updates.lua")
-package.loaded["ao3lib.ui.awake"] = nil
+dofile("tests/support/updates.lua").setupReview()
 local share = {}
 package.loaded.pluginshare = share
 local UI = require("ui/uimanager")

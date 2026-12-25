@@ -1,4 +1,4 @@
-dofile("tests/test_network.lua")
+dofile("tests/support/network.lua")
 local Nav = require("ao3lib.ui.navigation")
 local Net = require("ao3lib.ao3.network")
 Net.defer = function()

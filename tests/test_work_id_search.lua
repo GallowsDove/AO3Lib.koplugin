@@ -1,4 +1,4 @@
-dofile("tests/test_network.lua")
+dofile("tests/support/network.lua")
 local connected, pending, prompts = false, nil, 0
 package.loaded["ui/network/manager"] = {
     isConnected = function()
@@ -9,9 +9,7 @@ package.loaded["ui/network/manager"] = {
         prompts = prompts + 1
     end,
 }
-package.loaded["ao3lib.ao3.network"] = nil
 package.loaded["ao3lib.ui.search"] = nil
-package.loaded["ao3lib.ui.menu"] = nil
 local Menu = require("ao3lib.ui.menu")
 local UI = require("ui/uimanager")
 local shown, closed = {}, {}

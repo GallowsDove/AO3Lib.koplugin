@@ -1,17 +1,7 @@
-dofile("tests/test_failures.lua")
+dofile("tests/support/client.lua")
 local Client = require("ao3lib.ao3.client")
 local Parser = require("ao3lib.ao3.favorite_tags")
-local function node(attrs, content, selectors)
-    return {
-        attributes = attrs or {},
-        getcontent = function()
-            return content or ""
-        end,
-        select = function(_, selector)
-            return (selectors or {})[selector] or {}
-        end,
-    }
-end
+local node = dofile("tests/support/html.lua").node
 local function form(id, tag_id)
     local inputs = { node({ name = "favorite_tag[tag_id]", value = tag_id or "123" }) }
     if id then inputs[#inputs + 1] = node({ name = "_method", value = "delete" }) end

@@ -1,4 +1,5 @@
-dofile("tests/test_work_view.lua")
+dofile("tests/support/network.lua")
+dofile("tests/support/rendered.lua")
 local Paging = require("ao3lib.ao3.work_paging")
 local View = require("ao3lib.ui.work_view")
 local Browser = require("ao3lib.ui.work_browser")

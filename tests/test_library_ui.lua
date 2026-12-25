@@ -1,5 +1,5 @@
 package.path = "./?.lua;" .. package.path
-dofile("tests/test_network.lua")
+dofile("tests/support/network.lua")
 local Menu = require("ao3lib.ui.menu")
 local UI = require("ui/uimanager")
 UI.setDirty = function() end

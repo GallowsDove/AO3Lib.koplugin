@@ -1,4 +1,4 @@
-dofile("tests/test_network.lua")
+dofile("tests/support/network.lua")
 local Class = {}
 function Class:extend(fields)
     return setmetatable(fields, { __index = self })

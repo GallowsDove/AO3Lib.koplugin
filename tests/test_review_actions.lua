@@ -1,4 +1,4 @@
-dofile("tests/test_updates.lua")
+dofile("tests/support/updates.lua").setupReview()
 local UI = require("ui/uimanager")
 local shown
 UI.show = function(_, widget)

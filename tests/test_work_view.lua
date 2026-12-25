@@ -1,4 +1,4 @@
-dofile("tests/test_network.lua")
+dofile("tests/support/network.lua")
 local WorkView = require("ao3lib.ui.work_view")
 assert(WorkView.css:find("a:link", 1, true) and not WorkView.css:find("text-decoration: underline", 1, true))
 do
@@ -224,32 +224,8 @@ empty:render()
 assert(WorkView.html({ is_deleted = true }, {}):find("Deleted work", 1, true))
 -- Exercise the native view assembly with widget adapters, including header,
 -- HTML resource base, footer actions, live switching, replacement and close.
-local UI = package.loaded["ui/uimanager"]
-local visible = {}
-UI.show = function(_, window)
-    visible[window] = true
-    if window.onShow then window:onShow() end
-end
-UI.close = function(_, window)
-    visible[window] = nil
-    if window.onCloseWidget then window:onCloseWidget() end
-end
-UI.setDirty = function() end
-local Class = {}
-function Class:extend(fields)
-    return setmetatable(fields, { __index = self })
-end
-function Class:new(fields)
-    fields = setmetatable(fields or {}, { __index = self })
-    if fields.init then fields:init() end
-    return fields
-end
-function Class:getSize()
-    return { w = self.width or 600, h = self.height or 90 }
-end
-function Class:getHeight()
-    return 45
-end
+local rendered = dofile("tests/support/rendered.lua")
+local Class, visible, scrollers = rendered.Class, rendered.visible, rendered.scrollers
 -- Drive the native InputContainer key dispatcher through a child-first widget
 -- tree, so a scroller stealing PgFwd/PgBack would fail the navigation test.
 local native = assert(io.open("../koreader/frontend/ui/widget/container/inputcontainer.lua"))
@@ -298,60 +274,6 @@ local function press(window, name, repeatKey)
     })
 end
 
-for _, name in ipairs({
-    "ui/geometry",
-    "ui/widget/container/framecontainer",
-    "ui/widget/verticalgroup",
-    "ui/widget/container/centercontainer",
-    "ui/widget/titlebar",
-    "ui/widget/focusmanager",
-    "ui/widget/button",
-    "ui/widget/horizontalgroup",
-    "ui/widget/horizontalspan",
-}) do
-    package.loaded[name] = Class
-end
-local scrollers = {}
-local innerScrolls = 0
-package.loaded["ui/widget/scrollhtmlwidget"] = {
-    new = function(_, fields)
-        local keys = package.loaded.device.input.group
-        fields.key_events = { ScrollDown = { { keys.PgFwd } }, ScrollUp = { { keys.PgBack } } }
-        fields.onScrollDown = function()
-            innerScrolls = innerScrolls + 1
-            return true
-        end
-        fields.onScrollUp = fields.onScrollDown
-        scrollers[#scrollers + 1] = fields
-        return setmetatable(fields, { __index = Class })
-    end,
-}
-package.loaded["ui/bidi"] = {
-    mirroredUILayout = function()
-        return false
-    end,
-}
-package.loaded.device = {
-    hasKeys = function()
-        return true
-    end,
-    isTouchDevice = function()
-        return false
-    end,
-    input = { group = { PgFwd = { "LPgFwd", "RPgFwd" }, PgBack = { "LPgBack", "RPgBack" } } },
-    screen = {
-        getWidth = function()
-            return 600
-        end,
-        getHeight = function()
-            return 800
-        end,
-        scaleBySize = function(_, n)
-            return n
-        end,
-    },
-}
-package.loaded["ffi/blitbuffer"] = { COLOR_WHITE = 0 }
 local Config = package.loaded["ao3lib.core.config"]
 local formatted, fontSize = true, nil
 Config.readSetting = function(_, key, default)
@@ -387,14 +309,20 @@ scrollers[1].html_link_tapped_callback({ uri = "ao3-action:2" })
 assert(authors == 2)
 assert(old.window.key_events.NextWork and old.window.key_events.PreviousWork)
 assert(not scrollers[1].key_events.ScrollDown and not scrollers[1].key_events.ScrollUp)
-assert(press(old.window, "RPgFwd") and old.index == 2 and innerScrolls == 0)
-assert(press(old.window, "LPgBack") and old.index == 1 and innerScrolls == 0)
-assert(press(old.window, "LPgFwd", true) and old.index == 2 and innerScrolls == 0)
-assert(press(old.window, "RPgFwd") and old.index == 2 and innerScrolls == 0, "Last work must not scroll or wrap")
-assert(press(old.window, "RPgBack") and old.index == 1 and innerScrolls == 0)
-assert(press(old.window, "LPgBack") and old.index == 1 and innerScrolls == 0, "First work must not scroll or wrap")
+assert(press(old.window, "RPgFwd") and old.index == 2 and rendered.innerScrolls == 0)
+assert(press(old.window, "LPgBack") and old.index == 1 and rendered.innerScrolls == 0)
+assert(press(old.window, "LPgFwd", true) and old.index == 2 and rendered.innerScrolls == 0)
+assert(
+    press(old.window, "RPgFwd") and old.index == 2 and rendered.innerScrolls == 0,
+    "Last work must not scroll or wrap"
+)
+assert(press(old.window, "RPgBack") and old.index == 1 and rendered.innerScrolls == 0)
+assert(
+    press(old.window, "LPgBack") and old.index == 1 and rendered.innerScrolls == 0,
+    "First work must not scroll or wrap"
+)
 scrollers[#scrollers]:onScrollDown() -- Touch scrolling remains available.
-assert(innerScrolls == 1)
+assert(rendered.innerScrolls == 1)
 old.window.page_buttons[4].callback()
 assert(old.index == 2 and not old.closed and visible[old.window])
 assert(old.window ~= nil and old.window == Browser.browse_window)

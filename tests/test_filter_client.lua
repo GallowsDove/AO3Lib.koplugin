@@ -1,4 +1,4 @@
-dofile("tests/test_failures.lua")
+dofile("tests/support/client.lua")
 local urls = {}
 require("ssl.https").request = function(req)
     urls[#urls + 1] = req.url
