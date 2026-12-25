@@ -1,4 +1,5 @@
 local Network = require("ao3lib.ao3.network")
+local util = require("util")
 local Device = require("device")
 local InputDialog = require("ui/widget/inputdialog")
 local TextBoxWidget = require("ui/widget/textboxwidget")
@@ -221,7 +222,8 @@ function FanficBookmarkDialog:getCollectionsFromField()
     local collections = {}
     if collections_text and collections_text ~= "" then
         for collection in collections_text:gmatch("[^,]+") do
-            table.insert(collections, collection:match("^%s*(.-)%s*$")) -- Trim whitespace
+            local name = util.trim(collection)
+            if name ~= "" then collections[#collections + 1] = name end
         end
     end
     return collections
@@ -252,13 +254,6 @@ function FanficBookmarkDialog:collectionSearchWidget()
 end
 
 function FanficBookmarkDialog:collectionSearchSelectionWidget(title, collection_results)
-    if not collection_results or #collection_results == 0 then
-        UIManager:show(require("ui/widget/infomessage"):new({
-            text = _("No collections found."),
-        }))
-        return
-    end
-
     local current_collections = self:getCollectionsFromField()
     local buttons = {}
 
@@ -273,12 +268,13 @@ function FanficBookmarkDialog:collectionSearchSelectionWidget(title, collection_
         },
     })
 
-    -- Create buttons for each collection (up to 5 per row)
     local row = {}
-    for __, collection in pairs(collection_results) do
-        local collection_name = collection.name
-
-        local collection_id = collection.name:match("^(.-):")
+    for _, collection in ipairs(collection_results or {}) do
+        if type(collection) ~= "table" or type(collection.name) ~= "string" then goto continue end
+        local collection_name = util.trim(collection.name)
+        -- Autocomplete can supply either a bare name or "name: title".
+        local collection_id = util.trim(collection_name:match("^[^:]*"))
+        if collection_id == "" then goto continue end
         local is_selected = false
 
         for _, selected_col in ipairs(current_collections) do
@@ -320,10 +316,18 @@ function FanficBookmarkDialog:collectionSearchSelectionWidget(title, collection_
             table.insert(buttons, row)
             row = {}
         end
+        ::continue::
     end
 
     -- Add remaining buttons
     if #row > 0 then table.insert(buttons, row) end
+
+    if #buttons == 1 then
+        UIManager:show(require("ui/widget/infomessage"):new({
+            text = _("No collections found."),
+        }))
+        return
+    end
 
     self.collection_dialog = ButtonDialog:new({
         title = title,

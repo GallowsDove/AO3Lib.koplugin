@@ -256,7 +256,7 @@ local bookmark = Bookmark:new({
     end,
     search_collections_callback = function(query)
         assert(query == "Collection query")
-        return { { name = "Found collection" } }
+        return { { name = "Found collection" }, { name = "second: Another collection" } }
     end,
 })
 local initialized, err = pcall(function()
@@ -290,18 +290,33 @@ confirm.buttons[1][2].callback()
 assert(deleted == 0 and not bookmarkClosed and not closed[confirm])
 connect()
 assert(deleted == 1 and bookmarkClosed and closed[confirm])
-local selection
-bookmark.collectionSearchSelectionWidget = function(_, _, results)
-    selection = results
-end
+local collection_text = "manual"
+bookmark.bookmark_collections_field = {
+    getText = function()
+        return collection_text
+    end,
+    setText = function(_, text)
+        collection_text = text
+    end,
+}
 offline()
 bookmark:collectionSearchWidget()
 local collections = lastShown()
 collections.input = "Collection query"
 collections.buttons[1][2].callback()
-assert(not selection and not closed[collections])
+assert(not bookmark.collection_dialog and not closed[collections])
 connect()
-assert(selection[1].name == "Found collection" and closed[collections])
+assert(closed[collections] and lastShown() == bookmark.collection_dialog)
+lastShown().buttons[2][1].callback()
+assert(collection_text == "manual, Found collection")
+assert(lastShown().buttons[2][1].text == "✓ Found collection")
+lastShown().buttons[2][2].callback()
+assert(collection_text == "manual, Found collection, second")
+lastShown().buttons[2][1].callback()
+assert(collection_text == "manual, second")
+bookmark:collectionSearchSelectionWidget("Select", { {}, { name = "  " }, { name = ": missing" } })
+assert(lastShown().text == "No collections found." and collection_text == "manual, second")
+
 -- Deletion from an already-downloaded work requires confirmation, preserves
 -- history on file errors, and refreshes the downloaded marker on success.
 local history = require("ao3lib.library.history")
