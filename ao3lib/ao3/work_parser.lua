@@ -46,6 +46,45 @@ function M.parseWorkSeries(root)
     return out
 end
 
+local function workTitle(element)
+    if not element then return "Unknown title" end
+    return Parser.unescapeText(element:getcontent():gsub("<[^>]+>", ""):gsub("^%s*(.-)%s*$", "%1"))
+end
+
+local function workSummary(element)
+    return element and Parser.parseFromHTML(element:getcontent()) or "No summary available"
+end
+
+local function credits(authors, gifts, empty)
+    local names, accounts, recipients = {}, {}, {}
+    for _, author in ipairs(authors) do
+        local account = (author.attributes.href or ""):match("/users/([%w_%-]+)/")
+        if account then accounts[#accounts + 1] = account end
+        names[#names + 1] = Parser.unescapeText(author:getcontent())
+    end
+    for _, gift in ipairs(gifts) do
+        recipients[#recipients + 1] = Parser.unescapeText(gift:getcontent())
+    end
+    local author = #names > 0 and table.concat(names, ", ") or empty
+    local gifted_to = #recipients > 0 and table.concat(recipients, ", ") or empty
+    return author, accounts, gifted_to
+end
+
+local function linkNames(groups, selector)
+    local names = {}
+    for _, group in ipairs(groups) do
+        for _, link in ipairs(group:select(selector)) do
+            names[#names + 1] = Parser.unescapeText(link:getcontent())
+        end
+    end
+    return names
+end
+
+local function statistic(root, selector, fallback)
+    local element = root:select(selector)[1]
+    return element and Parser.unescapeText(element:getcontent():gsub("<[^>]+>", "")) or fallback or "0"
+end
+
 function M.parseWorkElement(element)
     local titleElement = element:select("h4.heading > a")[1] or element:select("h4.heading")[1]
     local restrictedElement = element:select("img[title='Restricted']")[1]
@@ -59,11 +98,7 @@ function M.parseWorkElement(element)
     local dateElement = element:select(".datetime")[1]
     local languageElement = element:select("dd.language")[1]
     local wordsElement = element:select("dd.words")[1]
-    local chaptersElement = element:select("dd.chapters")[1]
-    local hitsElement = element:select("dd.hits")[1]
-    local commentsElement = element:select("dd.comments")[1]
-    local kudosElement = element:select("dd.kudos")[1]
-    local bookmarksElement = element:select("dd.bookmarks")[1]
+
     local ratingElement = element:select(".rating")[1]
     local categoryElement = element:select(".category")[1]
     local iswipElement = element:select(".iswip")[1]
@@ -82,80 +117,26 @@ function M.parseWorkElement(element)
         end
         local tags, tags_hidden = Parser.parseTagLinks(tag_links)
 
-        -- Extract and clean relationships
-        local relationships = {}
-        if relationshipsElement then
-            for __, relationshipset in ipairs(relationshipsElement) do
-                for _, relationship in ipairs(relationshipset:select("a")) do
-                    local content = Parser.unescapeText(relationship:getcontent())
-                    if content then table.insert(relationships, content) end
-                end
-            end
-        end
-
-        -- Extract and clean characters
-        local characters = {}
-        if charactersElement then
-            for __, characterset in ipairs(charactersElement) do
-                for _, character in ipairs(characterset:select("a")) do
-                    local content = Parser.unescapeText(character:getcontent())
-                    if content then table.insert(characters, content) end
-                end
-            end
-        end
-
+        local relationships = linkNames(relationshipsElement, "a")
+        local characters = linkNames(charactersElement, "a")
         local warnings, warnings_hidden =
             Parser.parseArchiveWarnings(element, element:select(".tags > .warnings strong > a"))
 
-        -- Extract and clean fandoms
-        local fandoms = {}
-        if fandomsElement then
-            for _, fandom in ipairs(fandomsElement:select("a")) do
-                local content = Parser.unescapeText(fandom:getcontent())
-                if content then table.insert(fandoms, content) end
-            end
-        end
+        local fandoms = linkNames({ fandomsElement }, "a")
 
-        -- Extract additional metadata
         local date = dateElement and Parser.unescapeText(dateElement:getcontent()) or "N/A"
         local language = languageElement and Parser.unescapeText(languageElement:getcontent()) or "N/A"
         local words = wordsElement and Parser.unescapeText(wordsElement:getcontent()) or "N/A"
-        local chapters = chaptersElement and Parser.unescapeText(chaptersElement:getcontent():gsub("<[^>]+>", ""))
-            or "N/A"
-        local hits = hitsElement and Parser.unescapeText(hitsElement:getcontent():gsub("<[^>]+>", "")) or "0"
-        local comments = commentsElement and Parser.unescapeText(commentsElement:getcontent():gsub("<[^>]+>", ""))
-            or "0"
-        local kudos = kudosElement and Parser.unescapeText(kudosElement:getcontent():gsub("<[^>]+>", "")) or "0"
-        local bookmarks = bookmarksElement and Parser.unescapeText(bookmarksElement:getcontent():gsub("<[^>]+>", ""))
-            or "0"
+        local chapters = statistic(element, "dd.chapters", "N/A")
         local rating = ratingElement and ratingElement.attributes["title"] or "N/A"
         local category = categoryElement and categoryElement.attributes["title"] or "N/A"
         local iswip = iswipElement and iswipElement.attributes["title"] or "N/A"
-        local author_table, author_accounts = {}, {}
-        for _, author in ipairs(authorElements) do
-            local account = (author.attributes.href or ""):match("/users/([%w_%-]+)/")
-            if account then author_accounts[#author_accounts + 1] = account end
-            table.insert(author_table, Parser.unescapeText(author:getcontent()))
-        end
-
-        local author = #authorElements > 0 and table.concat(author_table, ", ") or nil
-
-        local giftedTo_table = {}
-        for _, gift in pairs(giftElements) do
-            table.insert(giftedTo_table, Parser.unescapeText(gift:getcontent()))
-        end
-
-        local gifted_to = #giftElements > 0 and table.concat(giftedTo_table, ", ") or nil
+        local author, author_accounts, gifted_to = credits(authorElements, giftElements)
         local tag_names = tags
         local tags = #tags > 0 and table.concat(tags, ", ") or "N/A"
 
-        -- Remove HTML formatting, replace <br> with new lines, and preserve paragraph formatting
-        local summary = summaryElement and Parser.parseFromHTML(summaryElement:getcontent()) or "No summary available"
-
-        -- Remove leading and trailing whitespace from the title
-        local title = titleElement
-                and Parser.unescapeText(titleElement:getcontent():gsub("<[^>]+>", ""):gsub("^%s*(.-)%s*$", "%1"))
-            or "Unknown title" -- Trim whitespace and remove internal tags
+        local summary = workSummary(summaryElement)
+        local title = workTitle(titleElement)
 
         -- Create the work object
         local work = {
@@ -182,10 +163,10 @@ function M.parseWorkElement(element)
             language = language,
             words = words,
             chapters = chapters,
-            hits = hits,
-            comments = comments,
-            kudos = kudos,
-            bookmarks = bookmarks,
+            hits = statistic(element, "dd.hits"),
+            comments = statistic(element, "dd.comments"),
+            kudos = statistic(element, "dd.kudos"),
+            bookmarks = statistic(element, "dd.bookmarks"),
             is_restricted = isRestricted, -- Add the restricted status
         }
 
@@ -218,39 +199,16 @@ function M.parseWorkPage(root)
     local fandomElement = root:select(".fandom > ul")[1]
     local publishedElement = root:select("dd.published")[1]
     local updatedElement = root:select("dd.status")[1]
-    local chaptersElement = root:select("dd.chapters")[1]
+
     local languageElement = root:select("dd.language")[1]
 
-    -- Extract stats
-    local hitsElement = root:select("dd.hits")[1]
-    local kudosElement = root:select("dd.kudos")[1]
-    local commentsElement = root:select("dd.comments")[1]
-    local bookmarksElement = root:select("dd.bookmarks > a")[1]
     local wordCountElement = root:select("dd.words")[1]
     local chapterIDElements = root:select("#chapter_index > li > form > p > select > option")
 
-    -- Extract metadata values
-    local title = titleElement
-            and Parser.unescapeText(titleElement:getcontent():gsub("<[^>]+>", ""):gsub("^%s*(.-)%s*$", "%1"))
-        or "Unknown title"
-
-    local author_table, author_accounts = {}, {}
-    for _, author in ipairs(authorElements) do
-        local account = (author.attributes.href or ""):match("/users/([%w_%-]+)/")
-        if account then author_accounts[#author_accounts + 1] = account end
-        table.insert(author_table, Parser.unescapeText(author:getcontent()))
-    end
-
-    local author = authorElements and table.concat(author_table, ", ") or "Anonymous"
-
-    local giftedTo_table = {}
-    for _, gift in pairs(giftElements) do
-        table.insert(giftedTo_table, Parser.unescapeText(gift:getcontent()))
-    end
-
-    local gifted_to = giftElements and table.concat(giftedTo_table, ", ") or nil
-
-    local summary = summaryElement and Parser.parseFromHTML(summaryElement:getcontent()) or "No summary available"
+    -- Detail pages use empty strings for missing credits, listings use nil.
+    local author, author_accounts, gifted_to = credits(authorElements, giftElements, "")
+    local title = workTitle(titleElement)
+    local summary = workSummary(summaryElement)
 
     local chapterData = {}
     if chapterIDElements then
@@ -279,37 +237,14 @@ function M.parseWorkPage(root)
 
     local tags, tags_hidden = Parser.parseTagLinks(tagsElement and tagsElement:select("a") or {})
 
-    local relationships = {}
-    if relationshipsElement then
-        for _, relationship in ipairs(relationshipsElement:select("li > a")) do
-            local content = Parser.unescapeText(relationship:getcontent())
-            if content then table.insert(relationships, content) end
-        end
-    end
-
-    local characters = {}
-    if charactersElement then
-        for _, character in ipairs(charactersElement:select("li > a")) do
-            local content = Parser.unescapeText(character:getcontent())
-            if content then table.insert(characters, content) end
-        end
-    end
-
+    local relationships = linkNames({ relationshipsElement }, "li > a")
+    local characters = linkNames({ charactersElement }, "li > a")
     local warnings, warnings_hidden = Parser.parseArchiveWarnings(root, root:select(".warning > ul a"))
 
-    -- Extract additional metadata values
-    local fandoms = {}
-    if fandomElement then
-        for _, fandom in ipairs(fandomElement:select("li > a")) do
-            local content = Parser.unescapeText(fandom:getcontent())
-            if content then table.insert(fandoms, content) end
-        end
-    end
-
+    local fandoms = linkNames({ fandomElement }, "li > a")
     local publishedDate = publishedElement and Parser.unescapeText(publishedElement:getcontent()) or "Unknown date"
     local updatedDate = updatedElement and Parser.unescapeText(updatedElement:getcontent()) or "Unknown date"
-    local chapters = chaptersElement and Parser.unescapeText(chaptersElement:getcontent():gsub("<[^>]+>", ""))
-        or "Unknown chapters"
+    local chapters = statistic(root, "dd.chapters", "Unknown chapters")
     local language = languageElement and Parser.unescapeText(languageElement:getcontent()) or "Unknown language"
 
     -- Extract logged in metadata values
@@ -363,11 +298,6 @@ function M.parseWorkPage(root)
         end
     end
 
-    -- Extract stats values
-    local hits = hitsElement and Parser.unescapeText(hitsElement:getcontent():gsub("<[^>]+>", "")) or "0"
-    local kudos = kudosElement and Parser.unescapeText(kudosElement:getcontent():gsub("<[^>]+>", "")) or "0"
-    local comments = commentsElement and Parser.unescapeText(commentsElement:getcontent():gsub("<[^>]+>", "")) or "0"
-    local bookmarks = bookmarksElement and Parser.unescapeText(bookmarksElement:getcontent():gsub("<[^>]+>", "")) or "0"
     local wordcount = wordCountElement and wordCountElement:getcontent():gsub(",", "") or "unknown"
 
     local iswip = iswipElement and iswipElement:getcontent():gsub(":", "") -- Remove colon
@@ -401,10 +331,10 @@ function M.parseWorkPage(root)
         language = language,
         epub_link = epub_link or nil,
         html_link = html_link,
-        hits = hits,
-        kudos = kudos,
-        comments = comments,
-        bookmarks = bookmarks,
+        hits = statistic(root, "dd.hits"),
+        kudos = statistic(root, "dd.kudos"),
+        comments = statistic(root, "dd.comments"),
+        bookmarks = statistic(root, "dd.bookmarks > a"),
         rating = ratingElement and ratingElement:getcontent(),
         category = categoryElement and categoryElement:getcontent(),
         iswip = iswip,
