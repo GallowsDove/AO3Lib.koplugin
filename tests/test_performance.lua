@@ -1,4 +1,5 @@
 -- Taking a snapshot must not load optional features or initialize their data.
+dofile("tests/support/i18n.lua")
 package.loaded.gettext = function(s)
     return s
 end

@@ -1,4 +1,5 @@
 -- Format counts at presentation boundaries without changing stored metadata.
+local T = require("ffi/util").template
 local _ = require("gettext")
 local M = {}
 function M.integer(value)
@@ -15,6 +16,6 @@ function M.isZero(value)
 end
 function M.newChapters(count)
     if count == 1 then return _("1 new chapter") end
-    return string.format(_("%d new chapters"), count)
+    return T(_("%1 new chapters"), count)
 end
 return M

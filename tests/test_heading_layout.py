@@ -24,7 +24,7 @@ local view=require('ao3lib.ui.work_view')
 local mupdf=require('ffi/mupdf')
 local function check(title,author,fandom,width)
     local body=view.html({id=1,title=title,author=author,fandoms={fandom}},
-        {{title,callback=function() end},{'Author:',author,callback=function() end}},
+        {{title,callback=function() end},{'Author:',author,field='author',callback=function() end}},
         {tag_action=function() end})
     local doc=mupdf.openDocumentFromText('<html><head><style>'..view.css..'</style></head><body>'..body..'</body></html>',
         'html',root..'assets/')

@@ -1,4 +1,5 @@
 -- Real OS workers with a minimal deterministic UI adapter for host tests.
+dofile("tests/support/i18n.lua")
 local ffi = require("ffi")
 ffi.cdef(
     [[int fork(void);int getpid(void);int waitpid(int,int*,int);int kill(int,int);void _exit(int);int usleep(unsigned int);]]

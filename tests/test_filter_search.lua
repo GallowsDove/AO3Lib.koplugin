@@ -43,6 +43,10 @@ config.saveSetting = function(_, key, value)
 end
 package.loaded["ao3lib.ui.search_filters_menu"] = nil
 package.loaded["ao3lib.ui.menu"] = nil
+local translations = {}
+package.loaded.gettext = function(text)
+    return translations[text] or text
+end
 local Filter = require("ao3lib.ui.search_filters_menu")
 local Menu = require("ao3lib.ui.menu")
 local widget = { paths = {}, updateItems = function() end }
@@ -429,11 +433,15 @@ print(
 )
 
 -- Picker rows, summaries, blacklist conflicts and exclusions share the same AO3 IDs.
-local warning = "Creator Chose Not To Use Archive Warnings"
+local canonical = "Creator Chose Not To Use Archive Warnings"
+local warning = "Autor se rozhodl nepoužít varování"
+translations[canonical] = warning
+translations["%1: %2"] = "%2 (%1)"
 Filter.filter = { rating = 13, warnings = { 14 }, exclude_categories = { "22" } }
 Filter:workTagsSubmenu()
 local tags = widget.item_table
-assert(tags[2].text_func() == "Rating: Explicit")
+assert(tags[2].text_func() == "Explicit (Rating)")
+translations["%1: %2"] = nil
 assert(tags[3].text_func() == "Warnings: " .. warning and tags[4].text_func() == "Categories: -F/M")
 settings.tag_blacklist = { { type = "Warning", name = "Creator Choose Not To Use Archive Warnings" } }
 assert(#require("ao3lib.library.blacklist").conflicts(Filter.filter) == 1)
@@ -445,7 +453,7 @@ choice.callback()
 assert(choice.text_func() == "× " .. warning and tags[3].text_func() == "Warnings: -" .. warning)
 Filter:executeSearch()
 table.remove(jobs, 1)()
-assert(requests[#requests]["work_search[excluded_tag_names]"] == warning .. ",F/M")
+assert(requests[#requests]["work_search[excluded_tag_names]"] == canonical .. ",F/M")
 choice.callback()
 assert(tags[3].text_func() == "Warnings: Any")
 widget:onReturn()

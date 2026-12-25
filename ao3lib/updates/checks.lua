@@ -1,3 +1,4 @@
+local T = require("ffi/util").template
 local Epub = require("ao3lib.library.epub")
 local History = require("ao3lib.library.history")
 local lfs = require("libs/libkoreader-lfs")
@@ -114,14 +115,13 @@ function M.check(work, native_only)
         entry.changes[#entry.changes + 1] = M.chapterGain(entry, new - old)
     elseif old and new and new < old then
         entry.status = "review"
-        entry.changes[#entry.changes + 1] =
-            string.format(_("Chapters: %s → %s"), local_work.chapters, remote.chapters)
+        entry.changes[#entry.changes + 1] = T(_("Chapters: %1 → %2"), local_work.chapters, remote.chapters)
         entry.changes[#entry.changes + 1] =
             _("AO3 reports fewer chapters than the local EPUB. Review before replacing it.")
     end
     if words and words ~= 0 then
         entry.changes[#entry.changes + 1] =
-            string.format(_("Words: %s → %s"), Format.integer(local_work.wordcount), Format.integer(remote.wordcount))
+            T(_("Words: %1 → %2"), Format.integer(local_work.wordcount), Format.integer(remote.wordcount))
     end
     local old_date = date(local_work.updated) or date(local_work.published)
     local new_date = date(remote.updated) or date(remote.published)
@@ -129,15 +129,14 @@ function M.check(work, native_only)
         -- AO3 renders the date in the account's time zone, while the EPUB
         -- may have been generated in another. Other changes still count.
     elseif old_date and new_date and new_date > old_date then
-        entry.changes[#entry.changes + 1] = string.format(_("Updated: %s → %s"), old_date, new_date)
+        entry.changes[#entry.changes + 1] = T(_("Updated: %1 → %2"), old_date, new_date)
     elseif old_date and new_date and new_date < old_date then
         entry.status = "review"
         entry.changes[#entry.changes + 1] =
             _("AO3 reports an older update date than the local EPUB. Review before replacing it.")
     end
     if local_work.chapters ~= remote.chapters and old and new and old == new then
-        entry.changes[#entry.changes + 1] =
-            string.format(_("Chapters: %s → %s"), local_work.chapters, remote.chapters)
+        entry.changes[#entry.changes + 1] = T(_("Chapters: %1 → %2"), local_work.chapters, remote.chapters)
     end
     if entry.status ~= "review" then
         if #entry.changes > 0 then
@@ -303,7 +302,7 @@ function M.apply(entry)
             require("ao3lib.library.metadata_refresh").notify(updated.path)
         end)
         local result =
-            failure(_("The EPUB was updated, but its AO3 reading state could not be saved: ") .. tostring(save_err))
+            failure(T(_("The EPUB was updated, but its AO3 reading state could not be saved: %1"), tostring(save_err)))
         result.downloaded = true
         result.work = updated
         return result

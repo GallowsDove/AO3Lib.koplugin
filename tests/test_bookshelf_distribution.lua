@@ -1,4 +1,5 @@
 -- Headless chart paint, geometry, settings and tally tests.
+dofile("tests/support/i18n.lua")
 package.path = "./?.lua;" .. package.path
 local function stub(name, value)
     package.loaded[name] = value

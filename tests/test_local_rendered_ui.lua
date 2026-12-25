@@ -116,7 +116,8 @@ local context = {
                 end,
             },
             {
-                "Author:",
+                "Autor",
+                field = "author",
                 "Writer",
                 callback = function()
                     author = author + 1

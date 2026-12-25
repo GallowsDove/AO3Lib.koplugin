@@ -1,5 +1,6 @@
 -- Suspend the caller before any account submission, then continue it only
 -- after an explicit successful login. No password is saved on disk.
+local _ = require("gettext")
 local M = {}
 local pending = false
 function M.recover(client)
@@ -26,19 +27,19 @@ function M.recover(client)
         end)
     end
     dialog = require("ui/widget/multiinputdialog"):new({
-        title = "Sign in to continue",
-        fields = { { text = "", hint = "Username" }, { text = "", hint = "Password", text_type = "password" } },
+        title = _("Sign in to continue"),
+        fields = { { text = "", hint = _("Username") }, { text = "", hint = _("Password"), text_type = "password" } },
         buttons = {
             {
                 {
-                    text = "Cancel",
+                    text = _("Cancel"),
                     id = "close",
                     callback = function()
                         finish(false)
                     end,
                 },
                 {
-                    text = "Login",
+                    text = _("Log In"),
                     callback = require("ao3lib.ao3.network").wrap(function()
                         local fields = dialog:getFields()
                         local result = client:startLoggedInSession(fields[1], fields[2], remember.checked)
@@ -52,7 +53,7 @@ function M.recover(client)
             },
         },
     })
-    remember = require("ui/widget/checkbutton"):new({ text = "Keep me signed in", checked = true, parent = dialog })
+    remember = require("ui/widget/checkbutton"):new({ text = _("Remember Me"), checked = true, parent = dialog })
     dialog:addWidget(remember)
     -- Physical Back follows the same cancellation path as the Cancel button.
     dialog.onClose = function()

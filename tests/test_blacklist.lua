@@ -1,3 +1,4 @@
+dofile("tests/support/i18n.lua")
 package.path = "./?.lua;" .. package.path
 local values = {
     tag_blacklist_enabled = true,

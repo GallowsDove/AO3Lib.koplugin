@@ -1,3 +1,4 @@
+local T = require("ffi/util").template
 local Updates = require("ao3lib.updates.checks")
 local Store = require("ao3lib.updates.store")
 local M = {}
@@ -118,7 +119,7 @@ local function showComplete()
         end
     end
     local _ = require("gettext")
-    local text = string.format(_("%d changed works; %d checks failed"), changed, failed)
+    local text = T(_("%1 changed works; %2 checks failed"), changed, failed)
     local Notice = require("ui/widget/notification")
     UI:show(Notice:new({ text = text, timeout = 3 }))
 end
@@ -422,8 +423,7 @@ function M.check(targets)
     if not session or not session.entries then M.add(targets or {}) end
     if session.retry_at and os.time() < session.retry_at then
         local _ = require("gettext")
-        return nil,
-            string.format(_("AO3 requested a pause. Try again in %d seconds."), math.ceil(session.retry_at - os.time()))
+        return nil, T(_("AO3 requested a pause. Try again in %1 seconds."), math.ceil(session.retry_at - os.time()))
     end
     cancelTimer()
     session.auto_resume = nil
@@ -467,8 +467,7 @@ function M.retry(targets)
     if running or session.busy then return nil, "An update check is already running." end
     if session.retry_at and os.time() < session.retry_at then
         local _ = require("gettext")
-        return nil,
-            string.format(_("AO3 requested a pause. Try again in %d seconds."), math.ceil(session.retry_at - os.time()))
+        return nil, T(_("AO3 requested a pause. Try again in %1 seconds."), math.ceil(session.retry_at - os.time()))
     end
     if parked then return nil, "Continue the paused retry before starting another." end
     if #queue > 0 then

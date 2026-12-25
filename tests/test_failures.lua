@@ -3,6 +3,10 @@ package.path = "./?.lua;" .. package.path
 local function stub(name, value)
     package.loaded[name] = value
 end
+local translations = {}
+stub("gettext", function(s)
+    return translations[s] or s
+end)
 local queue, calls, resets, parses, warnings, timeouts = {}, {}, 0, 0, 0, {}
 local function enqueue(...)
     for _, r in ipairs({ ... }) do
@@ -174,8 +178,10 @@ assert(parses == before)
 enqueue(response(500, "error"))
 fails(Client:searchByTag("tag", "title"), "500")
 local search_start = #calls
+translations["AO3 is rate-limiting requests (HTTP 429). Retry after %1 seconds."] = "Zkuste to za %1 sekund."
 enqueue(response(429, "rate limit", { ["retry-after"] = "120" }))
-fails(Client:searchByParameters({ ["work_search[title]"] = "Story" }, 1), "HTTP 429). Retry after 120 seconds")
+fails(Client:searchByParameters({ ["work_search[title]"] = "Story" }, 1), "Zkuste to za 120 sekund.")
+translations = {}
 assert(
     #calls == search_start + 1 and calls[#calls].url:find("/works/search?", 1, true),
     "A rate-limited filter search must not issue extra requests"
@@ -342,7 +348,9 @@ stub("ao3lib.ao3.mute_cache", {
         events[#events + 1] = status
     end,
 })
+translations["Log In"] = "Přihlásit se"
 assert(Client:startLoggedInSession("Writer", "C++").success)
+translations["Log In"] = nil
 assert(calls[#calls - 1].body:find("user%5Bpassword%5D=C%2B%2B", 1, true))
 assert(calls[#calls - 1].body:find("commit=Log+In", 1, true))
 assert(calls[#calls - 1].body:find("user%%5Bremember_me%%5D=1"))

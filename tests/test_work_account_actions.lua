@@ -95,7 +95,7 @@ assert(shown.buttons[1][1].text == "Check for updates")
 stored = nil
 rows = Browser:generateTable({}, { work }, function() end, function() end)
 rows[1].hold_callback()
-assert(shown.buttons[1][1].text == "Mark as read")
+assert(shown.buttons[1][1].text == "Mark as Read")
 print(
     "PASS: account-only title menu; subscribe/unsubscribe with live IDs; stale state and outages; remote-only actions; preserving downloaded state; unchanged short tap"
 )

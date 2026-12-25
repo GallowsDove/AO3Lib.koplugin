@@ -1,3 +1,4 @@
+local T = require("ffi/util").template
 local _ = require("gettext")
 local escape = require("ao3lib.core.html").escape
 local M = {}
@@ -86,8 +87,8 @@ p { margin: 0 0 .65em; }
 local function itemLabel(state)
     if #state.comments == 0 then return _("No items") end
     local index = state:itemNumber()
-    if state.total_items then return string.format(_("Page %d of %d"), index, state.total_items) end
-    return string.format(_("Page %d"), index)
+    if state.total_items then return T(_("Page %1 of %2"), index, state.total_items) end
+    return T(_("Page %1"), index)
 end
 
 local function tapItem(action)
@@ -385,8 +386,8 @@ function M.show(owner, context)
         pager, self.page_buttons = require("ao3lib.ui.rendered_pager").new(self, {
             width = width,
             total = total,
-            label = context.page_label and context.page_label(state) or string.format(
-                _("Thread %d/%d · Page %d"),
+            label = context.page_label and context.page_label(state) or T(
+                _("Thread %1/%2 · Page %3"),
                 #state.comments > 0 and state.index or 0,
                 #state.comments,
                 state.page

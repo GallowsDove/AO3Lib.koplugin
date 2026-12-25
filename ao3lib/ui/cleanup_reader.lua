@@ -1,3 +1,5 @@
+local T = require("ffi/util").template
+local _ = require("gettext")
 local UI = require("ui/uimanager")
 local Info = require("ui/widget/infomessage")
 local Confirm = require("ui/widget/confirmbox")
@@ -18,22 +20,26 @@ local function annotated(ui)
 end
 local function eligible(reader, ui)
     if not reader:isActiveReader(ui) then
-        message("Open an AO3 EPUB first.")
+        message(_("Open an AO3 EPUB first."))
         return false
     end
     if not ui.rolling or not ui.doc_settings then
-        message("Formatting cleanup requires the EPUB reader.")
+        message(_("Formatting cleanup requires the EPUB reader."))
         return false
     end
     if G_reader_settings:readSetting("document_metadata_folder") == "hash" then
         message(
-            "Formatting cleanup is unavailable with hash-based work metadata storage. Changing EPUB contents would change its metadata location."
+            _(
+                "Formatting cleanup is unavailable with hash-based work metadata storage. Changing EPUB contents would change its metadata location."
+            )
         )
         return false
     end
     if annotated(ui) then
         message(
-            "This work has highlights, notes or bookmarks. Formatting changes would invalidate their positions, so cleanup and revert are blocked. Keep an annotated copy before removing them."
+            _(
+                "This work has highlights, notes or bookmarks. Formatting changes would invalidate their positions, so cleanup and revert are blocked. Keep an annotated copy before removing them."
+            )
         )
         return false
     end
@@ -101,7 +107,7 @@ function M.apply(reader, ui, plan)
                     settings:delSetting("last_epubcfi")
                     settings:delSetting("doc_pages")
                     settings:saveSetting("last_percent", position.percent)
-                    assert(settings:flush(), "Could not save reading position; the EPUB was not changed")
+                    assert(settings:flush(), _("Could not save reading position; the EPUB was not changed"))
                     local done, commit_err = Cleanup.commit(plan)
                     assert(done, commit_err)
                     committed = true
@@ -112,7 +118,7 @@ function M.apply(reader, ui, plan)
                     if not committed then
                         settings.data = old
                         if not settings:flush() then
-                            failure = failure .. "\nCould not restore saved reader settings."
+                            failure = failure .. "\n" .. _("Could not restore saved reader settings.")
                         end
                     end
                 end
@@ -121,7 +127,9 @@ function M.apply(reader, ui, plan)
                     local cache = old.cache_file_path
                     if cache then os.remove(cache) end
                     local invalidated, why = pcall(invalidate, plan.path)
-                    if not invalidated then failure = "EPUB changed, but metadata refresh failed: " .. tostring(why) end
+                    if not invalidated then
+                        failure = T(_("EPUB changed, but metadata refresh failed: %1"), tostring(why))
+                    end
                 end
             end,
             false,
@@ -133,8 +141,10 @@ function M.apply(reader, ui, plan)
                     message(failure)
                 elseif success then
                     message(
-                        plan.revert and "Original EPUB formatting restored."
-                            or "Formatting cleaned up. An original EPUB backup is available from AO3 formatting → Revert formatting cleanup."
+                        plan.revert and _("Original EPUB formatting restored.")
+                            or _(
+                                "Formatting cleaned up. An original EPUB backup is available from AO3 formatting → Revert formatting cleanup."
+                            )
                     )
                 end
             end
@@ -143,7 +153,7 @@ function M.apply(reader, ui, plan)
     if not ok then
         reader._formatting_reload_path = nil
         Cleanup.discard(plan)
-        message("Could not complete formatting change: " .. tostring(err))
+        message(T(_("Could not complete formatting change: %1"), tostring(err)))
     end
 end
 function M.clean(reader, ui)
@@ -156,14 +166,16 @@ function M.clean(reader, ui)
     end
     if existing then
         message(
-            "This EPUB has already been cleaned up. Use Revert formatting cleanup to restore its original formatting."
+            _(
+                "This EPUB has already been cleaned up. Use Revert formatting cleanup to restore its original formatting."
+            )
         )
         return
     end
     M.busy = true
     local cancelled = false
     local preparing = Info:new({
-        text = "Preparing AO3 formatting cleanup… Tap to cancel.",
+        text = _("Preparing AO3 formatting cleanup… Tap to cancel."),
         dismiss_callback = function()
             cancelled = true
         end,
@@ -181,7 +193,7 @@ function M.clean(reader, ui)
         preparing.dismiss_callback = nil
         UI:close(preparing)
         preparing = Info:new({
-            text = "Preparing AO3 formatting cleanup…\n\n" .. detail .. "\n\nTap to cancel.",
+            text = T(_("Preparing AO3 formatting cleanup…\n\n%1\n\nTap to cancel."), detail),
             dismiss_callback = function()
                 cancelled = true
             end,
@@ -190,9 +202,9 @@ function M.clean(reader, ui)
     end
     local worker = coroutine.create(function()
         return Cleanup.prepare(path, id, function(status)
-            assert(not cancelled and reader:isActiveReader(ui), "Cleanup cancelled")
+            assert(not cancelled and reader:isActiveReader(ui), _("Cleanup cancelled"))
             coroutine.yield(status)
-            assert(not cancelled and reader:isActiveReader(ui), "Cleanup cancelled")
+            assert(not cancelled and reader:isActiveReader(ui), _("Cleanup cancelled"))
         end)
     end)
     local function finish()
@@ -226,23 +238,25 @@ function M.clean(reader, ui)
             return
         end
         if not plan then
-            message("Could not prepare cleanup: " .. tostring(err))
+            message(T(_("Could not prepare cleanup: %1"), tostring(err)))
             return
         end
         if plan.changed == 0 then
             Cleanup.discard(plan)
-            message("No formatting cleanup is needed.")
+            message(_("No formatting cleanup is needed."))
             return
         end
         local dialog, accepted
         dialog = Confirm:new({
-            text = string.format(
-                "Clean up formatting in this work?\n\nOnly the currently open EPUB will be changed (%d internal chapter/content files).\n\n%d line-break runs and %d empty paragraphs will be cleaned up. Deliberate formatting and possible scene gaps are preserved.\n\nAn original EPUB backup will be kept. Reading position is restored approximately within the current section.",
+            text = T(
+                _(
+                    "Clean up formatting in this work?\n\nOnly the currently open EPUB will be changed (%1 internal chapter/content files).\n\n%2 line-break runs and %3 empty paragraphs will be cleaned up. Deliberate formatting and possible scene gaps are preserved.\n\nAn original EPUB backup will be kept. Reading position is restored approximately within the current section."
+                ),
                 plan.changed,
                 plan.breaks,
                 plan.blanks
             ),
-            ok_text = "Clean up",
+            ok_text = _("Clean up"),
             ok_callback = function()
                 accepted = true
                 UI:nextTick(function()
@@ -271,13 +285,17 @@ function M.revert(reader, ui)
     if not plan then
         message(
             err
-                or "No matching original EPUB backup was found. Revert is unavailable if the work has been updated or edited since cleanup."
+                or _(
+                    "No matching original EPUB backup was found. Revert is unavailable if the work has been updated or edited since cleanup."
+                )
         )
         return
     end
     UI:show(Confirm:new({
-        text = "Restore this work’s original formatting?\n\nCurrent reading settings and statistics are kept. Reading position is restored approximately within the current section.",
-        ok_text = "Revert",
+        text = _(
+            "Restore this work’s original formatting?\n\nCurrent reading settings and statistics are kept. Reading position is restored approximately within the current section."
+        ),
+        ok_text = _("Revert"),
         ok_callback = function()
             UI:nextTick(function()
                 M.apply(reader, ui, plan)

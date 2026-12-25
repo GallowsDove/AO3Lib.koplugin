@@ -1,4 +1,5 @@
 -- Fork CPU/network work; only the parent may publish results or update widgets.
+local _ = require("gettext")
 local logger = require("ao3lib.core.logger")
 local ffiutil = require("ffi/util")
 local M = {}
@@ -159,7 +160,7 @@ function M.run(task, done, options)
             deliver(
                 nil,
                 ok and type(result) == "table" and result.error
-                    or "The background worker did not return a valid result."
+                    or _("The background worker did not return a valid result.")
             )
         end
         if started then
@@ -193,7 +194,7 @@ function M.wrap(callback, options)
                 if options.on_cancel then options.on_cancel() end
             else
                 require("ao3lib.core.logger").warn("AO3 background operation failed:", err)
-                UI:show(require("ui/widget/infomessage"):new({ text = "AO3 operation failed. Please try again." }))
+                UI:show(require("ui/widget/infomessage"):new({ text = _("AO3 operation failed. Please try again.") }))
             end
         end
     end)
@@ -235,7 +236,7 @@ function M.await(task, options)
         info = require("ui/widget/infomessage"):new({
             modal = true,
             _ao3_background_info = true,
-            text = message .. "\n\nTap or press Back to cancel.",
+            text = message .. "\n\n" .. _("Tap or press Back to cancel."),
         })
         info.dismiss_callback = function()
             if job then job:cancel() end
@@ -244,12 +245,12 @@ function M.await(task, options)
     end
     if not (scope.silent or options.silent) then
         if options.progress then
-            showInfo(options.progress_text or "Preparing download…")
+            showInfo(options.progress_text or _("Preparing download…"))
         else
             info = require("ui/widget/infomessage"):new({
                 modal = true,
                 _ao3_background_info = true,
-                text = options.text or "Contacting AO3…\n\nTap or press Back to cancel.",
+                text = options.text or _("Contacting AO3…\n\nTap or press Back to cancel."),
             })
             info.dismiss_callback = function()
                 if job then job:cancel() end

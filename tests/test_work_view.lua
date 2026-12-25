@@ -121,7 +121,7 @@ assert(
         and html:find("First tag</span>", 1, true)
         and html:find("Second tag</span>", 1, true)
 )
-assert(html:find("Work in Progress", 1, true) < html:find("Additional tags", 1, true))
+assert(html:find("Work in Progress", 1, true) < html:find("Additional Tags", 1, true))
 local series_dialog
 local UI = require("ui/uimanager")
 local original_show = UI.show

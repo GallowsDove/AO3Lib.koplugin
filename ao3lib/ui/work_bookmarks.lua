@@ -1,3 +1,4 @@
+local T = require("ffi/util").template
 local UI = require("ui/uimanager")
 local Network = require("ao3lib.ao3.network")
 local _ = require("gettext")
@@ -65,7 +66,7 @@ function M.show(owner, work, kind)
         M.show(owner, work, kind)
     end) then return end
     return require("ao3lib.ui.comment_view").show(owner, {
-        title = _("Bookmarks: ") .. (work.title or tostring(work.id)),
+        title = T(_("Bookmarks: %1"), work.title or tostring(work.id)),
         network = Network.run,
         fetch = function(page)
             local Client = require("ao3lib.ao3.client")
@@ -94,8 +95,8 @@ function M.show(owner, work, kind)
             return action.kind == "author" and require("ao3lib.ui.bindings").userLink(owner, action.entry, "hold")
         end,
         page_label = function(state)
-            if state.total_pages then return string.format(_("Page %d of %d"), state.page, state.total_pages) end
-            return string.format(_("Page %d"), state.page)
+            if state.total_pages then return T(_("Page %1 of %2"), state.page, state.total_pages) end
+            return T(_("Page %1"), state.page)
         end,
     })
 end

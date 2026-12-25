@@ -1,3 +1,4 @@
+dofile("tests/support/i18n.lua")
 package.path = "./?.lua;" .. package.path
 local jobs = {}
 local domain = "https://archiveofourown.org"

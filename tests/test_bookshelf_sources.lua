@@ -1,5 +1,6 @@
 -- Reuse metadata/filter/detail fixtures, then exercise the real source registry
 -- and sorting engine with an asynchronous, read-only discovery boundary.
+dofile("tests/support/i18n.lua")
 dofile("tests/test_bookshelf.lua")
 local Repo = package.loaded["lib/bookshelf_book_repository"]
 local Widget = package.loaded["lib/bookshelf_widget"]

@@ -1,3 +1,4 @@
+local T = require("ffi/util").template
 local UI = require("ui/uimanager")
 local ButtonDialog = require("ui/widget/buttondialog")
 local _ = require("gettext")
@@ -97,9 +98,10 @@ function M.show(plugin, kind, name)
                 callback = function()
                     blacklist.add(kind, name)
                     UI:close(dialog)
-                    UI:show(
-                        require("ui/widget/infomessage"):new({ text = _("Added to blacklist: ") .. name, timeout = 2 })
-                    )
+                    UI:show(require("ui/widget/infomessage"):new({
+                        text = T(_("Added to blacklist: %1"), name),
+                        timeout = 2,
+                    }))
                 end,
             },
         }

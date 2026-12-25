@@ -1,3 +1,4 @@
+local T = require("ffi/util").template
 local UI = require("ui/uimanager")
 local Menu = require("ui/widget/menu")
 local InfoMessage = require("ui/widget/infomessage")
@@ -18,7 +19,7 @@ end
 local function statusLabel(entry, details)
     if entry.status == "updated" and entry.move_error then return _("Updated; move needs attention") end
     if entry.status == "updated" and (entry.missing_images or 0) > 0 then
-        return string.format(_("Updated; %d image(s) unavailable"), entry.missing_images)
+        return T(_("Updated; %1 image(s) unavailable"), entry.missing_images)
     end
     local labels = {
         unchecked = _("Not checked"),
@@ -39,21 +40,21 @@ local function statusLabel(entry, details)
             local total = tonumber(chapters:match("/%s*(%d+)$"))
             if total == new then parts[#parts + 1] = _("Completed") .. " · " .. chapters end
             if new > old then
-                parts[#parts + 1] = string.format(new - old == 1 and _("+%d chapter") or _("+%d chapters"), new - old)
+                parts[#parts + 1] = T(new - old == 1 and _("+%1 chapter") or _("+%1 chapters"), new - old)
             elseif total ~= new then
-                parts[#parts + 1] = string.format(_("Chapters: %s → %s"), entry.local_work.chapters, chapters)
+                parts[#parts + 1] = T(_("Chapters: %1 → %2"), entry.local_work.chapters, chapters)
             end
         end
         if words and words ~= 0 then
             if #parts == 0 then parts[1] = _("Text revised") end
             local delta = (words > 0 and "+" or "−") .. Format.integer(math.abs(words))
-            parts[#parts + 1] = string.format(math.abs(words) == 1 and _("%s word") or _("%s words"), delta)
+            parts[#parts + 1] = T(math.abs(words) == 1 and _("%1 word") or _("%1 words"), delta)
         end
         if #parts > 0 then return table.concat(parts, " · ") end
         for __, change in ipairs(entry.changes or {}) do
             if change:find(_("Words:"), 1, true) then return _("Text changed") end
             local date = change:match("→%s*(%d%d%d%d%-%d%d%-%d%d)$")
-            if date then return _("Updated ") .. date end
+            if date then return T(_("Updated %1"), date) end
         end
         return _("Update available")
     end
@@ -75,7 +76,7 @@ local function describe(entry)
         .. "\n\n"
         .. table.concat(changes, "\n")
         .. (entry.error and ("\n\n" .. entry.error) or "")
-        .. (entry.move_error and ("\n\n" .. _("Could not move updated work: ") .. entry.move_error) or "")
+        .. (entry.move_error and ("\n\n" .. T(_("Could not move updated work: %1"), entry.move_error)) or "")
         .. "\n\n"
         .. tostring(work.path)
 end
@@ -97,7 +98,7 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
     end
     local view = Filters.new({ scope = requested_scope })
     local review_title = native_only and _("Replace converted EPUBs") or _("Downloaded work updates")
-    if view.scope.kind == "selection" then review_title = _("Updates: ") .. view.scope.label end
+    if view.scope.kind == "selection" then review_title = T(_("Updates: %1"), view.scope.label) end
     local scope_revision = 0
     local scope, known = {}, {}
     local supplied = {}
@@ -273,11 +274,11 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
         })
     end
     local function summary(checked, total, available, failed)
-        return string.format(_("%d of %d checked · %d updates found · %d failed"), checked, total, available, failed)
+        return T(_("%1 of %2 checked · %3 updates found · %4 failed"), checked, total, available, failed)
     end
     local function progressNotice()
-        return string.format(
-            _("%s %d of %d"),
+        return T(
+            _("%1 %2 of %3"),
             session.operation == "check" and _("Checking") or _("Downloading"),
             math.min((session.done or 0) + 1, session.total),
             session.total
@@ -390,12 +391,12 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
         elseif loading then
             model.notice = _("Loading downloaded works…")
         elseif session.auto_resume then
-            model.notice = string.format(
-                _("Paused: AO3 rate limit. Checking will resume automatically at %s."),
+            model.notice = T(
+                _("Paused: AO3 rate limit. Checking will resume automatically at %1."),
                 os.date("%X", session.retry_at)
             )
         elseif session.pause_reason then
-            model.notice = _("Paused: ") .. session.pause_reason
+            model.notice = T(_("Paused: %1"), session.pause_reason)
         end
         local primary = {
             text = session.auto_resume and _("Cancel auto-resume")
@@ -419,7 +420,7 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
             end,
         }
         local apply = {
-            text = string.format(native_only and _("Replace selected (%d)") or _("Update selected (%d)"), selected),
+            text = T(native_only and _("Replace selected (%1)") or _("Update selected (%1)"), selected),
             enabled = selected > 0 and not session.busy and not session.auto_resume,
             callback = function()
                 run("update", selections)
@@ -447,7 +448,7 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
             end)
         end
         if #retries > 0 then
-            addMore(string.format(_("Retry failed checks (%d)"), #retries), true, function()
+            addMore(T(_("Retry failed checks (%1)"), #retries), true, function()
                 run("check", retries, true)
             end)
         end

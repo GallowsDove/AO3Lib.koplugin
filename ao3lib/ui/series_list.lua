@@ -1,3 +1,4 @@
+local T = require("ffi/util").template
 local _ = require("gettext")
 local Network = require("ao3lib.ao3.network")
 local UI = require("ui/uimanager")
@@ -40,7 +41,7 @@ function M.show(owner, user)
         return rendered:gsub("ao3%-action:", "ao3-comment:"), links
     end
     return require("ao3lib.ui.comment_view").show(owner, {
-        title = _("Series: ") .. (user.pseud or user.username),
+        title = T(_("Series: %1"), user.pseud or user.username),
         network = Network.run,
         fetch = function(page)
             return require("ao3lib.ao3.client"):getUserSeries(user.username, user.pseud, page)

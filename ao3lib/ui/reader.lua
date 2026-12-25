@@ -1,3 +1,4 @@
+local _ = require("gettext")
 local Network = require("ao3lib.ao3.network")
 -- Based upon code found in rakuyomi.koplugin maintained by hanatsumi , https://github.com/hanatsumi/rakuyomi
 local ReaderUI = require("apps/reader/readerui")
@@ -62,7 +63,7 @@ function FanficReader:workManagementButtons(close)
     return {
         {
             {
-                text = self.current_fanfic.markedForLater and "Mark as read" or "Mark for later",
+                text = self.current_fanfic.markedForLater and _("Mark as Read") or _("Mark for Later"),
                 callback = Network.wrap(function()
                     local request_result = require("ao3lib.ao3.client"):markForLaterWork(
                         self.current_fanfic.id,
@@ -73,12 +74,12 @@ function FanficReader:workManagementButtons(close)
                         self.current_fanfic.markedForLater = not self.current_fanfic.markedForLater
                         self:saveAccountState({ "markedForLater" })
                         UIManager:show(InfoMessage:new({
-                            text = self.current_fanfic.markedForLater and "Work marked for later"
-                                or "Work marked as read",
+                            text = self.current_fanfic.markedForLater and _("Work marked for later")
+                                or _("Work marked as read"),
                         }))
                     else
                         UIManager:show(InfoMessage:new({
-                            text = "Error: " .. request_result.error,
+                            text = T(_("Error: %1"), request_result.error),
                         }))
                     end
 
@@ -88,7 +89,7 @@ function FanficReader:workManagementButtons(close)
         },
         {
             {
-                text = self.current_fanfic.subscriptionID and "Unsubscribe from work" or "Subscribe to work",
+                text = self.current_fanfic.subscriptionID and _("Unsubscribe from work") or _("Subscribe to work"),
                 callback = Network.wrap(function()
                     local request_result = require("ao3lib.ao3.client"):setWorkSubscription(
                         self.current_fanfic.id,
@@ -103,12 +104,12 @@ function FanficReader:workManagementButtons(close)
                         self:saveAccountState({ "subscriptionID" })
 
                         UIManager:show(InfoMessage:new({
-                            text = self.current_fanfic.subscriptionID and "Subscribed to work"
-                                or "Unsubscribed from work",
+                            text = self.current_fanfic.subscriptionID and _("Subscribed to work")
+                                or _("Unsubscribed from work"),
                         }))
                     else
                         UIManager:show(InfoMessage:new({
-                            text = "Error: " .. request_result.error .. (self.current_fanfic.subscriptionID or ""),
+                            text = T(_("Error: %1"), request_result.error),
                         }))
                     end
 
@@ -118,7 +119,7 @@ function FanficReader:workManagementButtons(close)
         },
         {
             {
-                text = self.current_fanfic.bookmarkID and "Edit Bookmark" or "Bookmark work",
+                text = self.current_fanfic.bookmarkID and _("Edit Bookmark") or _("Bookmark work"),
                 callback = Network.wrap(function()
                     local Client = require("ao3lib.ao3.client")
                     local request_result = Client:getUsersWorkBookmark(self.current_fanfic.id)
@@ -133,7 +134,7 @@ function FanficReader:workManagementButtons(close)
                         self:saveAccountState({ "bookmarkID", "bookmarkContent" })
                     else
                         local info_message = InfoMessage:new({
-                            text = "Error: " .. request_result.error,
+                            text = T(_("Error: %1"), request_result.error),
                         })
                         info_message[1].ignore = "height"
                         UIManager:show(info_message)
@@ -180,13 +181,13 @@ function FanficReader:workManagementButtons(close)
                                 self:saveAccountState({ "bookmarkID", "bookmarkContent" })
 
                                 UIManager:show(InfoMessage:new({
-                                    text = originalBMID and "Updated Bookmark" or "Created Bookmark",
+                                    text = originalBMID and _("Updated Bookmark") or _("Created Bookmark"),
                                 }))
                                 return true
                             else
                                 logger.dbg("Error saving bookmark: " .. request_result.error)
                                 UIManager:show(InfoMessage:new({
-                                    text = "Error: " .. request_result.error,
+                                    text = T(_("Error: %1"), request_result.error),
                                 }))
                                 return false
                             end
@@ -200,13 +201,13 @@ function FanficReader:workManagementButtons(close)
                                 self:saveAccountState({ "bookmarkID", "bookmarkContent" })
 
                                 UIManager:show(InfoMessage:new({
-                                    text = "Deleted Bookmark",
+                                    text = _("Deleted Bookmark"),
                                 }))
                                 return true
                             else
                                 logger.dbg("Error deleting bookmark: " .. request_result.error)
                                 UIManager:show(InfoMessage:new({
-                                    text = "Error: " .. request_result.error,
+                                    text = T(_("Error: %1"), request_result.error),
                                 }))
                                 return false
                             end
@@ -220,7 +221,7 @@ function FanficReader:workManagementButtons(close)
                             else
                                 logger.dbg("Error searching collections: " .. request_result.error)
                                 UIManager:show(InfoMessage:new({
-                                    text = "Error: " .. request_result.error,
+                                    text = T(_("Error: %1"), request_result.error),
                                 }))
                                 return nil
                             end
@@ -242,18 +243,18 @@ end
 function FanficReader:addToMainMenu(menu_items)
     if not self.current_fanfic then return end
     menu_items.AO3_formatting = {
-        text = "AO3 formatting",
+        text = _("AO3 formatting"),
         sorting_hint = "main",
         sub_item_table = {
             {
-                text = "Clean up formatting",
+                text = _("Clean up formatting"),
                 keep_menu_open = false,
                 callback = function()
                     require("ao3lib.ui.cleanup_reader").clean(self, self._reader_ui)
                 end,
             },
             {
-                text = "Revert formatting cleanup",
+                text = _("Revert formatting cleanup"),
                 keep_menu_open = false,
                 callback = function()
                     require("ao3lib.ui.cleanup_reader").revert(self, self._reader_ui)
@@ -273,7 +274,7 @@ function FanficReader:addToMainMenu(menu_items)
         })
     end
     menu_items.AO3Lib_read_comments = {
-        text = "Read comments",
+        text = _("Read comments"),
         sorting_hint = "main",
         keep_menu_open = false,
         callback = Network.wrap(function()
@@ -282,13 +283,13 @@ function FanficReader:addToMainMenu(menu_items)
     }
 
     menu_items.AO3_manage_work = {
-        text = "Manage work",
+        text = _("Manage work"),
         sorting_hint = "main",
         keep_menu_open = false,
         callback = function()
             local dialog
             dialog = require("ui/widget/buttondialog"):new({
-                title = T("Options for '%1'", self.current_fanfic.title),
+                title = T(_("Options for '%1'"), self.current_fanfic.title),
                 buttons = self:workManagementButtons(function()
                     UIManager:close(dialog)
                 end),
@@ -297,7 +298,7 @@ function FanficReader:addToMainMenu(menu_items)
         end,
     }
     menu_items.AO3Lib_kudos_work = {
-        text = "Give kudos to work ♥",
+        text = _("Give kudos to work ♥"),
         sorting_hint = "main",
         keep_menu_open = true,
         callback = Network.wrap(function()
@@ -305,19 +306,19 @@ function FanficReader:addToMainMenu(menu_items)
 
             if request_result.success then
                 UIManager:show(InfoMessage:new({
-                    text = "Thank you for leaving kudos!",
+                    text = _("Thank you for leaving kudos!"),
                 }))
                 return
             end
 
             UIManager:show(InfoMessage:new({
-                text = "Error: " .. request_result.error,
+                text = T(_("Error: %1"), request_result.error),
             }))
         end),
     }
 
     menu_items.AO3Lib_comment_work = {
-        text = "Comment on work",
+        text = _("Comment on work"),
         sorting_hint = "main",
         keep_menu_open = true,
     }

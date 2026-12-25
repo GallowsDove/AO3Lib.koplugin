@@ -1,3 +1,4 @@
+dofile("tests/support/i18n.lua")
 package.path = "./?.lua;" .. package.path
 local copy = require("ao3lib.core.table").deepCopy
 local jobs, notifications = {}, {}
@@ -19,7 +20,6 @@ package.loaded.gettext = function(s)
 end
 package.loaded.logger = { warn = function() end }
 package.loaded.util = { tableDeepCopy = copy }
-package.loaded["ffi/util"] = {}
 package.loaded["ui/uimanager"] = {
     scheduleIn = function(_, delay, callback)
         jobs[#jobs + 1] = callback

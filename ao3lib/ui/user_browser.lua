@@ -116,7 +116,7 @@ function AO3UserBrowser:generateMenuTable()
     })
 
     local pseuds_item = {
-        "Other Pseuds:",
+        _("Other Pseuds:"),
         self.userData.total_pseuds,
         callback = function()
             self:openPseudsList()
@@ -127,7 +127,7 @@ function AO3UserBrowser:generateMenuTable()
     table.insert(kv_pairs, pseuds_item)
 
     local all_works_item = {
-        "Works:",
+        _("Works:"),
         self.userData.total_works,
         callback = function()
             self:openFanficBrowserForCategory("works", nil)
@@ -137,7 +137,7 @@ function AO3UserBrowser:generateMenuTable()
     table.insert(kv_pairs, all_works_item)
 
     local series_item = {
-        "Series:",
+        _("Series:"),
         self.userData.total_series,
         callback = function()
             self:openUserSeriesList()
@@ -147,7 +147,7 @@ function AO3UserBrowser:generateMenuTable()
     table.insert(kv_pairs, series_item)
 
     local bookmarks_item = {
-        "Bookmarked works:",
+        _("Bookmarked works:"),
         self.userData.total_bookmarks,
         callback = function()
             self:openFanficBrowserForCategory("bookmarks", self.userData.total_bookmarks, nil)
@@ -157,7 +157,7 @@ function AO3UserBrowser:generateMenuTable()
     table.insert(kv_pairs, bookmarks_item)
 
     local collections_item = {
-        "Collections:",
+        _("Collections:"),
         self.userData.total_collections,
         callback = function()
             self:openUserCollectionsList()
@@ -167,7 +167,7 @@ function AO3UserBrowser:generateMenuTable()
     table.insert(kv_pairs, collections_item)
 
     local gifts_item = {
-        "Gifted works:",
+        _("Gifted works:"),
         self.userData.total_gifts,
         callback = function()
             self:openFanficBrowserForCategory("gifts", self.userData.total_gifts, nil)
@@ -178,7 +178,7 @@ function AO3UserBrowser:generateMenuTable()
     table.insert(kv_pairs, gifts_item)
 
     local fandom_title_item = {
-        "Works by fandom:",
+        _("Works by fandom:"),
         "",
         separator = true,
     }
@@ -278,7 +278,7 @@ function AO3UserBrowser:openPseudsList()
         local pseuds_menu_kv = {}
 
         table.insert(pseuds_menu_kv, {
-            "← Back to profile",
+            "← " .. _("Back to profile"),
             "",
             separator = true,
             callback = function()
@@ -288,7 +288,7 @@ function AO3UserBrowser:openPseudsList()
 
         for __, pseud in pairs(pseuds) do
             table.insert(pseuds_menu_kv, {
-                T("%1 (%2 works) (%3 recs)", pseud.name, pseud.works_count, pseud.recs_count),
+                T(_("%1 (%2 works) (%3 recs)"), pseud.name, pseud.works_count, pseud.recs_count),
                 "",
                 callback = Network.wrap(function()
                     local success, userData = self.Fanfic:getUserData(self.userData.username, pseud.name)
@@ -296,7 +296,7 @@ function AO3UserBrowser:openPseudsList()
                         self:show(userData, self.ui, self.Fanfic)
                     else
                         UIManager:show(InfoMessage:new({
-                            text = T("Failed to fetch data for pseud: '%1'", pseud.name),
+                            text = T(_("Failed to fetch data for pseud: '%1'"), pseud.name),
                         }))
                     end
                 end),
@@ -305,10 +305,10 @@ function AO3UserBrowser:openPseudsList()
 
         pseuds_menu_kv[#pseuds_menu_kv].separator = true
 
-        self:goDownInMenu("Other Pseuds", pseuds_menu_kv)
+        self:goDownInMenu(_("Other Pseuds"), pseuds_menu_kv)
     else
         UIManager:show(InfoMessage:new({
-            text = T("Failed to fetch pseuds for user: '%1'", self.userData.username),
+            text = T(_("Failed to fetch pseuds for user: '%1'"), self.userData.username),
         }))
     end
 end

@@ -1,4 +1,5 @@
 -- In-flight checks must survive suspend and stale worker completions.
+dofile("tests/support/i18n.lua")
 package.path = "./?.lua;" .. package.path
 local copy = require("ao3lib.core.table").deepCopy
 local jobs, workers, saved, notifications = {}, {}, nil, {}

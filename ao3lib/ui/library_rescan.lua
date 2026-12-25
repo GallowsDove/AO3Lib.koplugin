@@ -1,3 +1,4 @@
+local T = require("ffi/util").template
 local UI = require("ui/uimanager")
 local InfoMessage = require("ui/widget/infomessage")
 local _ = require("gettext")
@@ -21,7 +22,7 @@ function M.show()
         dialog.dismiss_callback = nil
         UI:close(dialog)
         if err then
-            UI:show(InfoMessage:new({ text = _("Could not finish the library scan: ") .. err }))
+            UI:show(InfoMessage:new({ text = T(_("Could not finish the library scan: %1"), err) }))
             return
         end
         if revision ~= cache.fileRevision() then
@@ -37,7 +38,7 @@ function M.show()
         for _ in pairs(works) do
             count = count + 1
         end
-        UI:show(InfoMessage:new({ text = string.format(_("Library scan complete: %d AO3 works found."), count) }))
+        UI:show(InfoMessage:new({ text = T(_("Library scan complete: %1 AO3 works found."), count) }))
     end, function()
         return cancelled
     end, { skip_merge = true })

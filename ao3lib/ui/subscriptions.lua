@@ -1,3 +1,4 @@
+local T = require("ffi/util").template
 local Network = require("ao3lib.ao3.network")
 local UI = require("ui/uimanager")
 local Info = require("ui/widget/infomessage")
@@ -114,7 +115,7 @@ function M.show(owner)
                 callback = function()
                     UI:close(dialog)
                     UI:show(require("ui/widget/confirmbox"):new({
-                        text = _("Unsubscribe from ") .. item.title .. "?",
+                        text = T(_("Unsubscribe from %1?"), item.title),
                         ok_text = _("Unsubscribe"),
                         ok_callback = Network.wrap(function()
                             local result = Client:deleteSubscription(item.subscription_id)
@@ -179,7 +180,7 @@ function M.show(owner)
         page, kind = requested, requested_kind
         local labels = { Work = _("Works"), Series = _("Series"), User = _("Authors") }
         local items = {
-            { text = _("Type: ") .. (labels[kind] or _("All")), callback = filter },
+            { text = T(_("Type: %1"), labels[kind] or _("All")), callback = filter },
             {
                 text = _("Refresh"),
                 callback = Network.wrap(function()

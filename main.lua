@@ -202,7 +202,7 @@ function Fanfic:downloadFanfic(id, done)
     local request_result = Client:getWorkMetadata(id)
     if not request_result.success then
         UIManager:show(InfoMessage:new({
-            text = _("Error: failed to fetch work metadata: ") .. (request_result.error or "Unknown error"),
+            text = T(_("Error: failed to fetch work metadata: %1"), request_result.error or _("Unknown error")),
         }))
         return
     end
@@ -235,7 +235,10 @@ function Fanfic:downloadFanfic(id, done)
     local download_request_result = Client:downloadEpub(url, destination, false)
     if not download_request_result.success then
         UIManager:show(InfoMessage:new({
-            text = T("Error: failed to download and write EPUB: %1", download_request_result.error or "Unknown error"),
+            text = T(
+                _("Error: failed to download and write EPUB: %1"),
+                download_request_result.error or _("Unknown error")
+            ),
         }))
         return
     end
@@ -335,7 +338,7 @@ function Fanfic:updateFanfic(fanfic)
             .. T(_("%1 image(s) could not be included. Links are preserved in the book."), result.missing_images)
     end
     if ok and result.success and result.move_error then
-        message = message .. "\n\n" .. _("Could not move updated work: ") .. tostring(result.move_error)
+        message = message .. "\n\n" .. T(_("Could not move updated work: %1"), tostring(result.move_error))
     end
     UIManager:show(InfoMessage:new({ text = message }))
 end
@@ -351,7 +354,7 @@ function Fanfic:showUserInfo(username, pseud)
     local request_result = require("ao3lib.ao3.client"):getUserData(username, pseud)
     if not request_result.success then
         UIManager:show(InfoMessage:new({
-            text = T("Error: Failed to fetch user info: %1", request_result.error or "Unknown error"),
+            text = T(_("Error: Failed to fetch user info: %1"), request_result.error or _("Unknown error")),
         }))
         return
     end
@@ -362,7 +365,7 @@ function Fanfic:getUserData(username, pseud)
     local user_data_result = require("ao3lib.ao3.client"):getUserData(username, pseud)
     if not user_data_result.success then
         UIManager:show(InfoMessage:new({
-            text = "Error: Failed to fetch user data: " .. (user_data_result.error or "Unknown error"),
+            text = T(_("Error: Failed to fetch user data: %1"), user_data_result.error or _("Unknown error")),
         }))
         return false
     end
@@ -374,7 +377,7 @@ function Fanfic:getPseudsForUser(username)
     local pseuds_result = require("ao3lib.ao3.client"):getUserPseuds(username)
     if not pseuds_result.success then
         UIManager:show(InfoMessage:new({
-            text = "Error: Failed to fetch pseuds for user: " .. (pseuds_result.error or "Unknown error"),
+            text = T(_("Error: Failed to fetch pseuds for user: %1"), pseuds_result.error or _("Unknown error")),
         }))
         return false
     end
@@ -386,7 +389,7 @@ function Fanfic:searchForTags(query, type)
     local search_results = require("ao3lib.ao3.client"):searchForTags(query, type)
     if not search_results.success then
         UIManager:show(InfoMessage:new({
-            text = "Error: Tag search request failed. " .. (search_results.error or "Unknown error"),
+            text = T(_("Error: Tag search request failed. %1"), search_results.error or _("Unknown error")),
         }))
         return false
     end
@@ -397,7 +400,7 @@ function Fanfic:checkLoggedIn()
     local request_result = require("ao3lib.ao3.client"):getSessionStatus()
     if not request_result.success then
         UIManager:show(InfoMessage:new({
-            text = "Error: Check logged in request failed. " .. (request_result.error or "Unknown error"),
+            text = T(_("Error: Check logged in request failed. %1"), request_result.error or _("Unknown error")),
         }))
     end
 
@@ -411,12 +414,12 @@ function Fanfic:loginToAO3(username, password, remember_me)
 
     if request_result.success then
         UIManager:show(InfoMessage:new({
-            text = "Login successful! Welcome, " .. username .. "!",
+            text = T(_("Login successful! Welcome, %1!"), username),
         }))
         return true
     else
         UIManager:show(InfoMessage:new({
-            text = "Failed to log in. Error:" .. (request_result.error or "Unknown error"),
+            text = T(_("Failed to log in. Error: %1"), request_result.error or _("Unknown error")),
         }))
         return false
     end
@@ -433,7 +436,7 @@ function Fanfic:logoutOfAO3()
         return true
     else
         UIManager:show(InfoMessage:new({
-            text = _("Error: Failed to log out. ") .. (request_result.error or "Unknown error"),
+            text = T(_("Error: Failed to log out. %1"), request_result.error or _("Unknown error")),
         }))
         return false
     end
@@ -462,47 +465,47 @@ local result_pages = {
         method = "searchForUsers",
         arguments = 1,
         field = "result_users",
-        error = "Error: User search request failed. ",
+        error = _("Error: User search request failed. %1"),
     },
     getWorksFromUserPage = {
         method = "getWorksFromUserPage",
         arguments = 4,
         field = "works",
         numbered = true,
-        error = "Error: Failed to fetch works from user page: ",
+        error = _("Error: Failed to fetch works from user page: %1"),
     },
     getSeriesFromUserPage = {
         method = "getUserSeries",
         arguments = 2,
         field = "series",
-        error = "Error: Failed to fetch series from users page: ",
+        error = _("Error: Failed to fetch series from users page: %1"),
     },
     getCollectionsFromUserPage = {
         method = "getUserCollections",
         arguments = 1,
         field = "collections",
-        error = "Error: Failed to fetch collections from users collections page: ",
+        error = _("Error: Failed to fetch collections from users collections page: %1"),
     },
     getWorksFromSeries = {
         method = "getWorksFromSeries",
         arguments = 1,
         field = "works",
         numbered = true,
-        error = "Error: Failed to fetch works from series: ",
+        error = _("Error: Failed to fetch works from series: %1"),
     },
     getWorksFromCollection = {
         method = "getWorksFromCollection",
         arguments = 1,
         field = "works",
         numbered = true,
-        error = "Error: Failed to fetch works from collection: ",
+        error = _("Error: Failed to fetch works from collection: %1"),
     },
     getBookmarksFromCollection = {
         method = "getBookmarksFromCollection",
         arguments = 1,
         field = "works",
         numbered = true,
-        error = "Error: Failed to fetch collection bookmarks: ",
+        error = _("Error: Failed to fetch collection bookmarks: %1"),
     },
 }
 for name, spec in pairs(result_pages) do
@@ -516,7 +519,7 @@ for name, spec in pairs(result_pages) do
         end
         return require("ao3lib.ao3.result_pages").open(request, spec, function(err)
             UIManager:show(InfoMessage:new({
-                text = (spec.error or _("Error: ")) .. (err or "Unknown error"),
+                text = T(spec.error or _("Error: %1"), err or _("Unknown error")),
                 icon = spec.warning and "notice-warning" or nil,
             }))
         end)

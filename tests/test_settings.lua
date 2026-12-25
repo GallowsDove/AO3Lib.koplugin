@@ -216,7 +216,7 @@ local function record(name)
     end
 end
 local function row(label, id)
-    return { label, id, callback = record(id .. " open"), hold_callback = record(id .. " menu") }
+    return { label, id, field = id, callback = record(id .. " open"), hold_callback = record(id .. " menu") }
 end
 local book = { id = "42", title = "Title", author = "Writer", fandoms = { "Fandom" }, series = { { title = "Part" } } }
 local plugin = {}

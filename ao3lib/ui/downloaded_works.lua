@@ -1,4 +1,5 @@
 -- Offline downloaded-library screen, sharing the review's fixed controls.
+local T = require("ffi/util").template
 local UI = require("ui/uimanager")
 local Menu = require("ui/widget/menu")
 local Filters = require("ao3lib.ui.library_filters")
@@ -143,7 +144,7 @@ function M.show(plugin)
         if finished then
             status = _("Read")
         elseif done and done > 0 and total then
-            status = string.format(_("%d/%d chapters read"), done, total)
+            status = T(_("%1/%2 chapters read"), done, total)
         else
             status = _("Unread")
         end
@@ -199,7 +200,7 @@ function M.show(plugin)
         local built_at = started and logger.nowMs()
         local view_label = Filters.label(view)
         model = {
-            summary = string.format(_("%d of %d works · %s"), #visible, scoped, view_label),
+            summary = T(_("%1 of %2 works · %3"), #visible, scoped, view_label),
             notice = loading and _("Loading downloaded works…") or "",
             total = scoped,
             visible = #visible,

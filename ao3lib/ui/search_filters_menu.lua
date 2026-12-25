@@ -1,3 +1,4 @@
+local T = require("ffi/util").template
 local Network = require("ao3lib.ao3.network")
 local InputDialog = require("ui/widget/inputdialog")
 local MultiInputDialog = require("ui/widget/multiinputdialog")
@@ -77,8 +78,8 @@ function CustomFilterMenu:checkboxWidget(title, kind, setting)
         end
     end
     local rows = {}
-    for _, option in ipairs(Taxonomy.options[kind]) do
-        rows[#rows + 1] = toggleRow(self, setting, option.id, option.name)
+    for __, option in ipairs(Taxonomy.options[kind]) do
+        rows[#rows + 1] = toggleRow(self, setting, option.id, _(option.name))
     end
     self.menuWidget:goDownInMenu(title, rows, _("Tap to include, tap again to exclude"))
 end
@@ -107,7 +108,7 @@ function CustomFilterMenu:selectionWidget(title, options, setting)
             end,
         })
     end
-    self.menuWidget:goDownInMenu(title, menu_items, "Select option to filter by")
+    self.menuWidget:goDownInMenu(title, menu_items, _("Select option to filter by"))
 end
 
 function CustomFilterMenu:tagSelectionWidget(title, kind, settingValue)
@@ -117,7 +118,7 @@ function CustomFilterMenu:tagSelectionWidget(title, kind, settingValue)
         local menu_items = {}
         if settingValue == "additional_tags" or settingValue == "fandom_names" then
             table.insert(menu_items, {
-                text = "Enter tag by name",
+                text = _("Enter tag by name"),
                 callback = function()
                     local dialog
                     local function add(destination, opposite)
@@ -165,7 +166,7 @@ function CustomFilterMenu:tagSelectionWidget(title, kind, settingValue)
         end
 
         table.insert(menu_items, {
-            text = "\u{f002} Search for tags to add to filter",
+            text = "\u{f002} " .. _("Search for tags to add to filter"),
             callback = function()
                 Widgets.textInput({
                     title = title,
@@ -274,37 +275,37 @@ end
 function CustomFilterMenu:filterMenuRows()
     return {
         {
-            text = "Work Info filters \u{23F5}",
+            text = _("Work Info filters") .. " \u{23F5}",
             callback = function()
                 self:workInfoSubmenu()
             end,
         },
         {
-            text = "Work Tags filters \u{23F5}",
+            text = _("Work Tags filters") .. " \u{23F5}",
             callback = function()
                 self:workTagsSubmenu()
             end,
         },
         {
-            text = "Work Stats filters \u{23F5}",
+            text = _("Work Stats filters") .. " \u{23F5}",
             callback = function()
                 self:workStatSubmenu()
             end,
         },
         {
-            text = "Search Order filters \u{23F5}",
+            text = _("Search Order filters") .. " \u{23F5}",
             callback = function()
                 self:workOrderSubmenu()
             end,
         },
         {
-            text = "\u{2193} Save current filter",
+            text = "\u{2193} " .. _("Save current filter"),
             callback = function()
                 self:saveFilter()
             end,
         },
         {
-            text = "\u{f002} Execute Search",
+            text = "\u{f002} " .. _("Execute Search"),
             callback = function()
                 self:executeSearch()
             end,
@@ -314,7 +315,7 @@ end
 function CustomFilterMenu:createFilter()
     self.filter = {}
     self.current_filter = nil
-    self.menuWidget:goDownInMenu("Create filter", self:filterMenuRows())
+    self.menuWidget:goDownInMenu(_("Create filter"), self:filterMenuRows())
 end
 
 function CustomFilterMenu:editFilter(filter, key)
@@ -325,21 +326,21 @@ function CustomFilterMenu:editFilter(filter, key)
     if filter.title and filter.title ~= "" then
         table.remove(filterMenuOptions, 5)
         table.insert(filterMenuOptions, 5, {
-            text = "\u{2193} Save as current filter",
+            text = "\u{2193} " .. _("Save as current filter"),
             callback = function()
                 local dialog
                 dialog = ButtonDialog:new({
-                    title = "Do you want to overwrite the filter '" .. filter.title .. "' ?",
+                    title = T(_("Do you want to overwrite the filter '%1'?"), filter.title),
                     buttons = {
                         {
                             {
-                                text = "Cancel",
+                                text = _("Cancel"),
                                 callback = function()
                                     UIManager:close(dialog)
                                 end,
                             },
                             {
-                                text = "Overwrite",
+                                text = _("Overwrite"),
                                 callback = function()
                                     UIManager:close(dialog)
                                     self:overwriteFilter(filter, key)
@@ -352,7 +353,7 @@ function CustomFilterMenu:editFilter(filter, key)
             end,
         })
         table.insert(filterMenuOptions, 6, {
-            text = "\u{2193} Save as new filter",
+            text = "\u{2193} " .. _("Save as new filter"),
             callback = function()
                 self:saveFilter()
             end,
@@ -368,9 +369,9 @@ function CustomFilterMenu:editFilter(filter, key)
             end)
         end
         table.insert(filterMenuOptions, 5, iconRow)
-        self.menuWidget:goDownInMenu("Edit filter: " .. filter.title, filterMenuOptions)
+        self.menuWidget:goDownInMenu(T(_("Edit filter: %1"), filter.title), filterMenuOptions)
     else
-        self.menuWidget:goDownInMenu("Create filter", filterMenuOptions)
+        self.menuWidget:goDownInMenu(_("Create filter"), filterMenuOptions)
     end
 end
 
@@ -380,7 +381,7 @@ function CustomFilterMenu:overwriteFilter(filter, key)
     saved.parameters = deepcopy(self.filter)
     filters[key or filter.title] = saved
     Config:saveSetting("saved_filters", filters)
-    UIManager:show(InfoMessage:new({ text = 'Filter "' .. filter.title .. '" has been overwritten' }))
+    UIManager:show(InfoMessage:new({ text = T(_('Filter "%1" has been overwritten'), filter.title) }))
     self.menuWidget:updateMenuBack(1, nil, self.refreshSearchRows(), nil)
 end
 
@@ -402,7 +403,7 @@ function CustomFilterMenu:saveFilter(source, on_saved)
             end
             if used then
                 UIManager:show(
-                    InfoMessage:new({ text = 'Title "' .. title .. '" is already being used, enter different title' })
+                    InfoMessage:new({ text = T(_('Title "%1" is already being used, enter different title'), title) })
                 )
                 return false
             end
@@ -411,7 +412,7 @@ function CustomFilterMenu:saveFilter(source, on_saved)
             if original then saved.icon = original.icon end
             filters[title] = saved
             Config:saveSetting("saved_filters", filters)
-            UIManager:show(InfoMessage:new({ text = 'Filter "' .. title .. '" has been saved' }))
+            UIManager:show(InfoMessage:new({ text = T(_('Filter "%1" has been saved'), title) }))
             if on_saved then
                 on_saved()
             else
@@ -424,7 +425,7 @@ end
 local function filterRow(label, summary, callback)
     return {
         text_func = function()
-            return label .. ": " .. (summary() or _("Any"))
+            return T(_("%1: %2"), label, summary() or _("Any"))
         end,
         callback = callback,
     }
@@ -434,8 +435,8 @@ local function tagRow(self, label, setting, callback, kind)
     return filterRow(label, function()
         local names = {}
         local function append(values, prefix)
-            for _, value in ipairs(values or {}) do
-                local name = kind and Taxonomy.name(kind, value) or value
+            for __, value in ipairs(values or {}) do
+                local name = kind and _(Taxonomy.name(kind, value) or value) or value
                 names[#names + 1] = prefix .. name
             end
         end
@@ -472,8 +473,8 @@ function CustomFilterMenu:workTagsSubmenu()
         end, kind)
     end
     local ratings = { { text = _("Any") } }
-    for _, option in ipairs(Taxonomy.options.Rating) do
-        ratings[#ratings + 1] = { text = option.name, value = option.id }
+    for __, option in ipairs(Taxonomy.options.Rating) do
+        ratings[#ratings + 1] = { text = _(option.name), value = option.id }
     end
     self.menuWidget:goDownInMenu(_("Create filter: Work Tags"), {
         tagRow(self, _("Fandoms"), "fandom_names", function()
@@ -535,7 +536,7 @@ function CustomFilterMenu:workStatSubmenu()
             self,
             label,
             setting,
-            label .. " " .. _("(amount or <amount or >amount or min-max)"),
+            T(_("%1 (amount or <amount or >amount or min-max)"), label),
             _("any amount")
         )
     end

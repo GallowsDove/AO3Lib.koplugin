@@ -1,5 +1,6 @@
 -- Uses Bookshelf's real token registry, expansion and conditionals.
 -- Run from the AO3 plugin root: luajit tests/test_bookshelf_tokens.lua
+dofile("tests/support/i18n.lua")
 package.path = "./?.lua;../bookshelf.koplugin/?.lua;" .. package.path
 local function identity(s)
     return s

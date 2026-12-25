@@ -1,4 +1,5 @@
 -- Run from the plugin directory: luajit tests/test_bookshelf_overview.lua
+dofile("tests/support/i18n.lua")
 package.path = "./?.lua;" .. package.path
 local function stub(name, value)
     package.loaded[name] = value

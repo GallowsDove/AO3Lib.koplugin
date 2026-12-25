@@ -22,15 +22,15 @@ function FanficBrowser:generateTable(kv_pairs, ficResults, updateFanficCallback,
     local function bookmarkText(b)
         if not b then return "" end
         local lines = {}
-        if b.bookmarker and b.bookmarker ~= "" then lines[#lines + 1] = _("Bookmarked by: ") .. b.bookmarker end
-        if b.date and b.date ~= "" then lines[#lines + 1] = _("Bookmarked: ") .. b.date end
+        if b.bookmarker and b.bookmarker ~= "" then lines[#lines + 1] = T(_("Bookmarked by: %1"), b.bookmarker) end
+        if b.date and b.date ~= "" then lines[#lines + 1] = T(_("Bookmarked: %1"), b.date) end
         local status = { private = _("Private"), rec = _("Recommendation"), hidden = _("Hidden by AO3") }
         if status[b.status] then lines[#lines + 1] = status[b.status] end
-        if b.tags and #b.tags > 0 then lines[#lines + 1] = _("Bookmark tags: ") .. table.concat(b.tags, " · ") end
+        if b.tags and #b.tags > 0 then lines[#lines + 1] = T(_("Bookmark tags: %1"), table.concat(b.tags, " · ")) end
         if b.collections and #b.collections > 0 then
-            lines[#lines + 1] = _("Bookmark collections: ") .. table.concat(b.collections, " · ")
+            lines[#lines + 1] = T(_("Bookmark collections: %1"), table.concat(b.collections, " · "))
         end
-        if b.notes and b.notes ~= "" then lines[#lines + 1] = _("Bookmark notes: ") .. b.notes end
+        if b.notes and b.notes ~= "" then lines[#lines + 1] = T(_("Bookmark notes: %1"), b.notes) end
         return table.concat(lines, "\n")
     end
     -- Helper function to check if a fanfic is already downloaded
@@ -45,7 +45,7 @@ function FanficBrowser:generateTable(kv_pairs, ficResults, updateFanficCallback,
         if v.is_deleted or v.is_unavailable then
             table.insert(
                 kv_pairs,
-                { v.is_unavailable and _("Unavailable work") or "DELETED WORK", "", separator = true }
+                { v.is_unavailable and _("Unavailable work") or _("DELETED WORK"), "", separator = true }
             )
             local details = bookmarkText(v.bookmark)
             if details ~= "" then
@@ -155,8 +155,11 @@ function FanficBrowser:generateTable(kv_pairs, ficResults, updateFanficCallback,
         end
         -- Add additional details about the fanfic
         table.insert(kv_pairs, {
-            "     " .. "Author:",
-            (v.author or "Anonymous") .. (v.gifted_to and (" (Gifted to: " .. v.gifted_to .. ")") or ""),
+            "     " .. _("Author:"),
+            v.gifted_to and T(_("%1 (Gifted to: %2)"), v.author or _("Anonymous"), v.gifted_to) or v.author or _(
+                "Anonymous"
+            ),
+            field = "author",
             hold_callback = authorActions,
             callback = function()
                 local authors = {}
@@ -191,7 +194,7 @@ function FanficBrowser:generateTable(kv_pairs, ficResults, updateFanficCallback,
                     for giftee in string.gmatch(v.gifted_to, "([^,]+)") do
                         table.insert(buttons, {
                             {
-                                text = util.trim(giftee) .. " (Giftee)",
+                                text = T(_("%1 (Giftee)"), util.trim(giftee)),
                                 callback = function()
                                     UIManager:close(dialog)
                                     self.showAuthorInfoCallback(util.trim(giftee))
@@ -215,7 +218,10 @@ function FanficBrowser:generateTable(kv_pairs, ficResults, updateFanficCallback,
 
                 dialog = ButtonDialog:new({
 
-                    title = T("Work %1: %2", #authors > 1 and "authors" or "author", v.author or _("Anonymous")),
+                    title = T(
+                        #authors > 1 and _("Work authors: %1") or _("Work author: %1"),
+                        v.author or _("Anonymous")
+                    ),
                     buttons = buttons,
                 })
                 UIManager:show(dialog)
@@ -262,7 +268,7 @@ function FanficBrowser:generateTable(kv_pairs, ficResults, updateFanficCallback,
                 dialog = ButtonDialog:new({ title = _("Series"), buttons = buttons })
                 UIManager:show(dialog)
             end
-            local row = { "     " .. _("Series:"), table.concat(labels, "; ") }
+            local row = { field = "series", "     " .. _("Series:"), table.concat(labels, "; ") }
             if #memberships > 1 or memberships[1].id then
                 row.callback = function()
                     chooseSeries(function(series)
@@ -315,17 +321,21 @@ function FanficBrowser:generateTable(kv_pairs, ficResults, updateFanficCallback,
             end
             return items
         end
-        table.insert(kv_pairs, { "     " .. "Rating:", v.rating, callback = tagCallback(tagItems("Rating", v.rating)) })
+        table.insert(
+            kv_pairs,
+            { "     " .. _("Rating:"), v.rating, callback = tagCallback(tagItems("Rating", v.rating)) }
+        )
         table.insert(kv_pairs, {
-            "     " .. "Fandom:",
-            #v.fandoms > 0 and table.concat(v.fandoms, ", ") or "No fandoms available",
+            "     " .. _("Fandom:"),
+            #v.fandoms > 0 and table.concat(v.fandoms, ", ") or _("No fandoms available"),
             callback = tagCallback(tagItems("Fandom", v.fandoms)),
         })
-        table.insert(kv_pairs, { "     " .. "Date:", v.date or v.updated or v.published })
+        table.insert(kv_pairs, { "     " .. _("Date:"), v.date or v.updated or v.published })
         local function tagRow(label, field, kind, empty)
             local hidden = v[field .. "_hidden"]
             local row = {
                 "     " .. label,
+                field = field,
                 hidden and (kind == "warnings" and _("Show warnings") or _("Show additional tags"))
                     or (#v[field] > 0 and table.concat(v[field], ", ") or empty),
             }
@@ -352,7 +362,7 @@ function FanficBrowser:generateTable(kv_pairs, ficResults, updateFanficCallback,
             end
             return row
         end
-        table.insert(kv_pairs, tagRow("Warnings:", "warnings", "warnings", "No warnings available"))
+        table.insert(kv_pairs, tagRow(_("Archive Warnings:"), "warnings", "warnings", _("No warnings available")))
 
         local relationship_items = tagItems("Relationship", v.relationships)
         if type(v.category) == "string" then
@@ -364,35 +374,38 @@ function FanficBrowser:generateTable(kv_pairs, ficResults, updateFanficCallback,
             end
         end
         table.insert(kv_pairs, {
-            "     " .. "Relationships:",
+            "     " .. _("Relationships:"),
             "(" .. (v.category or _("Unknown")) .. ") " .. (#v.relationships > 0 and table.concat(
                 v.relationships,
                 ", "
-            ) or "No relationships available"),
+            ) or _("No relationships available")),
             callback = tagCallback(relationship_items),
         })
         table.insert(kv_pairs, {
-            "     " .. "Characters:",
-            #v.characters > 0 and table.concat(v.characters, ", ") or "No characters available",
+            "     " .. _("Characters:"),
+            #v.characters > 0 and table.concat(v.characters, ", ") or _("No characters available"),
             callback = tagCallback(tagItems("Character", v.characters)),
         })
-        table.insert(kv_pairs, tagRow("Other Tags:", "tags", "freeforms", "No tags available"))
+        table.insert(kv_pairs, tagRow(_("Additional Tags:"), "tags", "freeforms", _("No tags available")))
 
         local bookmark = bookmarkText(v.bookmark)
         table.insert(kv_pairs, {
-            "     " .. "Summary:",
+            "     " .. _("Summary:"),
             (v.summary or "") .. (bookmark ~= "" and "\n\n" .. bookmark or ""),
             callback = bookmark ~= "" and function()
                 UIManager:show(require("ui/widget/textviewer"):new({ title = _("Bookmark"), text = bookmark }))
             end or nil,
         })
-        table.insert(kv_pairs, { "     " .. "Language:", v.language })
-        table.insert(kv_pairs, { "     " .. "Words:", require("ao3lib.core.format").integer(v.words or v.wordcount) })
-        table.insert(kv_pairs, { "     " .. (v.iswip or _("Unknown")) .. ", Chapters:", v.chapters })
+        table.insert(kv_pairs, { "     " .. _("Language:"), v.language })
+        table.insert(
+            kv_pairs,
+            { "     " .. _("Words:"), require("ao3lib.core.format").integer(v.words or v.wordcount) }
+        )
+        table.insert(kv_pairs, { "     " .. T(_("%1, Chapters:"), v.iswip or _("Unknown")), v.chapters })
 
         -- Combine comments, kudos, bookmarks, and hits into one line
-        local stats = string.format(
-            "Hits: %s | Kudos: %s | Bookmarks: %s | Comments: %s",
+        local stats = T(
+            _("Hits: %1 | Kudos: %2 | Bookmarks: %3 | Comments: %4"),
             v.hits or "0",
             v.kudos or "0",
             v.bookmarks or "0",
@@ -402,7 +415,7 @@ function FanficBrowser:generateTable(kv_pairs, ficResults, updateFanficCallback,
         local has_comments = not isZero(v.comments or "0")
         local has_bookmarks = not isZero(v.bookmarks or "0")
         table.insert(kv_pairs, {
-            "     " .. "Stats:",
+            "     " .. _("Stats:"),
             stats,
             separator = true,
             callback = v.id and (has_comments or has_bookmarks) and function()
@@ -460,17 +473,17 @@ function FanficBrowser:showDownloadDialog(fanfic)
 
     local confirmDialog
     confirmDialog = ButtonDialog:new({
-        title = T("Would you like to download the work: %1 by %2?", fanfic.title, fanfic.author or "Anonymous"),
+        title = T(_("Would you like to download the work: %1 by %2?"), fanfic.title, fanfic.author or _("Anonymous")),
         buttons = {
             {
                 {
-                    text = "No",
+                    text = _("No"),
                     callback = function()
                         UIManager:close(confirmDialog)
                     end,
                 },
                 {
-                    text = "Yes",
+                    text = _("Yes"),
                     callback = function()
                         Network.schedule(0, function()
                             local window = self.browse_window
@@ -492,17 +505,19 @@ end
 function FanficBrowser:showAdultWarningDialog(fanfic)
     local warningDialog
     warningDialog = ButtonDialog:new({
-        title = "This work could have adult content. If you continue, you have agreed that you are willing to see such content",
+        title = _(
+            "This work could have adult content. If you continue, you have agreed that you are willing to see such content"
+        ),
         buttons = {
             {
                 {
-                    text = "Cancel",
+                    text = _("Cancel"),
                     callback = function()
                         UIManager:close(warningDialog)
                     end,
                 },
                 {
-                    text = "Continue",
+                    text = _("Continue"),
                     callback = function()
                         UIManager:close(warningDialog)
                         self:showDownloadDialog(fanfic)

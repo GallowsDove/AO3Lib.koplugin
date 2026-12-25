@@ -72,7 +72,7 @@ function FanficMenu:show(fanfic)
         title_bar_left_icon = require("ao3lib.ui.icons").name,
         item_table = {
             {
-                text = "\u{f002} Search and download works from AO3",
+                text = "\u{f002} " .. _("Search and download works from AO3"),
                 callback = function()
                     self:onSearchFanficMenu()
                 end,
@@ -96,7 +96,7 @@ function FanficMenu:show(fanfic)
                 end,
             },
             {
-                text = "\u{2699} Settings",
+                text = "\u{2699} " .. _("Settings"),
                 callback = function()
                     self:onOpenSettings()
                 end,
@@ -132,26 +132,26 @@ end
 function FanficMenu:refreshAccountManagementMenu()
     local menu_items = {
         {
-            text = self.logged_in and ("Logged in as: " .. self.username) or "Not logged in",
+            text = self.logged_in and T(_("Logged in as: %1"), self.username) or _("Not logged in"),
         },
     }
 
     if not self.logged_in then
         table.insert(menu_items, {
-            text = "Log in",
+            text = _("Log In"),
             callback = function()
                 self:enterUserDetails()
             end,
         })
     else
         table.insert(menu_items, {
-            text = "View your AO3 profile",
+            text = _("View your AO3 profile"),
             callback = function()
                 self.fanfic:showUserInfo(self.username, self.username, self.menuWidget)
             end,
         })
         table.insert(menu_items, {
-            text = "Log out",
+            text = _("Log Out"),
             callback = Network.wrap(function()
                 self.logged_in = not self.fanfic:logoutOfAO3()
                 self.menuWidget.item_table = self:refreshAccountManagementMenu()
@@ -171,37 +171,37 @@ function FanficMenu:onAccountManagementMenu()
 
     if success then
         self.logged_in, self.username = logged_in, username
-        self.menuWidget:goDownInMenu("Account management", self:refreshAccountManagementMenu())
+        self.menuWidget:goDownInMenu(_("Account management"), self:refreshAccountManagementMenu())
     end
 end
 
 function FanficMenu:enterUserDetails()
     local remember
     self.login_dialog = require("ui/widget/multiinputdialog"):new({
-        title = "Enter login details:",
+        title = _("Enter login details:"),
         fields = {
             {
                 text = "",
                 --description = T(_("Username and password")),
-                hint = "Username",
+                hint = _("Username"),
             },
             {
                 text = "",
                 text_type = "password",
-                hint = "Password",
+                hint = _("Password"),
             },
         },
         buttons = {
             {
                 {
-                    text = "Cancel",
+                    text = _("Cancel"),
                     id = "close",
                     callback = function()
                         UIManager:close(self.login_dialog)
                     end,
                 },
                 {
-                    text = "Login",
+                    text = _("Log In"),
                     callback = Network.wrap(function()
                         local myfields = self.login_dialog:getFields()
                         local logged_in = self.fanfic:loginToAO3(myfields[1], myfields[2], remember.checked)
@@ -216,8 +216,11 @@ function FanficMenu:enterUserDetails()
             },
         },
     })
-    remember =
-        require("ui/widget/checkbutton"):new({ text = "Keep me signed in", checked = true, parent = self.login_dialog })
+    remember = require("ui/widget/checkbutton"):new({
+        text = _("Remember Me"),
+        checked = true,
+        parent = self.login_dialog,
+    })
     self.login_dialog:addWidget(remember)
     UIManager:show(self.login_dialog)
     self.login_dialog:onShowKeyboard()
@@ -363,7 +366,7 @@ function FanficMenu:onShowFanficSearch()
         local result = require("ao3lib.ao3.client"):getWorkMetadata(fanficId)
         if not result.success then
             UIManager:show(InfoMessage:new({
-                text = _("Error: failed to fetch work metadata: ") .. (result.error or _("Unknown error")),
+                text = T(_("Error: failed to fetch work metadata: %1"), result.error or _("Unknown error")),
             }))
             return false
         end
@@ -429,7 +432,7 @@ function FanficMenu:onSearchUser()
                             local menu_items = {}
                             for __, user in ipairs(users) do
                                 local label = T(
-                                    "%1 (%2) | (%3 works) (%4 bookmarks)",
+                                    _("%1 (%2) | (%3 works) (%4 bookmarks)"),
                                     user.pseud,
                                     user.username,
                                     tostring(user.works_count),
@@ -455,7 +458,7 @@ function FanficMenu:onSearchUser()
                             end
                             return menu_items
                         end
-                        self.menuWidget:goDownInMenu(T('"%1" user search results', user_query), generateMenuItems())
+                        self.menuWidget:goDownInMenu(T(_('"%1" user search results'), user_query), generateMenuItems())
                     end),
                 },
             },

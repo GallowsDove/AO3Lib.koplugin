@@ -1,3 +1,4 @@
+local T = require("ffi/util").template
 local UIManager = require("ui/uimanager")
 local InfoMessage = require("ui/widget/infomessage")
 local TextViewer = require("ui/widget/textviewer")
@@ -54,7 +55,7 @@ function M.show(fanfic)
                                     if done % 20 == 0 or done == total then
                                         UIManager:close(working)
                                         working = InfoMessage:new({
-                                            text = string.format(_("Organizing works: %d / %d"), done, total),
+                                            text = T(_("Organizing works: %1 / %2"), done, total),
                                         })
                                         UIManager:show(working)
                                         UIManager:forceRePaint()

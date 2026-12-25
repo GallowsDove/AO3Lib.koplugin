@@ -1,3 +1,4 @@
+local _ = require("gettext")
 local logger = require("ao3lib.core.logger")
 local FFIUtil = require("ffi/util")
 local T = FFIUtil.template
@@ -93,7 +94,7 @@ function AO3LibClient:requestAO3Token()
         return {
             success = false,
             error = request_result.error
-                or T("Failed to request AO3 token. Status: %1", request_result.status or "unknown error"),
+                or T(_("Failed to request AO3 token. Status: %1"), request_result.status or _("unknown error")),
         }
     end
 
@@ -103,7 +104,7 @@ function AO3LibClient:requestAO3Token()
     if not success then
         return {
             success = false,
-            error = T("Failed to parse AO3 token response."),
+            error = _("Failed to parse AO3 token response."),
         }
     end
 
@@ -115,7 +116,7 @@ function AO3LibClient:requestAO3Token()
     else
         return {
             success = false,
-            error = T("AO3 token not found in response."),
+            error = _("AO3 token not found in response."),
         }
     end
 end
@@ -125,7 +126,7 @@ local function requireToken(client, message)
     if result.success then return result end
     return {
         success = false,
-        error = T(message or "Failed to retrieve AO3 token: %1", result.error or "unknown error"),
+        error = T(message or _("Failed to retrieve AO3 token: %1"), result.error or _("unknown error")),
     }
 end
 
@@ -138,7 +139,7 @@ function AO3LibClient:startLoggedInSession(username, password, remember_me)
         return {
             success = false,
             error = request_result.error
-                or T("Failed to access AO3 homepage. Status: %1", request_result.status or "unknown error"),
+                or T(_("Failed to access AO3 homepage. Status: %1"), request_result.status or _("unknown error")),
         }
     end
 
@@ -156,7 +157,8 @@ function AO3LibClient:startLoggedInSession(username, password, remember_me)
     if not request_result.success or request_result.status ~= 302 then
         return {
             success = false,
-            error = request_result.error or T("Login failed. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error
+                or T(_("Login failed. Status: %1"), request_result.status or _("unknown error")),
         }
     end
 
@@ -169,7 +171,7 @@ function AO3LibClient:startLoggedInSession(username, password, remember_me)
         return {
             success = false,
             error = request_result.error
-                or T("Failed to complete login redirect. Status: %1", request_result.status or "unknown error"),
+                or T(_("Failed to complete login redirect. Status: %1"), request_result.status or _("unknown error")),
         }
     end
 
@@ -180,14 +182,14 @@ function AO3LibClient:startLoggedInSession(username, password, remember_me)
     else
         return {
             success = false,
-            error = T("Login failed. Please check your credentials."),
+            error = _("Login failed. Please check your credentials."),
         }
     end
 end
 
 function AO3LibClient:endLoggedInSession()
     logger.dbg("AO3Lib.koplugin: Ending logged-in AO3 session...")
-    local authenticity_token = requireToken(self, "Failed to retrieve AO3 token for logout: %1")
+    local authenticity_token = requireToken(self, _("Failed to retrieve AO3 token for logout: %1"))
     if not authenticity_token.success then return authenticity_token end
 
     local logout_url = T("%1/users/logout", getAO3URL())
@@ -201,7 +203,7 @@ function AO3LibClient:endLoggedInSession()
         return {
             success = false,
             error = request_result.error
-                or T("Failed to perform logout request. Status: %1", request_result.status or "unknown error"),
+                or T(_("Failed to perform logout request. Status: %1"), request_result.status or _("unknown error")),
         }
     end
 
@@ -212,7 +214,7 @@ function AO3LibClient:endLoggedInSession()
         return {
             success = false,
             error = request_result.error
-                or T("Failed to complete logout redirect. Status: %1", request_result.status or "unknown error"),
+                or T(_("Failed to complete logout redirect. Status: %1"), request_result.status or _("unknown error")),
         }
     end
 
@@ -223,7 +225,7 @@ function AO3LibClient:endLoggedInSession()
     else
         return {
             success = false,
-            error = T("Logout may have failed; still appears to be logged in."),
+            error = _("Logout may have failed; still appears to be logged in."),
         }
     end
 end
@@ -235,7 +237,7 @@ local function fetchSessionPage()
     if not request_result.success then return request_result end
 
     if not root:select("#main")[1] then
-        return { success = false, error = "AO3 returned an unexpected session page. Please try again later." }
+        return { success = false, error = _("AO3 returned an unexpected session page. Please try again later.") }
     end
     local is_logged_in = #root:select("body.logged-in") > 0
 
@@ -252,7 +254,7 @@ local function fetchSessionPage()
             return {
                 session_exists = true,
                 success = false,
-                error = T("Failed to parse username from AO3 homepage."),
+                error = _("Failed to parse username from AO3 homepage."),
             }
         end
 
@@ -277,7 +279,7 @@ local function fetchSessionPage()
     return {
         success = false,
         unexpected_response = true,
-        error = "AO3 returned an unexpected session page. Please try again later.",
+        error = _("AO3 returned an unexpected session page. Please try again later."),
     }
 end
 
@@ -297,7 +299,7 @@ local function checkedLogin(client, message)
     if not status.success then
         return {
             success = false,
-            error = T("Failed to check login status: %1", status.error or "unknown error"),
+            error = T(_("Failed to check login status: %1"), status.error or _("unknown error")),
         }
     end
     return requireLogin(status, message)
@@ -321,7 +323,7 @@ function AO3LibClient:getWorkMetadata(work_id)
         return {
             success = false,
             error = request_result.error
-                or T("Failed to fetch work metadata. Status: %1", request_result.status or "unknown error"),
+                or T(_("Failed to fetch work metadata. Status: %1"), request_result.status or _("unknown error")),
             status = request_result.status,
             retry_later = request_result.retry_later,
             response_headers = request_result.response_headers,
@@ -339,7 +341,7 @@ end
 
 local function downloadNative(self, download_link, filepath, allow_replace, before_commit, staging)
     if type(download_link) ~= "string" or not download_link:match("^https?://") then
-        return { success = false, error = "Invalid or missing EPUB download URL." }
+        return { success = false, error = _("Invalid or missing EPUB download URL.") }
     end
     local function occupied()
         if allow_replace ~= false then return false end
@@ -349,7 +351,7 @@ local function downloadNative(self, download_link, filepath, allow_replace, befo
     if occupied() then
         return {
             success = false,
-            error = "The destination is already occupied. Please retry the download to choose a new filename.",
+            error = _("The destination is already occupied. Please retry the download to choose a new filename."),
         }
     end
     -- Write beside the destination, then rename only a complete ZIP download.
@@ -358,11 +360,13 @@ local function downloadNative(self, download_link, filepath, allow_replace, befo
     if not partial then
         partial, temp_err = require("ao3lib.core.tempfile").reserve(filepath .. ".ao3-")
     end
-    if not partial then return { success = false, error = "Could not create EPUB download: " .. tostring(temp_err) } end
+    if not partial then
+        return { success = false, error = T(_("Could not create EPUB download: %1"), tostring(temp_err)) }
+    end
     local file, err = io.open(partial, "wb")
     if not file then
         os.remove(partial)
-        return { success = false, error = "Could not create EPUB download: " .. tostring(err) }
+        return { success = false, error = T(_("Could not create EPUB download: %1"), tostring(err)) }
     end
     local request = {
         url = download_link,
@@ -377,14 +381,14 @@ local function downloadNative(self, download_link, filepath, allow_replace, befo
             file = assert(io.open(partial, "wb"))
         end,
     }
-    if HTTPQueryHandler.progress then HTTPQueryHandler.progress("Downloading the EPUB from AO3…") end
+    if HTTPQueryHandler.progress then HTTPQueryHandler.progress(_("Downloading the EPUB from AO3…")) end
     local ok, result = pcall(HTTPQueryHandler.performHTTPRequest, HTTPQueryHandler, request)
     local close_ok, closed, close_err = pcall(file.close, file)
     if not ok or not result.success or not close_ok or not closed then
         os.remove(partial)
         return {
             success = false,
-            error = ok and (result.error or tostring(close_err)) or "EPUB download failed. Please try again later.",
+            error = ok and (result.error or tostring(close_err)) or _("EPUB download failed. Please try again later."),
             status = ok and result.status or nil,
             retry_later = not ok or result.retry_later,
             response_headers = ok and result.response_headers or nil,
@@ -412,7 +416,9 @@ local function downloadNative(self, download_link, filepath, allow_replace, befo
         return {
             success = false,
             retry_later = true,
-            error = "AO3 did not return an EPUB file. It may be unavailable or require login. Please try again later.",
+            error = _(
+                "AO3 did not return an EPUB file. It may be unavailable or require login. Please try again later."
+            ),
         }
     end
     if staging then return { success = true, staged = partial } end
@@ -420,7 +426,7 @@ local function downloadNative(self, download_link, filepath, allow_replace, befo
         os.remove(partial)
         return {
             success = false,
-            error = "The destination became occupied during the download. Please retry to choose a new filename.",
+            error = _("The destination became occupied during the download. Please retry to choose a new filename."),
         }
     end
     if before_commit then
@@ -429,14 +435,14 @@ local function downloadNative(self, download_link, filepath, allow_replace, befo
             os.remove(partial)
             return {
                 success = false,
-                error = checked and (reason or "The work changed during download.") or tostring(allowed),
+                error = checked and (reason or _("The work changed during download.")) or tostring(allowed),
             }
         end
     end
     local renamed, rename_err = os.rename(partial, filepath)
     if not renamed then
         os.remove(partial)
-        return { success = false, error = "Could not save EPUB: " .. tostring(rename_err) }
+        return { success = false, error = T(_("Could not save EPUB: %1"), tostring(rename_err)) }
     end
     return { success = true, filepath = filepath }
 end
@@ -450,15 +456,17 @@ function AO3LibClient:downloadEpub(source, filepath, allow_replace, before_commi
     if native.success or not Config:readSetting("html_download_fallback", false) or not source.html_link then
         return native
     end
-    if HTTPQueryHandler.progress then HTTPQueryHandler.progress("Downloading the HTML from AO3…") end
+    if HTTPQueryHandler.progress then HTTPQueryHandler.progress(_("Downloading the HTML from AO3…")) end
     local partial, temp_err = staging
     if not partial then
         partial, temp_err = require("ao3lib.core.tempfile").reserve(filepath .. ".ao3-")
     end
-    if not partial then return { success = false, error = "Could not create EPUB download: " .. tostring(temp_err) } end
+    if not partial then
+        return { success = false, error = T(_("Could not create EPUB download: %1"), tostring(temp_err)) }
+    end
     local fetch_failure
     local function fetch(url, is_image)
-        assert(type(url) == "string" and url:match("^https?://"), "Invalid HTML or image URL")
+        assert(type(url) == "string" and url:match("^https?://"), _("Invalid HTML or image URL"))
         local chunks, size = {}, 0
         local result = HTTPQueryHandler:performHTTPRequest({
             url = url,
@@ -466,14 +474,14 @@ function AO3LibClient:downloadEpub(source, filepath, allow_replace, before_commi
             sink = function(chunk)
                 if chunk then
                     size = size + #chunk
-                    assert(size <= 16 * 1024 * 1024, "HTML or image exceeds 16 MiB")
+                    assert(size <= 16 * 1024 * 1024, _("HTML or image exceeds 16 MiB"))
                     chunks[#chunks + 1] = chunk
                 end
                 return 1
             end,
         })
         if not result.success and not is_image then fetch_failure = result end
-        assert(result.success, result.error or "HTML download failed")
+        assert(result.success, result.error or _("HTML download failed"))
         return table.concat(chunks)
     end
     local ok, err = pcall(function()
@@ -481,7 +489,7 @@ function AO3LibClient:downloadEpub(source, filepath, allow_replace, before_commi
             local lfs = require("libs/libkoreader-lfs")
             assert(
                 not (lfs.symlinkattributes or lfs.attributes)(filepath, "mode"),
-                "The destination is already occupied."
+                _("The destination is already occupied.")
             )
         end
         return require("ao3lib.library.html_epub").convert(
@@ -498,7 +506,7 @@ function AO3LibClient:downloadEpub(source, filepath, allow_replace, before_commi
         if type(err) ~= "string" and require("ao3lib.ao3.background").isCancelled(err) then error(err, 0) end
         local failure = fetch_failure or {}
         failure.success = false
-        failure.error = "HTML fallback failed: " .. tostring(err)
+        failure.error = T(_("HTML fallback failed: %1"), tostring(err))
         return failure
     end
     local missing_images = tonumber(err) or 0
@@ -507,7 +515,7 @@ function AO3LibClient:downloadEpub(source, filepath, allow_replace, before_commi
     if allow_replace == false then
         local lfs = require("libs/libkoreader-lfs")
         allowed = not (lfs.symlinkattributes or lfs.attributes)(filepath, "mode")
-        reason = "The destination became occupied during download."
+        reason = _("The destination became occupied during download.")
     end
     if allowed and before_commit then
         local checked, value, why = pcall(before_commit)
@@ -516,12 +524,12 @@ function AO3LibClient:downloadEpub(source, filepath, allow_replace, before_commi
     end
     if not allowed then
         os.remove(partial)
-        return { success = false, error = reason or "The work changed during download." }
+        return { success = false, error = reason or _("The work changed during download.") }
     end
     local renamed, why = os.rename(partial, filepath)
     if not renamed then
         os.remove(partial)
-        return { success = false, error = "Could not save EPUB: " .. tostring(why) }
+        return { success = false, error = T(_("Could not save EPUB: %1"), tostring(why)) }
     end
     return { success = true, filepath = filepath, missing_images = missing_images }
 end
@@ -560,7 +568,7 @@ function AO3LibClient:searchByParameters(parameters, page_no)
     if not response_result.success then
         return {
             success = false,
-            error = response_result.error or "AO3 search request failed.",
+            error = response_result.error or _("AO3 search request failed."),
         }
     end
 
@@ -579,12 +587,12 @@ local function tagPath(tag_name)
 end
 
 local function favoriteTags(status, root, silent)
-    status = requireLogin(status, "Please sign in to view favorite tags.", silent)
+    status = requireLogin(status, _("Please sign in to view favorite tags."), silent)
     if not status.success then return status end
     local tags = require("ao3lib.ao3.favorite_tags").list(root, function(value)
         return encodeHelper:parseFromHTML(value)
     end)
-    if not tags then return { success = false, error = "AO3 returned an unexpected favorite-tags page." } end
+    if not tags then return { success = false, error = _("AO3 returned an unexpected favorite-tags page.") } end
     return { success = true, tags = tags, username = status.username }
 end
 
@@ -595,20 +603,20 @@ end
 
 function AO3LibClient:getFavoriteTagState(name)
     local path = tagPath(name)
-    if not path then return { success = false, error = "Invalid tag name." } end
-    local status = requireLogin(self:getSessionStatus(), "Please sign in to manage favorite tags.")
+    if not path then return { success = false, error = _("Invalid tag name.") } end
+    local status = requireLogin(self:getSessionStatus(), _("Please sign in to manage favorite tags."))
     if not status.success then return status end
     local result, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. path)
     if not result.success then return result end
 
     if root:select("body.logged-out")[1] then
-        return { success = false, auth_required = true, error = "Please sign in to manage favorite tags." }
+        return { success = false, auth_required = true, error = _("Please sign in to manage favorite tags.") }
     end
     local form = require("ao3lib.ao3.favorite_tags").form(root, status.username)
     if not form then
         return {
             success = false,
-            error = "AO3 did not provide a favorite form for this tag. Only canonical tags can be favorited.",
+            error = _("AO3 did not provide a favorite form for this tag. Only canonical tags can be favorited."),
         }
     end
     form.success = true
@@ -639,7 +647,9 @@ function AO3LibClient:setFavoriteTag(name, want_favorite)
         if result.status == 422 then
             return {
                 success = false,
-                error = "AO3 rejected the favorite. Check that the tag is canonical and the account has fewer than 20 favorites.",
+                error = _(
+                    "AO3 rejected the favorite. Check that the tag is canonical and the account has fewer than 20 favorites."
+                ),
             }
         end
         return result
@@ -650,29 +660,32 @@ function AO3LibClient:setFavoriteTag(name, want_favorite)
         or (want_favorite and (result.status ~= 201 or not decoded.item_id))
         or (not want_favorite and (result.status ~= 200 or not decoded.item_success_message))
     then
-        return { success = false, error = "AO3 returned an unexpected response. Check your favorites before retrying." }
+        return {
+            success = false,
+            error = _("AO3 returned an unexpected response. Check your favorites before retrying."),
+        }
     end
     return { success = true, favorited = want_favorite }
 end
 
 local function mutedUsers(status, silent)
-    status = requireLogin(status, "Please sign in to manage muted users.", silent)
+    status = requireLogin(status, _("Please sign in to manage muted users."), silent)
     if not status.success then return status end
     local username = status.username
     if not username or not username:match("^[%w_%-]+$") then
-        return { success = false, error = "Invalid account name." }
+        return { success = false, error = _("Invalid account name.") }
     end
     local all, page, seen = {}, 1, {}
     repeat
         if seen[page] or page > 200 then
-            return { success = false, error = "AO3 returned invalid mute-list pagination." }
+            return { success = false, error = _("AO3 returned invalid mute-list pagination.") }
         end
         seen[page] = true
         local result, root =
             Http.getHTML(HTTPQueryHandler, getAO3URL() .. "/users/" .. username .. "/muted/users?page=" .. page)
         if not result.success then return result end
         local entries, next_page = require("ao3lib.ao3.muted_users").page(root, username)
-        if not entries then return { success = false, error = "AO3 returned an unexpected muted-users page." } end
+        if not entries then return { success = false, error = _("AO3 returned an unexpected muted-users page.") } end
         for _, entry in ipairs(entries) do
             all[#all + 1] = entry
         end
@@ -689,7 +702,7 @@ end
 function AO3LibClient:getAccountHighlights()
     local status, root = fetchSessionPage()
     if not status.success or not status.logged_in then
-        return { success = false, error = status.error or "Not signed in." }
+        return { success = false, error = status.error or _("Not signed in.") }
     end
     local tags_ok, favorites = pcall(favoriteTags, status, root, true)
     local users_ok, mutes = pcall(mutedUsers, status, true)
@@ -698,7 +711,7 @@ end
 
 function AO3LibClient:setMutedUser(name, want_muted)
     if type(name) ~= "string" or not name:match("^[%w_%-]+$") then
-        return { success = false, error = "Invalid AO3 username." }
+        return { success = false, error = _("Invalid AO3 username.") }
     end
     local list = self:getMutedUsers()
     if not list.success then return list end
@@ -716,7 +729,7 @@ function AO3LibClient:setMutedUser(name, want_muted)
     local response, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. confirm)
     if not response.success then return response end
     local action = require("ao3lib.ao3.muted_users").confirm(root, base, not want_muted)
-    if not action then return { success = false, error = "AO3 did not provide the expected mute confirmation." } end
+    if not action then return { success = false, error = _("AO3 did not provide the expected mute confirmation.") } end
     local token = self:requestAO3Token()
     if not token.success then return token end
     local fields = { authenticity_token = token.token }
@@ -732,7 +745,7 @@ function AO3LibClient:setMutedUser(name, want_muted)
     for _, entry in ipairs(updated.users) do
         if entry.name:lower() == name:lower() then found = true end
     end
-    if found ~= want_muted then return { success = false, error = "AO3 did not confirm the mute change." } end
+    if found ~= want_muted then return { success = false, error = _("AO3 did not confirm the mute change.") } end
     return updated
 end
 
@@ -744,7 +757,7 @@ function AO3LibClient:searchByTag(tag_name, sort_by, page_no)
     local sort_column = sort_by or "revised_at"
 
     local path = tagPath(tag_name)
-    if not path then return { success = false, error = "Invalid tag name." } end
+    if not path then return { success = false, error = _("Invalid tag name.") } end
     local url = getAO3URL() .. path .. T("?page=%1&work_search[sort_column]=%2", page, sort_column)
 
     local request_result, root = Http.getHTML(HTTPQueryHandler, url)
@@ -753,7 +766,7 @@ function AO3LibClient:searchByTag(tag_name, sort_by, page_no)
         return {
             success = false,
             error = request_result.error
-                or T("Search request failed. Status: %1", request_result.status or "unknown error"),
+                or T(_("Search request failed. Status: %1"), request_result.status or _("unknown error")),
         }
     end
 
@@ -767,7 +780,7 @@ function AO3LibClient:searchByTag(tag_name, sort_by, page_no)
         (shown_page and shown_page ~= page)
         or (page > 1 and not shown_page and #root:select("ol.pagination") == 0 and #works > 0)
     then
-        return { success = false, error = "AO3 returned a different tag results page." }
+        return { success = false, error = _("AO3 returned a different tag results page.") }
     end
     works.last_page = #root:select("ol.pagination li.next a") == 0
 
@@ -787,7 +800,7 @@ function AO3LibClient:searchForTags(search_query, tag_type)
     if not search_query or search_query == "" then
         return {
             success = false,
-            error = "Tag search query cannot be empty",
+            error = _("Tag search query cannot be empty"),
         }
     end
 
@@ -808,7 +821,7 @@ function AO3LibClient:searchForTags(search_query, tag_type)
         return {
             success = false,
             error = request_result.error
-                or T("HTTP tag search request failed. Status: %1", request_result.status or "unknown error"),
+                or T(_("HTTP tag search request failed. Status: %1"), request_result.status or _("unknown error")),
         }
     end
 
@@ -833,7 +846,7 @@ function AO3LibClient:getWorksFromSeries(series_id, page_no)
         return {
             success = false,
             error = request_result.error
-                or T("Failed to fetch series works. Status: %1", request_result.status or "unknown error"),
+                or T(_("Failed to fetch series works. Status: %1"), request_result.status or _("unknown error")),
         }
     end
 
@@ -862,7 +875,7 @@ function AO3LibClient:getWorksFromCollection(collection_id, page_no)
         return {
             success = false,
             error = request_result.error
-                or T("Failed to fetch collection works. Status: %1", request_result.status or "unknown error"),
+                or T(_("Failed to fetch collection works. Status: %1"), request_result.status or _("unknown error")),
         }
     end
 
@@ -876,10 +889,10 @@ end
 
 function AO3LibClient:getBookmarksFromCollection(collection_id, page_no)
     if not tostring(collection_id or ""):match("^[%w_%-]+$") then
-        return { success = false, error = "Invalid collection ID." }
+        return { success = false, error = _("Invalid collection ID.") }
     end
     page_no = tonumber(page_no) or 1
-    if page_no < 1 or page_no % 1 ~= 0 then return { success = false, error = "Invalid page." } end
+    if page_no < 1 or page_no % 1 ~= 0 then return { success = false, error = _("Invalid page.") } end
     local result, root =
         Http.getHTML(HTTPQueryHandler, getAO3URL() .. "/collections/" .. collection_id .. "/bookmarks?page=" .. page_no)
     if not result.success then return { success = false, error = result.error } end
@@ -888,14 +901,14 @@ end
 
 function AO3LibClient:getCollectionInfo(collection_id)
     if not tostring(collection_id or ""):match("^[%w_%-]+$") then
-        return { success = false, error = "Invalid collection ID." }
+        return { success = false, error = _("Invalid collection ID.") }
     end
     local response, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. "/collections/" .. collection_id)
     if not response.success then return { success = false, error = response.error } end
 
     local header = root:select("div.primary.header.module")[1]
     local heading = header and header:select("h2.heading")[1]
-    if not heading then return { success = false, error = "AO3 returned an unexpected collection page." } end
+    if not heading then return { success = false, error = _("AO3 returned an unexpected collection page.") } end
     local info = { id = collection_id, title = encodeHelper:parseFromHTML(heading:getcontent()) }
     local description = header:select("blockquote.userstuff")[1]
     if description then
@@ -949,7 +962,7 @@ function AO3LibClient:getWorksFromUserPage(username, pseud, category, fandom_id,
         return {
             success = false,
             error = request_result.error
-                or T("Failed to fetch user works. Status: %1", request_result.status or "unknown error"),
+                or T(_("Failed to fetch user works. Status: %1"), request_result.status or _("unknown error")),
         }
     end
 
@@ -970,10 +983,8 @@ end
 function AO3LibClient:getWorksFromAccountHistory(marked_for_later, page_no)
     local login_status = requireLogin(
         self:getSessionStatus(),
-        T(
-            "User is not logged in. Please log in to access "
-                .. (marked_for_later and "marked for later list." or "account history.")
-        )
+        marked_for_later and _("User is not logged in. Please log in to access marked for later list.")
+            or _("User is not logged in. Please log in to access account history.")
     )
     if not login_status.success then return login_status end
 
@@ -1001,7 +1012,7 @@ function AO3LibClient:getWorksFromAccountHistory(marked_for_later, page_no)
         return {
             success = false,
             error = request_result.error
-                or T("Failed to fetch account history. Status: %1", request_result.status or "unknown error"),
+                or T(_("Failed to fetch account history. Status: %1"), request_result.status or _("unknown error")),
         }
     end
 
@@ -1065,7 +1076,7 @@ function AO3LibClient:getUserSeries(username, pseud, page_no)
         return {
             success = false,
             error = request_result.error
-                or T("Failed to fetch user series. Status: %1", request_result.status or "unknown error"),
+                or T(_("Failed to fetch user series. Status: %1"), request_result.status or _("unknown error")),
         }
     end
 
@@ -1094,7 +1105,7 @@ function AO3LibClient:getUserCollections(username, page_no)
         return {
             success = false,
             error = request_result.error
-                or T("Failed to fetch user collections. Status: %1", request_result.status or "unknown error"),
+                or T(_("Failed to fetch user collections. Status: %1"), request_result.status or _("unknown error")),
         }
     end
 
@@ -1118,7 +1129,7 @@ function AO3LibClient:getUserData(username, pseud)
     if request_result.status == 404 then
         return {
             success = false,
-            error = T("User '%1' not found.", username),
+            error = T(_("User '%1' not found."), username),
         }
     end
 
@@ -1126,7 +1137,7 @@ function AO3LibClient:getUserData(username, pseud)
         return {
             success = false,
             error = request_result.error
-                or T("Failed to fetch user data. Status: %1", request_result.status or "unknown error"),
+                or T(_("Failed to fetch user data. Status: %1"), request_result.status or _("unknown error")),
         }
     end
 
@@ -1147,7 +1158,7 @@ function AO3LibClient:getUserPseuds(username)
     if request_result.status == 404 then
         return {
             success = false,
-            error = T("User '%1' not found.", username),
+            error = T(_("User '%1' not found."), username),
         }
     end
 
@@ -1155,7 +1166,7 @@ function AO3LibClient:getUserPseuds(username)
         return {
             success = false,
             error = request_result.error
-                or T("Failed to fetch user pseuds. Status: %1", request_result.status or "unknown error"),
+                or T(_("Failed to fetch user pseuds. Status: %1"), request_result.status or _("unknown error")),
         }
     end
 
@@ -1175,7 +1186,7 @@ function AO3LibClient:getAccountPseudID(username)
     if request_result.status == 404 then
         return {
             success = false,
-            error = T("Pseud edit page for '%1' not found.", username),
+            error = T(_("Pseud edit page for '%1' not found."), username),
         }
     end
 
@@ -1183,7 +1194,7 @@ function AO3LibClient:getAccountPseudID(username)
         return {
             success = false,
             error = request_result.error
-                or T("Failed to fetch account pseud ID. Status: %1", request_result.status or "unknown error"),
+                or T(_("Failed to fetch account pseud ID. Status: %1"), request_result.status or _("unknown error")),
         }
     end
 
@@ -1192,7 +1203,7 @@ function AO3LibClient:getAccountPseudID(username)
     if not pseud_id then
         return {
             success = false,
-            error = T("Failed to parse account pseud ID"),
+            error = _("Failed to parse account pseud ID"),
         }
     end
 
@@ -1212,7 +1223,7 @@ function AO3LibClient:searchForUsers(search_query, page_no)
     if not search_query or search_query == "" then
         return {
             success = false,
-            error = "User search query cannot be empty",
+            error = _("User search query cannot be empty"),
         }
     end
 
@@ -1229,7 +1240,7 @@ function AO3LibClient:searchForUsers(search_query, page_no)
         return {
             success = false,
             error = request_result.error
-                or T("HTTP user search request failed. Status: %1", request_result.status or "unknown error"),
+                or T(_("HTTP user search request failed. Status: %1"), request_result.status or _("unknown error")),
         }
     end
 
@@ -1246,7 +1257,7 @@ function AO3LibClient:searchForCollections(search_query)
     if not search_query or search_query == "" then
         return {
             success = false,
-            error = "Collection search query cannot be empty",
+            error = _("Collection search query cannot be empty"),
         }
     end
 
@@ -1264,8 +1275,10 @@ function AO3LibClient:searchForCollections(search_query)
     if not request_result.success then
         return {
             success = false,
-            error = request_result.error
-                or T("HTTP collection search request failed. Status: %1", request_result.status or "unknown error"),
+            error = request_result.error or T(
+                _("HTTP collection search request failed. Status: %1"),
+                request_result.status or _("unknown error")
+            ),
         }
     end
 
@@ -1275,7 +1288,7 @@ function AO3LibClient:searchForCollections(search_query)
     if not success or type(collection_results) ~= "table" then
         return {
             success = false,
-            error = T("Failed to parse collection search results."),
+            error = _("Failed to parse collection search results."),
         }
     end
 
@@ -1289,8 +1302,8 @@ function AO3LibClient:kudosWork(work_id)
     logger.dbg("AO3Lib.koplugin: Sending kudos to work. Work ID: " .. tostring(work_id))
     local login_status, authenticity_token = authenticatedForm(
         self,
-        T("User must be logged in to kudos works."),
-        "Failed to retrieve AO3 token for kudos: %1"
+        _("User must be logged in to kudos works."),
+        _("Failed to retrieve AO3 token for kudos: %1")
     )
     if not login_status.success then return login_status end
 
@@ -1309,19 +1322,20 @@ function AO3LibClient:kudosWork(work_id)
     if request_result.status == 422 then
         return {
             success = false,
-            error = T("You have already left kudos here. :)"),
+            error = _("You have already left kudos here. :)"),
         }
     end
 
     return {
         success = false,
-        error = request_result.error or T("Failed to kudos work. Status: %1", request_result.status or "unknown error"),
+        error = request_result.error
+            or T(_("Failed to kudos work. Status: %1"), request_result.status or _("unknown error")),
     }
 end
 
 function AO3LibClient:getHiddenTags(work_id, kind)
     if not tostring(work_id):match("^%d+$") or (kind ~= "warnings" and kind ~= "freeforms") then
-        return { success = false, error = "Invalid tag request." }
+        return { success = false, error = _("Invalid tag request.") }
     end
 
     local headers = HTTPQueryHandler:getDefaultHeaders()
@@ -1333,7 +1347,7 @@ function AO3LibClient:getHiddenTags(work_id, kind)
     if not result.success then return result end
     local fragment = require("ao3lib.ao3.hidden_tags").fragment(body, tostring(work_id), kind)
     if not fragment then
-        return { success = false, error = "AO3 did not return the hidden tags. Please try again later." }
+        return { success = false, error = _("AO3 did not return the hidden tags. Please try again later.") }
     end
     local links = htmlparser.parse(fragment):select("li." .. kind .. " a.tag")
     local tags = {}
@@ -1341,7 +1355,7 @@ function AO3LibClient:getHiddenTags(work_id, kind)
         tags[#tags + 1] = encodeHelper:parseFromHTML(link:getcontent())
     end
     if #tags == 0 and fragment:find("%S") then
-        return { success = false, error = "AO3 returned unexpected tag data. Please try again later." }
+        return { success = false, error = _("AO3 returned unexpected tag data. Please try again later.") }
     end
     return { success = true, tags = tags }
 end
@@ -1350,10 +1364,10 @@ function AO3LibClient:getComments(work_id, chapter_id, page_no, thread_id)
     local Parser = require("ao3lib.ao3.comments")
     local path = Parser.path(work_id, chapter_id)
     if thread_id then
-        if not tostring(thread_id):match("^%d+$") then return { success = false, error = "Invalid comment ID." } end
+        if not tostring(thread_id):match("^%d+$") then return { success = false, error = _("Invalid comment ID.") } end
         path = "/comments/" .. thread_id
     end
-    if not path then return { success = false, error = "Invalid work or chapter ID." } end
+    if not path then return { success = false, error = _("Invalid work or chapter ID.") } end
     local page = math.max(1, math.floor(tonumber(page_no) or 1))
     local result, root = Http.getHTML(
         HTTPQueryHandler,
@@ -1369,26 +1383,26 @@ function AO3LibClient:getComments(work_id, chapter_id, page_no, thread_id)
     -- Header login forms also appear on public pages. Only an explicit login
     -- form in the main content establishes that this request needs a session.
     if root:select("body.logged-out")[1] then
-        for _, form in ipairs(root:select("#main form")) do
+        for __, form in ipairs(root:select("#main form")) do
             if form.attributes and form.attributes.action == "/users/login" then
-                return { success = false, auth_required = true, error = "Please sign in to read these comments." }
+                return { success = false, auth_required = true, error = _("Please sign in to read these comments.") }
             end
         end
     end
-    return { success = false, error = "AO3 returned an unexpected comments page. Please try again later." }
+    return { success = false, error = _("AO3 returned an unexpected comments page. Please try again later.") }
 end
 
 function AO3LibClient:commentOnWork(content, work_id, chapter_id, parent_id)
     local Parser = require("ao3lib.ao3.comments")
     local path = Parser.path(work_id, chapter_id, parent_id)
-    if not path then return { success = false, error = "Invalid comment target." } end
+    if not path then return { success = false, error = _("Invalid comment target.") } end
     if type(content) ~= "string" or not content:find("%S") then
-        return { success = false, error = "Comment content cannot be empty." }
+        return { success = false, error = _("Comment content cannot be empty.") }
     end
     if #content:gsub("[\128-\191]", "") > 10000 then
-        return { success = false, error = "Comment exceeds 10,000 characters." }
+        return { success = false, error = _("Comment exceeds 10,000 characters.") }
     end
-    local status = requireLogin(self:getSessionStatus(), "Please sign in to comment.")
+    local status = requireLogin(self:getSessionStatus(), _("Please sign in to comment."))
     if not status.success then return status end
 
     -- Using the dedicated new form makes accepted posts redirect to /comments/ID,
@@ -1401,7 +1415,7 @@ function AO3LibClient:commentOnWork(content, work_id, chapter_id, parent_id)
     if not form then
         return {
             success = false,
-            error = "AO3 did not provide a comment form. Commenting may be disabled or unavailable.",
+            error = _("AO3 did not provide a comment form. Commenting may be disabled or unavailable."),
         }
     end
     local data = {
@@ -1430,13 +1444,15 @@ function AO3LibClient:commentOnWork(content, work_id, chapter_id, parent_id)
         return {
             success = false,
             submission_uncertain = true,
-            error = (posted.error or "Could not confirm the comment.")
-                .. " Check comments before trying again; it may already have been posted.",
+            error = T(
+                _("%1 Check comments before trying again; it may already have been posted."),
+                posted.error or _("Could not confirm the comment.")
+            ),
         }
     end
     return {
         success = false,
-        error = "AO3 did not confirm the comment. Your text has been kept. Check comments before trying again.",
+        error = _("AO3 did not confirm the comment. Your text has been kept. Check comments before trying again."),
     }
 end
 
@@ -1444,8 +1460,8 @@ function AO3LibClient:markForLaterWork(work_id, later_or_read)
     logger.dbg("AO3Lib.koplugin: Marking work. Work ID: " .. tostring(work_id))
     local login_status, authenticity_token = authenticatedForm(
         self,
-        T("User must be logged in to mark work."),
-        "Failed to retrieve AO3 token for marking work: %1"
+        _("User must be logged in to mark work."),
+        _("Failed to retrieve AO3 token for marking work: %1")
     )
     if not login_status.success then return login_status end
 
@@ -1463,22 +1479,23 @@ function AO3LibClient:markForLaterWork(work_id, later_or_read)
 
     return {
         success = false,
-        error = request_result.error or T("Failed to mark work. Status: %1", request_result.status or "unknown error"),
+        error = request_result.error
+            or T(_("Failed to mark work. Status: %1"), request_result.status or _("unknown error")),
     }
 end
 
 function AO3LibClient:setSubscription(kind, target_id, subscription_id)
     if kind ~= "Work" and kind ~= "Series" and kind ~= "User" then
-        return { success = false, error = "Invalid subscription type." }
+        return { success = false, error = _("Invalid subscription type.") }
     end
     if
         (not subscription_id and not tostring(target_id):match("^%d+$"))
         or (subscription_id and not tostring(subscription_id):match("^%d+$"))
     then
-        return { success = false, error = "Invalid subscription ID." }
+        return { success = false, error = _("Invalid subscription ID.") }
     end
 
-    local login_status, authenticity_token = authenticatedForm(self, T("User must be logged in to subscribe."))
+    local login_status, authenticity_token = authenticatedForm(self, _("User must be logged in to subscribe."))
     if not login_status.success then return login_status end
 
     local url
@@ -1511,7 +1528,7 @@ function AO3LibClient:setSubscription(kind, target_id, subscription_id)
 
     if result.success and result.status == 201 then
         local json = require("dkjson")
-        local decoded, _, err = json.decode(response_text)
+        local decoded, __, err = json.decode(response_text)
 
         if type(decoded) == "table" and (type(decoded.item_id) == "number" or type(decoded.item_id) == "string") then
             return {
@@ -1522,7 +1539,9 @@ function AO3LibClient:setSubscription(kind, target_id, subscription_id)
 
         return {
             success = false,
-            error = "AO3 returned an invalid subscription response. Please check the subscription before trying again.",
+            error = _(
+                "AO3 returned an invalid subscription response. Please check the subscription before trying again."
+            ),
         }
     end
     if subscription_id and result.success and result.status == 200 then
@@ -1532,13 +1551,15 @@ function AO3LibClient:setSubscription(kind, target_id, subscription_id)
         end
         return {
             success = false,
-            error = "AO3 returned an unexpected unsubscribe response. Please refresh subscriptions before trying again.",
+            error = _(
+                "AO3 returned an unexpected unsubscribe response. Please refresh subscriptions before trying again."
+            ),
         }
     end
 
     return {
         success = false,
-        error = result.error or T("Failed to update subscription. Status: %1", result.status or "unknown error"),
+        error = result.error or T(_("Failed to update subscription. Status: %1"), result.status or _("unknown error")),
     }
 end
 
@@ -1550,8 +1571,8 @@ end
 function AO3LibClient:getSubscriptionTarget(kind, value)
     local parser = require("ao3lib.ao3.subscriptions")
     local path = parser.target(kind, value)
-    if not path then return { success = false, error = "Invalid subscription target." } end
-    local status = requireLogin(self:getSessionStatus(), "Please sign in to manage subscriptions.")
+    if not path then return { success = false, error = _("Invalid subscription target.") } end
+    local status = requireLogin(self:getSessionStatus(), _("Please sign in to manage subscriptions."))
     if not status.success then return status end
     local result, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. path)
     if not result.success then return result end
@@ -1559,7 +1580,7 @@ function AO3LibClient:getSubscriptionTarget(kind, value)
     if not target then
         return {
             success = false,
-            error = "AO3 did not return a subscription form. This account or item may not support subscriptions.",
+            error = _("AO3 did not return a subscription form. This account or item may not support subscriptions."),
         }
     end
     target.success = true
@@ -1568,8 +1589,8 @@ end
 
 function AO3LibClient:getSubscriptions(page_no, kind)
     local filters = { Work = "works", Series = "series", User = "users" }
-    if kind and not filters[kind] then return { success = false, error = "Invalid subscription filter." } end
-    local status = requireLogin(self:getSessionStatus(), "Please sign in to view subscriptions.")
+    if kind and not filters[kind] then return { success = false, error = _("Invalid subscription filter.") } end
+    local status = requireLogin(self:getSessionStatus(), _("Please sign in to view subscriptions."))
     if not status.success then return status end
     local page = math.max(1, math.floor(tonumber(page_no) or 1))
     local url = getAO3URL() .. "/users/" .. encodeHelper:urlEncode(status.username) .. "/subscriptions?page=" .. page
@@ -1580,7 +1601,7 @@ function AO3LibClient:getSubscriptions(page_no, kind)
         return encodeHelper:parseFromHTML(value)
     end, page) or {
         success = false,
-        error = "AO3 returned an unexpected subscriptions page. Please try again later.",
+        error = _("AO3 returned an unexpected subscriptions page. Please try again later."),
     }
 end
 
@@ -1590,9 +1611,11 @@ function AO3LibClient:deleteSubscription(subscription_id)
 end
 
 local function getBookmarkEntries(kind, id, page)
-    if not tostring(id or ""):match("^%d+$") then return { success = false, error = "Invalid " .. kind .. " ID." } end
+    if not tostring(id or ""):match("^%d+$") then
+        return { success = false, error = kind == "work" and _("Invalid work ID.") or _("Invalid series ID.") }
+    end
     page = tonumber(page) or 1
-    if page < 1 or page % 1 ~= 0 then return { success = false, error = "Invalid page." } end
+    if page < 1 or page % 1 ~= 0 then return { success = false, error = _("Invalid page.") } end
     local result, root = Http.getHTML(
         HTTPQueryHandler,
         getAO3URL() .. "/" .. (kind == "work" and "works" or "series") .. "/" .. id .. "/bookmarks?page=" .. page
@@ -1601,7 +1624,7 @@ local function getBookmarkEntries(kind, id, page)
     local parsed = require("ao3lib.ao3.bookmark_entries").parse(root, function(value)
         return encodeHelper:parseFromHTML(value)
     end, page)
-    return parsed or { success = false, error = "AO3 returned an unexpected bookmark page." }
+    return parsed or { success = false, error = _("AO3 returned an unexpected bookmark page.") }
 end
 function AO3LibClient:getWorkBookmarks(id, page)
     return getBookmarkEntries("work", id, page)
@@ -1613,7 +1636,7 @@ end
 function AO3LibClient:getUsersWorkBookmark(work_id)
     logger.dbg("AO3Lib.koplugin: Fetching bookmark for work. Work ID: " .. tostring(work_id))
 
-    local login_status = checkedLogin(self, T("User must be logged in to fetch bookmarks."))
+    local login_status = checkedLogin(self, _("User must be logged in to fetch bookmarks."))
     if not login_status.success then return login_status end
 
     local url = T("%1/works/%2/bookmarks", getAO3URL(), work_id)
@@ -1623,7 +1646,7 @@ function AO3LibClient:getUsersWorkBookmark(work_id)
     if not result.success then
         return {
             success = false,
-            error = result.error or T("Failed to fetch bookmark. Status: %1", result.status or "unknown error"),
+            error = result.error or T(_("Failed to fetch bookmark. Status: %1"), result.status or _("unknown error")),
         }
     end
 
@@ -1635,7 +1658,7 @@ function AO3LibClient:getUsersWorkBookmark(work_id)
     then
         return {
             success = false,
-            error = T("Bookmark not found from this user for work ID: %1", work_id),
+            error = T(_("Bookmark not found from this user for work ID: %1"), work_id),
         }
     end
 
@@ -1645,7 +1668,8 @@ function AO3LibClient:getUsersWorkBookmark(work_id)
     if not result.success then
         return {
             success = false,
-            error = result.error or T("Failed to fetch bookmark form. Status: %1", result.status or "unknown error"),
+            error = result.error
+                or T(_("Failed to fetch bookmark form. Status: %1"), result.status or _("unknown error")),
         }
     end
 
@@ -1659,8 +1683,8 @@ function AO3LibClient:getUsersWorkBookmark(work_id)
 end
 
 function AO3LibClient:getUsersSeriesBookmark(series_id)
-    if not tostring(series_id or ""):match("^%d+$") then return { success = false, error = "Invalid series ID." } end
-    local status = requireLogin(self:getSessionStatus(), "Please sign in to manage bookmarks.")
+    if not tostring(series_id or ""):match("^%d+$") then return { success = false, error = _("Invalid series ID.") } end
+    local status = requireLogin(self:getSessionStatus(), _("Please sign in to manage bookmarks."))
     if not status.success then return status end
     local result, root = Http.getHTML(HTTPQueryHandler, getAO3URL() .. "/series/" .. series_id)
     if not result.success then return { success = false, error = result.error } end
@@ -1670,7 +1694,7 @@ function AO3LibClient:getUsersSeriesBookmark(series_id)
     local bookmark_id = action:match("^/bookmarks/(%d+)/?$")
     local create_path = "/series/" .. series_id .. "/bookmarks"
     if not bookmark_id and action ~= create_path and action ~= create_path .. "/" then
-        return { success = false, error = "AO3 did not return a valid series bookmark form." }
+        return { success = false, error = _("AO3 did not return a valid series bookmark form.") }
     end
     return { success = true, bookmark_id = bookmark_id, bookmark_data = AO3WebParser:parseUsersWorkBookmark(root) }
 end
@@ -1678,7 +1702,7 @@ end
 function AO3LibClient:updateBookmark(work_id, bookmark_id, notes, tags, collections, private, rec, kind)
     logger.dbg("AO3Lib.koplugin: Updating bookmark. Work ID: " .. tostring(work_id))
 
-    local login_status, authenticity_token = authenticatedForm(self, T("User must be logged in to edit bookmarks."))
+    local login_status, authenticity_token = authenticatedForm(self, _("User must be logged in to edit bookmarks."))
     if not login_status.success then return login_status end
 
     local url
@@ -1704,7 +1728,7 @@ function AO3LibClient:updateBookmark(work_id, bookmark_id, notes, tags, collecti
         if not pseud_result.success then
             return {
                 success = false,
-                error = T("Error: %1", pseud_result.error),
+                error = T(_("Error: %1"), pseud_result.error),
             }
         end
 
@@ -1730,7 +1754,7 @@ function AO3LibClient:updateBookmark(work_id, bookmark_id, notes, tags, collecti
 
             return {
                 success = false,
-                error = T("Failed to update bookmark. Error message: %1", error_message or "unknown error"),
+                error = T(_("Failed to update bookmark. Error message: %1"), error_message or _("unknown error")),
             }
         end
 
@@ -1744,14 +1768,14 @@ function AO3LibClient:updateBookmark(work_id, bookmark_id, notes, tags, collecti
 
     return {
         success = false,
-        error = result.error or T("Failed to update bookmark. Status: %1", result.status or "unknown error"),
+        error = result.error or T(_("Failed to update bookmark. Status: %1"), result.status or _("unknown error")),
     }
 end
 
 function AO3LibClient:deleteBookmark(bookmark_id)
     logger.dbg("AO3Lib.koplugin: Deleting bookmark. Bookmark ID: " .. tostring(bookmark_id))
 
-    local login_status, authenticity_token = authenticatedForm(self, T("User must be logged in to delete bookmarks."))
+    local login_status, authenticity_token = authenticatedForm(self, _("User must be logged in to delete bookmarks."))
     if not login_status.success then return login_status end
 
     local url = T("%1/bookmarks/%2", getAO3URL(), bookmark_id)
@@ -1772,7 +1796,7 @@ function AO3LibClient:deleteBookmark(bookmark_id)
 
     return {
         success = false,
-        error = result.error or T("Failed to update bookmark. Status: %1", result.status or "unknown error"),
+        error = result.error or T(_("Failed to update bookmark. Status: %1"), result.status or _("unknown error")),
     }
 end
 
@@ -3052,7 +3076,7 @@ for name, operation in pairs(AO3LibClient) do
                 local err
                 reservation, err = require("ao3lib.core.tempfile").reserve(args[3] .. ".ao3-")
                 if not reservation then
-                    return { success = false, error = "Could not create EPUB download: " .. tostring(err) }
+                    return { success = false, error = T(_("Could not create EPUB download: %1"), tostring(err)) }
                 end
                 staged = reservation .. ".part"
             end
@@ -3071,15 +3095,17 @@ for name, operation in pairs(AO3LibClient) do
             end, {
                 progress = staged ~= nil,
                 text = (name:match("^get") or name:match("^search") or staged)
-                        and "Loading from AO3…\n\nTap or press Back to cancel."
-                    or "Contacting AO3…\n\nTap or press Back to stop waiting. An account action may already have completed; check before trying again.",
+                        and _("Loading from AO3…\n\nTap or press Back to cancel.")
+                    or _(
+                        "Contacting AO3…\n\nTap or press Back to stop waiting. An account action may already have completed; check before trying again."
+                    ),
                 cleanup = staged and function()
                     os.remove(staged)
                     os.remove(reservation)
                 end or nil,
             })
             if not packet then
-                return { success = false, unexpected_response = true, error = err or "AO3 request failed." }
+                return { success = false, unexpected_response = true, error = err or _("AO3 request failed.") }
             end
             if packet.cookies and not Background.isDetached() then
                 HTTPQueryHandler.cookies = packet.cookies
@@ -3091,7 +3117,7 @@ for name, operation in pairs(AO3LibClient) do
                 if args[4] == false then
                     local lfs = require("libs/libkoreader-lfs")
                     allowed = not (lfs.symlinkattributes or lfs.attributes)(args[3], "mode")
-                    reason = "The destination became occupied during download."
+                    reason = _("The destination became occupied during download.")
                 end
                 if allowed and args[5] then
                     local checked, ok, why = pcall(args[5])
@@ -3100,19 +3126,21 @@ for name, operation in pairs(AO3LibClient) do
                 end
                 if not allowed then
                     os.remove(staged)
-                    return { success = false, error = reason or "The work changed during download." }
+                    return { success = false, error = reason or _("The work changed during download.") }
                 end
                 local renamed, why = os.rename(staged, args[3])
-                if not renamed then return { success = false, error = "Could not save EPUB: " .. tostring(why) } end
+                if not renamed then
+                    return { success = false, error = T(_("Could not save EPUB: %1"), tostring(why)) }
+                end
                 result.filepath = args[3]
                 result.staged = nil
             end
             if type(result) ~= "table" then
-                return { success = false, error = "AO3 returned an unexpected response." }
+                return { success = false, error = _("AO3 returned an unexpected response.") }
             end
             local payload = payloads[name]
             if result.success and payload and type(result[payload]) ~= "table" then
-                return { success = false, unexpected_response = true, error = "AO3 returned incomplete data." }
+                return { success = false, unexpected_response = true, error = _("AO3 returned incomplete data.") }
             end
             if result.auth_required and not Background.isDetached() and not AO3LibClient.recovering_auth then
                 AO3LibClient.recovering_auth = true
@@ -3135,11 +3163,13 @@ for name, operation in pairs(AO3LibClient) do
             return {
                 success = false,
                 unexpected_response = true,
-                error = "AO3 returned an unexpected response. The site may be unavailable or its page format may have changed. Please try again later.",
+                error = _(
+                    "AO3 returned an unexpected response. The site may be unavailable or its page format may have changed. Please try again later."
+                ),
             }
         end
         if not result.success and type(result.error) ~= "string" then
-            result.error = "AO3 request failed. Please try again later."
+            result.error = _("AO3 request failed. Please try again later.")
         end
         return observeSessionResult(name, result)
     end

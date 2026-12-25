@@ -1,4 +1,5 @@
 -- Run from the plugin directory: luajit tests/test_cleanup_reader.lua
+dofile("tests/support/i18n.lua")
 package.path = "./?.lua;" .. package.path
 local function stub(n, v)
     package.loaded[n] = v

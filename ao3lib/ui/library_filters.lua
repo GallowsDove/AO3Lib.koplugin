@@ -1,4 +1,5 @@
 -- Shared view options for local works and update review.
+local T = require("ffi/util").template
 local Scope = require("ao3lib.ui.update_scope")
 local _ = require("gettext")
 local M = {}
@@ -237,7 +238,7 @@ function M.show(view, options)
             UI:show(picker)
         end)
     end
-    option(_("Scope: ") .. Scope.label(view.scope), chooseScope)
+    option(T(_("Scope: %1"), Scope.label(view.scope)), chooseScope)
     choice("reading", _("Reading: "), _("Reading status"), reading_choices)
     choice("completion", _("Completion: "), _("Completion status"), completion_choices)
     choice("length", _("Length: "), _("Word count"), length_choices)

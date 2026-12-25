@@ -1,4 +1,5 @@
 -- Run from the plugin directory: luajit tests/test_updates.lua
+dofile("tests/support/i18n.lua")
 package.path = "./?.lua;" .. package.path
 local function stub(name, t)
     package.loaded[name] = t
@@ -27,7 +28,6 @@ stub("logger", {})
 stub("gettext", function(s)
     return s
 end)
-stub("ffi/util", {})
 local files, epubs, saved, remote = {}, {}, {}, {}
 local downloads, checks, saves = 0, 0, 0
 local fail_download, fail_save, change_during_download = false, false, false

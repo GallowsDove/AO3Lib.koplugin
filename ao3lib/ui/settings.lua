@@ -1,4 +1,5 @@
 -- Options are grouped by purpose; maintenance operations use real buttons.
+local T = require("ffi/util").template
 local Config = require("ao3lib.core.config")
 local UI = require("ui/uimanager")
 local InputDialog = require("ui/widget/inputdialog")
@@ -318,7 +319,7 @@ function M.show(owner, checkFilenameTemplate)
                         or number % 1 ~= 0
                     then
                         UI:show(InfoMessage:new({
-                            text = string.format(_("Enter a whole number from %d to %d."), option.min, option.max),
+                            text = T(_("Enter a whole number from %1 to %2."), option.min, option.max),
                         }))
                         return
                     end

@@ -1,4 +1,5 @@
 -- Per-card selection and order. The default grid needs only local EPUB fields.
+local T = require("ffi/util").template
 local _ = require("gettext")
 local Stats = require("ao3lib.bookshelf.statistics")
 local Format = require("ao3lib.core.format")
@@ -177,8 +178,8 @@ local function display(key, value, compact)
     if not value then return "—" end
     if key == "remaining" then
         local minutes = math.ceil(value)
-        if minutes < 60 then return string.format(_("%d min"), minutes) end
-        return string.format(_("%dh %02dm"), math.floor(minutes / 60), minutes % 60)
+        if minutes < 60 then return T(_("%1 min"), minutes) end
+        return T(_("%1h %2m"), math.floor(minutes / 60), string.format("%02d", minutes % 60))
     end
     value = math.floor(value + 0.5)
     if compact and value >= 1000 then

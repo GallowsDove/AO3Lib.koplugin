@@ -1,4 +1,5 @@
 -- A persistent progress toast is not the lifetime anchor of an AO3 request.
+dofile("tests/support/i18n.lua")
 package.path = "./?.lua;" .. package.path
 package.loaded["ffi/util"] = {}
 package.loaded.logger = {

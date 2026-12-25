@@ -100,11 +100,16 @@ local function reportFailure(err)
     logger.warn("AO3 history could not be saved:", err)
     pcall(function()
         local UI = require("ui/uimanager")
+        local _ = require("gettext")
+        local T = require("ffi/util").template
         if UI.show then
             UI:show(require("ui/widget/infomessage"):new({
-                text = "Could not save AO3 reading history: "
-                    .. tostring(err)
-                    .. "\n\nChanges remain in memory and will be retried when settings are saved.",
+                text = T(
+                    _(
+                        "Could not save AO3 reading history: %1\n\nChanges remain in memory and will be retried when settings are saved."
+                    ),
+                    tostring(err)
+                ),
             }))
         end
     end)

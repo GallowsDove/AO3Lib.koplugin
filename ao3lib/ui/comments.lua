@@ -1,3 +1,4 @@
+local T = require("ffi/util").template
 local UI = require("ui/uimanager")
 local Network = require("ao3lib.ao3.network")
 local Info = require("ui/widget/infomessage")
@@ -52,7 +53,7 @@ function M.compose(owner, work, options)
                 },
             }
             for i, chapter in ipairs(chapters) do
-                local id, name = chapter.id, chapter.name or string.format(_("Chapter %d"), i)
+                local id, name = chapter.id, chapter.name or T(_("Chapter %1"), i)
                 if id then
                     buttons[#buttons + 1] = {
                         {
@@ -78,8 +79,8 @@ function M.compose(owner, work, options)
     end
     local target = options.chapter_name or (options.chapter_id and _("Selected chapter")) or _("Latest posted chapter")
     dialog = require("ui/widget/inputdialog"):new({
-        title = options.parent_id and _("Reply to ") .. (options.author or _("comment")) or _("Write comment"),
-        description = (work.title or "") .. (not options.parent_id and ("\n" .. _("Posting to: ") .. target) or ""),
+        title = options.parent_id and T(_("Reply to %1"), options.author or _("comment")) or _("Write comment"),
+        description = (work.title or "") .. (not options.parent_id and ("\n" .. T(_("Posting to: %1"), target)) or ""),
         input = options.initial_input or drafts[key] or "",
         input_type = "text",
         allow_newline = true,
@@ -191,7 +192,7 @@ function M.show(owner, work, options)
             },
         }
         for i, chapter in ipairs(work.chapter_data or {}) do
-            local id, name = chapter.id, chapter.name or string.format(_("Chapter %d"), i)
+            local id, name = chapter.id, chapter.name or T(_("Chapter %1"), i)
             if id then
                 buttons[#buttons + 1] = {
                     {
@@ -262,7 +263,7 @@ function M.show(owner, work, options)
         UI:show(dialog)
     end
     return require("ao3lib.ui.comment_view").show(owner, {
-        title = options.thread_id and _("Comment thread") or _("Comments: ") .. (work.title or tostring(work.id)),
+        title = options.thread_id and _("Comment thread") or T(_("Comments: %1"), work.title or tostring(work.id)),
         chapter_id = options.chapter_id,
         network = Network.run,
         error = errorMessage,

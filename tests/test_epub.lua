@@ -1,3 +1,4 @@
+dofile("tests/support/i18n.lua")
 package.loaded.logger = {}
 -- Run from the plugin directory: luajit tests/test_epub.lua
 package.path = "./?.lua;" .. package.path

@@ -1,3 +1,4 @@
+local T = require("ffi/util").template
 local _ = require("gettext")
 local Network = require("ao3lib.ao3.network")
 local UI = require("ui/uimanager")
@@ -88,7 +89,7 @@ function M.show(owner, user)
         end)
     end
     return require("ao3lib.ui.comment_view").show(owner, {
-        title = _("Collections: ") .. user.username,
+        title = T(_("Collections: %1"), user.username),
         network = Network.run,
         fetch = function(page)
             return require("ao3lib.ao3.client"):getUserCollections(user.username, page)

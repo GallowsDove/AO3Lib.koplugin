@@ -138,11 +138,10 @@ function M.html(work, rows, options)
     end
     local author, series, warning_row, tag_row
     for __, row in ipairs(rows) do
-        local label = row[1]:match("^%s*(.-):$")
-        if label == "Author" then author = row end
-        if label == "Warnings" then warning_row = row end
-        if label == "Other Tags" then tag_row = row end
-        if label == _("Series:"):sub(1, -2) then series = row end
+        if row.field == "author" then author = row end
+        if row.field == "warnings" then warning_row = row end
+        if row.field == "tags" then tag_row = row end
+        if row.field == "series" then series = row end
     end
     local data = require("ao3lib.bookshelf.metadata").fromWork(work)
     local Badges = require("ao3lib.bookshelf.badges")
@@ -278,7 +277,7 @@ function M.html(work, rows, options)
     end
     tags("relationships", _("Relationships"), "relationships")
     tags("characters", _("Characters"), "characters")
-    tags("tags", _("Additional tags"), "additional")
+    tags("tags", _("Additional Tags"), "additional")
     out[#out + 1] = bookmarkHTML(work.bookmark)
     local stats = {}
     for __, field in ipairs({
@@ -411,10 +410,10 @@ function M.seriesHTML(info, open_bookmarks, options)
             .. "</div>"
     end
     for __, field in ipairs({
-        { "warnings", "Warning", _("Warnings") },
+        { "warnings", "Warning", _("Archive Warnings") },
         { "relationships", "Relationship", _("Relationships") },
         { "characters", "Character", _("Characters") },
-        { "tags", options.tag_kind or "Freeform", options.tag_label or _("Additional tags") },
+        { "tags", options.tag_kind or "Freeform", options.tag_label or _("Additional Tags") },
     }) do
         local kind = field[2]
         if field[1] == "tags" and options.generic_tags then kind = nil end

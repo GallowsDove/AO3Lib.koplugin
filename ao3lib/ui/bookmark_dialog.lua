@@ -14,7 +14,7 @@ local _ = require("gettext")
 local T = require("ffi/util").template
 
 local FanficBookmarkDialog = InputDialog:extend({
-    title = "Bookmark work",
+    title = _("Bookmark work"),
     allow_newline = true,
     results = {},
     padding = 10,
@@ -72,7 +72,7 @@ function FanficBookmarkDialog:init()
     local buttons = {}
 
     table.insert(buttons, {
-        text = self.current_fanfic.bookmarkID and "Update" or "Create",
+        text = self.current_fanfic.bookmarkID and _("Update") or _("Create"),
         id = "save",
         is_enter_default = true,
         callback = Network.wrap(function()
@@ -99,7 +99,7 @@ function FanficBookmarkDialog:init()
     end
 
     table.insert(buttons, {
-        text = "Cancel",
+        text = _("Cancel"),
         id = "close",
         callback = function()
             self.close_widget_callback()
@@ -127,7 +127,7 @@ function FanficBookmarkDialog:init()
         focused = false,
         show_parent = self,
         parent = self,
-        hint = "Enter tags separated by commas \n",
+        hint = _("Enter tags separated by commas \n"),
         face = Font:getFace("cfont", 16),
 
         edit_callback = function(is_edited)
@@ -141,7 +141,7 @@ function FanficBookmarkDialog:init()
         focused = false,
         show_parent = self,
         parent = self,
-        hint = "Use search button or enter collection ids split by commas",
+        hint = _("Use search button or enter collection ids split by commas"),
         face = Font:getFace("cfont", 16),
         edit_callback = function(is_edited)
             if is_edited then self:setModified() end
@@ -165,7 +165,7 @@ function FanficBookmarkDialog:init()
     })
 
     self.bookmark_private_field = CheckButton:new({
-        text = "Private",
+        text = _("Private bookmark"),
         width = self.width - 30,
         checked = self.bookmark_private,
         show_parent = self,
@@ -180,7 +180,7 @@ function FanficBookmarkDialog:init()
     })
 
     self.bookmark_rec_field = CheckButton:new({
-        text = "Rec",
+        text = _("Rec"),
         width = self.width - 30,
         checked = self.bookmark_rec,
         show_parent = self,
@@ -254,7 +254,7 @@ end
 function FanficBookmarkDialog:collectionSearchSelectionWidget(title, collection_results)
     if not collection_results or #collection_results == 0 then
         UIManager:show(require("ui/widget/infomessage"):new({
-            text = "No collections found.",
+            text = _("No collections found."),
         }))
         return
     end
@@ -265,7 +265,7 @@ function FanficBookmarkDialog:collectionSearchSelectionWidget(title, collection_
     -- Back button
     table.insert(buttons, {
         {
-            text = "← Back to Search",
+            text = "← " .. _("Back to Search"),
             callback = function()
                 if self.collection_dialog then UIManager:close(self.collection_dialog) end
                 self:collectionSearchWidget()

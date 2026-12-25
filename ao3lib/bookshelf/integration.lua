@@ -1,4 +1,5 @@
 -- Runtime extension owned by AO3Lib. Bookshelf files stay untouched.
+local T = require("ffi/util").template
 local logger = require("ao3lib.core.logger")
 local Metadata = require("ao3lib.bookshelf.metadata")
 local _ = require("gettext")
@@ -142,7 +143,7 @@ function M.install()
         end
         if n == 0 then return original.summary(filter) end
         n = n + (tonumber(original.summary(core):match("%d+")) or 0)
-        return string.format(_("%d active"), n)
+        return T(_("%1 active"), n)
     end
 
     local function records(source)

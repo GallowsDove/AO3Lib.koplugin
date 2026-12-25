@@ -1,5 +1,6 @@
 -- Run from the AO3 plugin directory. Uses Bookshelf's real filter engine;
 -- repository/sidecar fixtures provide local books without KOReader's UI.
+dofile("tests/support/i18n.lua")
 package.path = "./?.lua;../bookshelf.koplugin/?.lua;" .. package.path
 local function stub(name, value)
     package.loaded[name] = value
