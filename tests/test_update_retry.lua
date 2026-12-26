@@ -3,7 +3,11 @@ local now = 1445412420
 os.time = function()
     return now
 end
-package.loaded["ao3lib.updates.pacing"] = { delay = function() return 4 end }
+package.loaded["ao3lib.updates.pacing"] = {
+    delay = function()
+        return 4
+    end,
+}
 
 local function expect(mode, failure, action, delay, unexpected)
     local actual, deadline = Retry.decide(failure, mode, unexpected)

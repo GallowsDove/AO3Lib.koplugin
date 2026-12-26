@@ -10,9 +10,7 @@ function M.decide(failure, mode, unexpected)
     if limited and not failure.downloaded and (persistent or failure.retry_at) then
         local now = os.time()
         local deadline = failure.retry_at or now + (Limit.delay(failure.response_headers, now) or 60)
-        if persistent then
-            deadline = math.max(deadline, now + require("ao3lib.updates.pacing").delay("check"))
-        end
+        if persistent then deadline = math.max(deadline, now + require("ao3lib.updates.pacing").delay("check")) end
         return "resume", deadline
     end
     if failure.retry_later or (unexpected or 0) >= 3 then

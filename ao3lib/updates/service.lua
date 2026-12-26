@@ -316,11 +316,7 @@ local function startNext()
             end
             local failure = ok and result and result.failure
             local action, deadline = Retry.decide(failure, "persistent")
-            if
-                (not ok or not result or result.status == "error")
-                and action ~= "resume"
-                and not connected()
-            then
+            if (not ok or not result or result.status == "error") and action ~= "resume" and not connected() then
                 requeueActive()
                 running = false
                 session.busy = false
