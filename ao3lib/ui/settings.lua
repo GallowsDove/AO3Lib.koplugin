@@ -8,20 +8,43 @@ local InfoMessage = require("ui/widget/infomessage")
 local _ = require("gettext")
 local Widgets = require("ao3lib.ui.widgets")
 local M = {}
+local function showMaintenance(owner)
+    local dialog
+    local function action(text, callback)
+        return {
+            {
+                text = text,
+                callback = function()
+                    UI:close(dialog)
+                    callback()
+                end,
+            },
+        }
+    end
+    dialog = ButtonDialog:new({
+        title = _("Library maintenance"),
+        buttons = {
+            action(_("Rescan library"), function()
+                require("ao3lib.ui.library_rescan").show()
+            end),
+            action(_("Organize downloaded works…"), function()
+                require("ao3lib.ui.organizer").show(owner.fanfic)
+            end),
+            action(_("Replace converted EPUBs with native…"), function()
+                require("ao3lib.ui.update_review").showNative(owner.fanfic)
+            end),
+        },
+    })
+    UI:show(dialog)
+end
+
 function M.show(owner, checkFilenameTemplate)
     local Pacing = require("ao3lib.updates.pacing")
     local ScanInterval = require("ao3lib.bookshelf.scan_interval")
     local groups = {
         {
-            title = _("Reading and display"),
+            title = _("Appearance"),
             options = {
-                {
-                    text = _("Work view controls…"),
-                    type = "Action",
-                    callback = function()
-                        require("ao3lib.ui.work_view_help").show()
-                    end,
-                },
                 {
                     text = _("Downloaded works view"),
                     key = "downloaded_rendered_view",
@@ -61,44 +84,22 @@ function M.show(owner, checkFilenameTemplate)
                         require("ao3lib.bookshelf.badges").refresh()
                     end,
                 },
-                { text = _("Show adult work warning"), key = "show_adult_warning", type = "Bool" },
-                {
-                    text = _("Chapter progress format"),
-                    key = "show_current_chapter",
-                    type = "Bool",
-                    on = _("First unread"),
-                    off = _("Unread count"),
-                },
             },
         },
-        { title = _("Bindings"), options = require("ao3lib.ui.bindings").options, reset = "bindings" },
         {
-            title = _("Blacklist"),
-            options = {
-                { text = _("Enable tag blacklist"), key = "tag_blacklist_enabled", type = "Bool", default = true },
-                {
-                    text = Widgets.submenu(_("Manage tag blacklist")),
+            title = _("Navigation"),
+            options = function()
+                local options = require("ao3lib.ui.bindings").options()
+                table.insert(options, 1, {
+                    text = _("Work view controls…"),
                     type = "Action",
                     callback = function()
-                        require("ao3lib.ui.blacklist").show(owner)
+                        require("ao3lib.ui.work_view_help").show()
                     end,
-                },
-                {
-                    text = Widgets.submenu(_("Manage muted AO3 users")),
-                    type = "Action",
-                    callback = function()
-                        require("ao3lib.ui.muted_users").show(owner)
-                    end,
-                },
-                {
-                    text = _("Muted accounts’ works"),
-                    key = "hide_muted_works",
-                    type = "Bool",
-                    default = false,
-                    on = _("Hide completely"),
-                    off = _("Show placeholder"),
-                },
-            },
+                })
+                return options
+            end,
+            reset = "bindings",
         },
         {
             title = _("Downloads"),
@@ -141,7 +142,31 @@ function M.show(owner, checkFilenameTemplate)
             },
         },
         {
-            title = _("Update checks"),
+            title = _("Library"),
+            options = {
+                { text = _("Periodic library scan"), key = "periodic_library_scan", type = "Bool", default = false },
+                {
+                    text = _("Library scan interval"),
+                    key = ScanInterval.key,
+                    type = "Number",
+                    min = ScanInterval.min,
+                    max = ScanInterval.max,
+                    default = ScanInterval.default,
+                    unit = _("min"),
+                    title = _("Library scan interval (minutes)"),
+                    value = ScanInterval.minutes,
+                },
+                {
+                    text = _("Chapter progress format"),
+                    key = "show_current_chapter",
+                    type = "Bool",
+                    on = _("First unread"),
+                    off = _("Unread count"),
+                },
+            },
+        },
+        {
+            title = _("Updates"),
             options = {
                 {
                     text = _("Delay between checks"),
@@ -180,7 +205,36 @@ function M.show(owner, checkFilenameTemplate)
             },
         },
         {
-            title = _("Advanced"),
+            title = _("Content filtering"),
+            options = {
+                { text = _("Show adult work warning"), key = "show_adult_warning", type = "Bool" },
+                { text = _("Enable tag blacklist"), key = "tag_blacklist_enabled", type = "Bool", default = true },
+                {
+                    text = Widgets.submenu(_("Manage tag blacklist")),
+                    type = "Action",
+                    callback = function()
+                        require("ao3lib.ui.blacklist").show(owner)
+                    end,
+                },
+                {
+                    text = Widgets.submenu(_("Manage muted AO3 users")),
+                    type = "Action",
+                    callback = function()
+                        require("ao3lib.ui.muted_users").show(owner)
+                    end,
+                },
+                {
+                    text = _("Muted accounts’ works"),
+                    key = "hide_muted_works",
+                    type = "Bool",
+                    default = false,
+                    on = _("Hide completely"),
+                    off = _("Show placeholder"),
+                },
+            },
+        },
+        {
+            title = _("Bookshelf"),
             options = {
                 {
                     text = _("Include AO3 tags in Bookshelf search"),
@@ -193,18 +247,11 @@ function M.show(owner, checkFilenameTemplate)
                         { "never", _("Never") },
                     },
                 },
-                { text = _("Periodic library scan"), key = "periodic_library_scan", type = "Bool", default = false },
-                {
-                    text = _("Library scan interval"),
-                    key = ScanInterval.key,
-                    type = "Number",
-                    min = ScanInterval.min,
-                    max = ScanInterval.max,
-                    default = ScanInterval.default,
-                    unit = _("min"),
-                    title = _("Library scan interval (minutes)"),
-                    value = ScanInterval.minutes,
-                },
+            },
+        },
+        {
+            title = _("Advanced"),
+            options = {
                 {
                     text = _("Log level"),
                     key = "log_level",
@@ -230,6 +277,20 @@ function M.show(owner, checkFilenameTemplate)
                     end,
                 },
                 { text = _("AO3 URL"), key = "AO3_domain", type = "String", default = "https://archiveofourown.org" },
+                {
+                    text = _("Performance…"),
+                    type = "Action",
+                    callback = function()
+                        require("ao3lib.ui.performance").show()
+                    end,
+                },
+                {
+                    text = _("Library maintenance…"),
+                    type = "Action",
+                    callback = function()
+                        showMaintenance(owner)
+                    end,
+                },
             },
         },
     }
@@ -431,44 +492,6 @@ function M.show(owner, checkFilenameTemplate)
             end,
         }
     end
-    rows[#rows + 1] = {
-        text = _("Library maintenance…"),
-        callback = function()
-            local dialog
-            local function action(text, callback)
-                return {
-                    {
-                        text = text,
-                        callback = function()
-                            UI:close(dialog)
-                            callback()
-                        end,
-                    },
-                }
-            end
-            dialog = ButtonDialog:new({
-                title = _("Library maintenance"),
-                buttons = {
-                    action(_("Rescan library"), function()
-                        require("ao3lib.ui.library_rescan").show()
-                    end),
-                    action(_("Organize downloaded works…"), function()
-                        require("ao3lib.ui.organizer").show(owner.fanfic)
-                    end),
-                    action(_("Replace converted EPUBs with native…"), function()
-                        require("ao3lib.ui.update_review").showNative(owner.fanfic)
-                    end),
-                },
-            })
-            UI:show(dialog)
-        end,
-    }
-    rows[#rows + 1] = {
-        text = _("Performance…"),
-        callback = function()
-            require("ao3lib.ui.performance").show()
-        end,
-    }
     owner.menuWidget:goDownInMenu(_("Settings"), rows)
 end
 return M

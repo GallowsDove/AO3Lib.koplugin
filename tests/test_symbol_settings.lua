@@ -49,7 +49,7 @@ end
 local function selectStyle()
     Menu:onOpenSettings()
     for _, item in ipairs(settings) do
-        if item.text == "Reading and display ▸" then
+        if item.text == "Appearance ▸" then
             item.callback()
             break
         end

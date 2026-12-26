@@ -52,7 +52,7 @@ assert(#owner.item_table == 8)
 for _, row in ipairs(owner.item_table) do
     assert(row.mandatory == nil)
 end
-find("Update checks ▸").callback()
+find("Updates ▸").callback()
 local delay = find("Delay between checks…")
 assert(delay.mandatory == "9 s")
 delay.callback()
@@ -71,7 +71,7 @@ assert(saves == before)
 spin.callback({ value = 1.5 })
 assert(saves == before)
 Menu:onOpenSettings()
-find("Reading and display ▸").callback()
+find("Appearance ▸").callback()
 for _, row in ipairs(owner.item_table) do
     assert(row.text ~= "Enable tag blacklist" and row.text ~= "Manage tag blacklist ▸")
     assert(row.text ~= "Work view", "The removed view selector must not be shown")
@@ -84,7 +84,8 @@ assert(
 shown.callback({ value = 24 })
 assert(values.work_view_font_size == 24 and values.update_check_delay_seconds == 15)
 Menu:onOpenSettings()
-find("Blacklist ▸").callback()
+find("Content filtering ▸").callback()
+assert(find("Show adult work warning…") and find("Manage muted AO3 users ▸"))
 assert(find("Enable tag blacklist…").mandatory == "On" and find("Manage tag blacklist ▸"))
 Menu:onOpenSettings()
 find("Downloads ▸").callback()
@@ -116,6 +117,7 @@ shown.buttons[1][1].callback()
 assert(values.html_download_fallback == true and find("HTML download fallback…").mandatory == "On")
 assert(show_count == before_show, "Boolean settings must refresh inline without success popups")
 Menu:onOpenSettings()
+find("Advanced ▸").callback()
 assert(not package.loaded["ao3lib.ui.performance"])
 find("Performance…").callback()
 assert(shown.title == "Performance" and shown.text:find("KOReader Lua memory", 1, true))
@@ -134,7 +136,7 @@ print(
 )
 
 Menu:onOpenSettings()
-find("Reading and display ▸").callback()
+find("Appearance ▸").callback()
 assert(find("Downloaded works view…").mandatory == "List")
 find("Downloaded works view…").callback()
 assert(
@@ -149,8 +151,8 @@ assert(values.downloaded_rendered_view == false and find("Downloaded works view�
 print("PASS: downloaded-work rendering is selected explicitly in Settings")
 
 Menu:onOpenSettings()
-find("Bindings ▸").callback()
-assert(#owner.item_table == 15)
+find("Navigation ▸").callback()
+assert(#owner.item_table == 16 and find("Work view controls…"))
 assert(find("Tag · Tap…").mandatory == "Tag actions" and find("Tag · Long press…").mandatory == "Do nothing")
 local bindings = require("ao3lib.ui.bindings")
 local calls = {}
@@ -251,7 +253,7 @@ assert(table.concat(events, ",") == "tag menu,work menu,work menu,author open,br
 print("PASS: existing rendered links honor independent and disabled bindings, including tag browsing")
 
 Menu:onOpenSettings()
-find("Advanced ▸").callback()
+find("Bookshelf ▸").callback()
 local tags = "Include AO3 tags in Bookshelf search…"
 assert(find(tags).mandatory == "Follow Bookshelf")
 find(tags).callback()
@@ -264,6 +266,9 @@ assert(values.bookshelf_search_ao3_tags == "never" and find(tags).mandatory == "
 find(tags).callback()
 shown.buttons[1][1].callback()
 assert(values.bookshelf_search_ao3_tags == "follow" and find(tags).mandatory == "Follow Bookshelf")
+Menu:onOpenSettings()
+find("Library ▸").callback()
+assert(find("Chapter progress format…"))
 local scan = "Periodic library scan…"
 assert(find(scan).mandatory == "Off")
 find(scan).callback()
@@ -278,6 +283,8 @@ assert(values.library_scan_interval_minutes == 25 and find("Library scan interva
 find(scan).callback()
 shown.buttons[2][1].callback()
 assert(values.periodic_library_scan == false and find(scan).mandatory == "Off")
+Menu:onOpenSettings()
+find("Advanced ▸").callback()
 assert(find("Log level…").mandatory == "Info")
 find("Log level…").callback()
 assert(shown.buttons[3][1].checked_func())

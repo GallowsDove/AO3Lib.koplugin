@@ -52,6 +52,9 @@ package.loaded["ao3lib.library.discovery"] = {
 }
 Menu:onOpenSettings()
 assert(owner.title == "Settings")
+for _, row in ipairs(owner.item_table) do
+    if row.text == "Advanced ▸" then row.callback() end
+end
 local item
 for _, row in ipairs(owner.item_table) do
     if row.text == "Library maintenance…" then row.callback() end
