@@ -133,7 +133,9 @@ package.loaded["ao3lib.ao3.client"] = {
     end,
 }
 package.loaded["ao3lib.ao3.mute_cache"] = {
-    snapshot = function() end,
+    snapshot = function()
+        return { username = "Me" }
+    end,
     contains = function(name)
         return name == "Account"
     end,
@@ -156,7 +158,14 @@ assert(action_menu.buttons[2][1].text == "Manage subscription")
 action_menu.buttons[2][1].callback()
 assert(managed[1] == action_owner and managed[2] == "User" and managed[3] == "Account")
 action_menu = Actions.show({ username = "Account", pseud = "Pen Name" }, action_owner)
-assert(action_menu.buttons[3][1].text == "Manage mute")
+assert(action_menu.buttons[3][1].text == "Unmute user")
+assert(session:generateMenuTable()[3][1] == "Unmute user")
+local other = Actions.show({ username = "Other", pseud = "Me" }, action_owner)
+assert(other.buttons[3][1].text == "Mute user")
+local own = Actions.show({ username = "mE", pseud = "Alias" }, action_owner)
+assert(#own.buttons == 3 and own.buttons[3][1].text == "Cancel")
+session.userData.username = "ME"
+assert(session:generateMenuTable()[3][1] == "Other Pseuds:")
 action_menu.buttons[3][1].callback()
 assert(requested_mute[1] == "Account" and requested_mute[2] == false)
 print("PASS: shared user action menu checks AO3 mute state before unmuting")

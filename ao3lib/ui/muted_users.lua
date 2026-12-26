@@ -4,7 +4,34 @@ local Network = require("ao3lib.ao3.network")
 local InfoMessage = require("ui/widget/infomessage")
 local InputDialog = require("ui/widget/inputdialog")
 local _ = require("gettext")
+local Muted = require("ao3lib.ao3.muted_users")
 local M = {}
+
+-- Menu construction must not start a network request. Prefer a confirmed
+-- session over an older highlight list when the account has changed.
+local function account()
+    local session = package.loaded["ao3lib.ao3.session"]
+    local status = session and session.cachedStatus()
+    local list = require("ao3lib.ao3.mute_cache").snapshot()
+    if status and list and status.username ~= list.username then list = nil end
+    if status or list then return (status or list).username, list end
+    local menu = package.loaded["ao3lib.ui.menu"]
+    if menu and menu.logged_in then return menu.username end
+end
+
+function M.label(name)
+    local username, list = account()
+    if Muted.isSelf(name, username) then return end
+    if not list then return _("Mute / unmute user…") end
+    return require("ao3lib.ao3.mute_cache").contains(name) and _("Unmute user") or _("Mute user")
+end
+
+local function rejectSelf(name, username)
+    if not Muted.isSelf(name, username) then return false end
+    UI:show(InfoMessage:new({ text = _("You cannot mute yourself.") }))
+    return true
+end
+
 local function report(result)
     if not result.success then
         UI:show(InfoMessage:new({ text = result.error or _("Could not update muted users.") }))
@@ -14,8 +41,9 @@ local function report(result)
     return true
 end
 function M.manage(name, done, dialog)
+    local username, list = account()
+    if rejectSelf(name, username) then return end
     local cache = require("ao3lib.ao3.mute_cache")
-    local list = cache.snapshot()
     if not list then
         list = require("ao3lib.ao3.client"):getMutedUsers()
         if not report(list) then return end
@@ -25,6 +53,7 @@ function M.manage(name, done, dialog)
 end
 
 function M.change(name, muted, done, list)
+    if list and rejectSelf(name, list.username) then return end
     return require("ao3lib.ui.widgets").confirmAction({
         title = T(muted and _("Mute user %1?") or _("Unmute user %1?"), name),
         action = muted and _("Mute") or _("Unmute"),

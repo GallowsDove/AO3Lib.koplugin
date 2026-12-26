@@ -92,15 +92,19 @@ function AO3UserBrowser:generateMenuTable()
         end),
     })
 
-    table.insert(kv_pairs, {
-        _("Manage mute"),
-        "",
-        callback = Network.wrap(function()
-            require("ao3lib.ui.muted_users").manage(self.userData.username, function()
-                self:reloadProfile()
-            end)
-        end),
-    })
+    local mutes = require("ao3lib.ui.muted_users")
+    local mute_label = mutes.label(self.userData.username)
+    if mute_label then
+        table.insert(kv_pairs, {
+            mute_label,
+            "",
+            callback = Network.wrap(function()
+                mutes.manage(self.userData.username, function()
+                    self:reloadProfile()
+                end)
+            end),
+        })
+    end
 
     local pseuds_item = {
         _("Other Pseuds:"),

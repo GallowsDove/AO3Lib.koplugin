@@ -1,5 +1,9 @@
 -- Parse the account's muted-user list; keep account names, not display pseuds.
 local M = {}
+function M.isSelf(name, username)
+    return username and name:lower() == username:lower()
+end
+
 function M.page(root, username)
     if not root:select("#main")[1] or root:select("body.logged-out")[1] then return nil end
     local base = "/users/" .. username .. "/muted/users"

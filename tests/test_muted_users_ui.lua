@@ -58,7 +58,12 @@ local list = {
     fetched_at = os.time(),
     users = { { name = "Writer", id = "42" } },
 }
+assert(MutedUsers.label("Writer") == "Mute / unmute user…")
 cache.remember(list)
+assert(not MutedUsers.label("me"))
+assert(not MutedUsers.manage("ME") and H.lastShown().text == "You cannot mute yourself.")
+assert(not MutedUsers.change("Me", true, nil, list) and H.lastShown().text == "You cannot mute yourself.")
+assert(MutedUsers.label("writer") == "Unmute user")
 local confirmed
 package.loaded["ao3lib.ao3.client"].setMutedUser = function(_, name, muted, current)
     assert(name == "writer" and not muted and current.users[1].id == "42")
@@ -68,5 +73,5 @@ end
 local prompt = MutedUsers.manage("writer")
 assert(prompt.buttons[1][2].text == "Unmute" and not confirmed)
 prompt.buttons[1][2].callback()
-assert(confirmed and not cache.contains("Writer"))
+assert(confirmed and not cache.contains("Writer") and MutedUsers.label("writer") == "Mute user")
 assert(MutedUsers.manage("Writer").buttons[1][2].text == "Mute")

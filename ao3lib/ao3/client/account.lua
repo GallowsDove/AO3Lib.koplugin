@@ -337,6 +337,11 @@ function M:setMutedUser(name, want_muted, list)
     if type(name) ~= "string" or not name:match("^[%w_%-]+$") then
         return { success = false, error = _("Invalid AO3 username.") }
     end
+    local Muted = require("ao3lib.ao3.muted_users")
+    local known = Session.cachedStatus() or list
+    if known and Muted.isSelf(name, known.username) then
+        return { success = false, error = _("You cannot mute yourself.") }
+    end
     local reuse = recent(list, require("ao3lib.ao3.account_cache").ttl)
     if not reuse then
         local previous = list
@@ -346,7 +351,7 @@ function M:setMutedUser(name, want_muted, list)
         end
     end
     if not list.success then return list end
-    local Muted = require("ao3lib.ao3.muted_users")
+    if Muted.isSelf(name, list.username) then return { success = false, error = _("You cannot mute yourself.") } end
     local existing = Muted.find(list.users, name)
     if (existing ~= nil) == want_muted then return list end
     local base = "/users/" .. list.username .. "/muted/users"

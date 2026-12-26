@@ -98,6 +98,9 @@ end
 assert(posted.url:find("muted_id=Muted", 1, true) and posted.body:find("authenticity_token=csrf", 1, true))
 assert(logins == 1 and tokens == 1)
 local before = #requests
+local self_mute = Client:setMutedUser("wRiTeR", true, result)
+assert(not self_mute.success and self_mute.error == "You cannot mute yourself.")
+assert(#requests == before and logins == 1)
 embedded = "from_form"
 result = Client:setMutedUser("Muted", false, result)
 assert(#requests == before + 3 and logins == 2 and tokens == 1)

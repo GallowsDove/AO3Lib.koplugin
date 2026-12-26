@@ -28,44 +28,49 @@ function M.toggle(user, changed)
 end
 function M.show(user, owner, changed)
     local dialog
-    dialog = Buttons:new({
-        title = user.pseud ~= user.username and (user.pseud .. " (" .. user.username .. ")") or user.username,
-        buttons = {
+    local buttons = {
+        {
             {
-                {
-                    text = M.bookmarkLabel(Bookmarks.contains(user.username)),
-                    callback = function()
-                        UI:close(dialog)
-                        M.toggle(user, changed)
-                    end,
-                },
-            },
-            {
-                {
-                    text = _("Manage subscription"),
-                    callback = function()
-                        UI:close(dialog)
-                        require("ao3lib.ui.subscriptions").manage(owner, "User", user.username, user.pseud)
-                    end,
-                },
-            },
-            {
-                {
-                    text = _("Manage mute"),
-                    callback = require("ao3lib.ao3.network").wrap(function()
-                        require("ao3lib.ui.muted_users").manage(user.username, changed, dialog)
-                    end),
-                },
-            },
-            {
-                {
-                    text = _("Cancel"),
-                    callback = function()
-                        UI:close(dialog)
-                    end,
-                },
+                text = M.bookmarkLabel(Bookmarks.contains(user.username)),
+                callback = function()
+                    UI:close(dialog)
+                    M.toggle(user, changed)
+                end,
             },
         },
+        {
+            {
+                text = _("Manage subscription"),
+                callback = function()
+                    UI:close(dialog)
+                    require("ao3lib.ui.subscriptions").manage(owner, "User", user.username, user.pseud)
+                end,
+            },
+        },
+    }
+    local mutes = require("ao3lib.ui.muted_users")
+    local mute_label = mutes.label(user.username)
+    if mute_label then
+        buttons[#buttons + 1] = {
+            {
+                text = mute_label,
+                callback = require("ao3lib.ao3.network").wrap(function()
+                    mutes.manage(user.username, changed, dialog)
+                end),
+            },
+        }
+    end
+    buttons[#buttons + 1] = {
+        {
+            text = _("Cancel"),
+            callback = function()
+                UI:close(dialog)
+            end,
+        },
+    }
+    dialog = Buttons:new({
+        title = user.pseud ~= user.username and (user.pseud .. " (" .. user.username .. ")") or user.username,
+        buttons = buttons,
     })
     UI:show(dialog)
     return dialog
