@@ -59,6 +59,12 @@ local actions = {
     { "mute", "setMutedUser", "Other", true, confirm = true },
     { "comment", "commentOnWork", "Text", 12, comment = true },
 }
+local now = os.time()
+local real_time = os.time
+os.time = function(t)
+    if t then return real_time(t) end
+    return now
+end
 local limited = response(429, "", { ["retry-after"] = "75" })
 local cases = {
     { "login page", response(200, login), auth = true },
@@ -88,6 +94,7 @@ for _, action in ipairs(actions) do
         assert((result.auth_required == true) == (case.auth == true), label .. ": authentication")
         if case.retry then assert(result.retry_later, label .. ": missing backoff") end
         if case[2].status == 429 then
+            now = now + 75 -- independent actions run after the previous cooldown
             assert(result.status == 429 and result.response_headers["retry-after"] == "75", label)
         end
         local posts = 0

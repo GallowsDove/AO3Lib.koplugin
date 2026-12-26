@@ -57,6 +57,7 @@ function M.stream(partial, receive)
         return { success = false, error = _("EPUB download failed. Please try again later."), retry_later = true }
     end
     if not result.success then
+        if result.status == 429 then return result end -- Do not immediately try HTML during a cooldown.
         return {
             success = false,
             error = result.error,

@@ -42,6 +42,18 @@ function M.report()
         add(_("Updates: %1, %2 queued"), updates.busy() and _("Running") or _("Idle"), #updates.pending())
     end
 
+    local limit = require("ao3lib.ao3.rate_limit")
+    local state = limit.metrics()
+    section(_("AO3 rate limiting"))
+    add(_("HTTP 429 responses: %1"), state.responses)
+    add(_("Requests blocked locally: %1"), state.blocked)
+    if state.last then add(_("Last rate limit: %1"), os.date("%x %X", state.last)) end
+    if state.retry_at > os.time() then
+        add(_("Remaining: %1 (until %2)"), limit.remaining(state), os.date("%X", state.retry_at))
+    else
+        add(_("No active cooldown"))
+    end
+
     section(_("Bookshelf search"))
     local search = metrics("bookshelf.search")
     if search and search.searches > 0 then
@@ -112,7 +124,11 @@ function M.report()
     end
 
     section(_("About these measurements"))
-    add(_("Reopen to refresh. Counts cover this KOReader session in the main process."))
+    add(
+        _(
+            "Reopen to refresh. Rate-limit counts persist across sessions. Other counts cover this session in the main process."
+        )
+    )
     add(_("Search timing excludes native Bookshelf search. Text size excludes Lua overhead."))
     return table.concat(lines, "\n")
 end

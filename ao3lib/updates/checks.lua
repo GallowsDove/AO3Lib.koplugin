@@ -64,6 +64,7 @@ local function failure(message, result)
         error = tostring(message or _("Update failed.")),
         status = result and result.status,
         retry_later = result and result.retry_later,
+        retry_at = result and result.retry_at,
         unexpected_response = result and result.unexpected_response,
         response_headers = result and result.response_headers,
     }
@@ -423,6 +424,7 @@ function M.new(works, previous)
 end
 
 function Session:stop()
+    self.auto_resume = nil
     self.generation = self.generation + 1
     self.busy = false
     self.active_entry = nil
@@ -439,7 +441,7 @@ function Session:run(operation, targets, changed, schedule)
     self.generation = self.generation + 1
     local generation, index = self.generation, 0
     self.busy, self.operation, self.done, self.total = true, operation, 0, #targets
-    self.pause_reason, self.retry_at = nil, nil
+    self.pause_reason, self.retry_at, self.auto_resume = nil, nil, nil
     local unexpected = 0
     local function notify()
         if changed then changed(self) end
@@ -469,6 +471,17 @@ function Session:run(operation, targets, changed, schedule)
             return
         end
         if not ok then result = failure(result) end
+        -- Interactive native checks and queued EPUB transfers are outside
+        -- the persistent check service. Retry only an uncommitted item.
+        local limited = operation == "check" and result.failure or result
+        if limited and limited.status == 429 and limited.retry_at and not limited.downloaded then
+            index = index - 1
+            self.busy, self.auto_resume = false, true
+            self.retry_at, self.pause_reason = limited.retry_at, limited.error
+            notify()
+            schedule(math.max(1, self.retry_at - os.time()), step)
+            return
+        end
         if operation == "check" and ok then
             for key in pairs(entry) do
                 entry[key] = nil
@@ -516,6 +529,19 @@ function Session:run(operation, targets, changed, schedule)
         schedule(require("ao3lib.updates.pacing").delay(operation), step)
     end
     step = function()
+        if self.closed or self.generation ~= generation then return end
+        if self.auto_resume then
+            local limit = require("ao3lib.ao3.rate_limit").active()
+            if limit then self.retry_at = math.max(self.retry_at, limit.retry_at) end
+            local wait = self.retry_at - os.time()
+            if wait > 0 then
+                notify()
+                schedule(wait, step)
+                return
+            end
+            self.auto_resume, self.retry_at, self.pause_reason = nil, nil, nil
+            self.busy = true
+        end
         require("ao3lib.ao3.background").wrap(stepBody, {
             silent = true,
             detached = true,

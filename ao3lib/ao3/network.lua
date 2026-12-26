@@ -6,6 +6,11 @@ local Network = {}
 -- Defer the whole UI operation, including processing its return values.
 -- Retrying only a data-fetching method loses the caller's continuation.
 function Network.defer(callback)
+    local blocked = require("ao3lib.ao3.rate_limit").blocked()
+    if blocked then
+        require("ui/uimanager"):show(require("ui/widget/infomessage"):new({ text = blocked.error }))
+        return true
+    end
     if not NetworkMgr:isConnected() then
         NetworkMgr:runWhenConnected(function()
             Network.run(callback)

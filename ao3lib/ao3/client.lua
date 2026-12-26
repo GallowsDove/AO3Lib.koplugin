@@ -252,6 +252,7 @@ function AO3LibClient:getWorkMetadata(work_id)
                 or T(_("Failed to fetch work metadata. Status: %1"), request_result.status or _("unknown error")),
             status = request_result.status,
             retry_later = request_result.retry_later,
+            retry_at = request_result.retry_at,
             response_headers = request_result.response_headers,
         }
     end
@@ -1462,6 +1463,11 @@ local function notifyAccountCaches(method, ...)
 end
 
 local function observeSessionResult(name, result)
+    if not result.success and not Session.inWorker() and require("ao3lib.ao3.rate_limit").active() then
+        local menu = package.loaded["ao3lib.ui.menu"]
+        local window = menu and menu.menuWidget
+        if window and window.refreshLimit then window:refreshLimit() end
+    end
     if name == "getSessionStatus" then
         notifyAccountCaches("observeSession", result)
     elseif name == "startLoggedInSession" and result.success then
@@ -1476,6 +1482,8 @@ end
 -- unexpected server response unwind KOReader's event loop.
 for name, operation in pairs(AO3LibClient) do
     AO3LibClient[name] = function(...)
+        local blocked = require("ao3lib.ao3.rate_limit").blocked()
+        if blocked then return blocked end
         if name == "startLoggedInSession" or name == "endLoggedInSession" then notifyAccountCaches("invalidate") end
         local Background = require("ao3lib.ao3.background")
         if not Session.inWorker() and Background.available() then

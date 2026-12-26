@@ -3,6 +3,7 @@ local UI = require("ui/uimanager")
 local Menu = require("ui/widget/menu")
 local InfoMessage = require("ui/widget/infomessage")
 local TextViewer = require("ui/widget/textviewer")
+local Limit = require("ao3lib.ao3.rate_limit")
 local Network = require("ao3lib.ao3.network")
 local Updates = require("ao3lib.updates.checks")
 local Scope = require("ao3lib.ui.update_scope")
@@ -152,7 +153,7 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
     local function run(operation, targets, retry)
         if #targets == 0 or screen_closed then return end
         local revision = scope_revision
-        Network.run(function()
+        local function begin()
             if session.closed or session.busy or revision ~= scope_revision then return end
             local scoped = {}
             for __, entry in ipairs(targets) do
@@ -185,7 +186,10 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
                 end)
             end
             if not started and err then UI:show(InfoMessage:new({ text = err })) end
-        end)
+        end
+        -- The service can queue checks during a cooldown without asking for Wi-Fi.
+        if service and operation == "check" and Limit.active() then return begin() end
+        Network.run(begin)
     end
     local function toggle(entry)
         if not session.busy and eligible(entry) then
@@ -391,8 +395,10 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
         elseif loading then
             model.notice = _("Loading downloaded works…")
         elseif session.auto_resume then
+            local limit = Limit.active()
             model.notice = T(
-                _("Paused: AO3 rate limit. Checking will resume automatically at %1."),
+                _("Paused: AO3 rate limit. Resuming automatically in %1 at %2."),
+                Limit.remaining({ retry_at = session.retry_at, estimated = limit and limit.estimated }),
                 os.date("%X", session.retry_at)
             )
         elseif session.pause_reason then
@@ -591,7 +597,7 @@ local function openReview(fanfic, works, check_now, focused_work, on_close, nati
             release_awake()
             release_awake = nil
         end
-        if session.busy and session.operation == "update" then session:stop() end
+        if (session.busy or session.auto_resume) and session.operation == "update" then session:stop() end
         if native_only then
             session.closed = true
             session:stop()

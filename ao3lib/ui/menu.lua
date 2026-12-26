@@ -1,3 +1,4 @@
+local Limit = require("ao3lib.ao3.rate_limit")
 local Network = require("ao3lib.ao3.network")
 local Menu = require("ui/widget/menu")
 local _ = require("gettext")
@@ -17,11 +18,63 @@ local FanficMenuWidget = Menu:extend(require("ao3lib.ui.widgets").menu({
     lock_return = false,
 }))
 
+-- Refresh on navigation and once at expiry, without a ticking e-ink timer.
+local function cancelExpiry(window)
+    if window.limit_timer and UIManager.unschedule then UIManager:unschedule(window.limit_timer) end
+    window.limit_timer = nil
+end
+
+function FanficMenuWidget:refreshLimit()
+    if not self.root_items then return end
+    local state = Limit.active()
+    if not state and not self.limit_row then return end
+    cancelExpiry(self)
+    if self.limit_row then
+        for i, item in ipairs(self.root_items) do
+            if item == self.limit_row then
+                table.remove(self.root_items, i)
+                break
+            end
+        end
+        self.limit_row = nil
+    end
+    if state then
+        self.limit_row = {
+            text = T(
+                state.estimated and _("AO3 paused until about %1") or _("AO3 paused until %1"),
+                os.date("%X", state.retry_at)
+            ),
+            callback = function()
+                local current = Limit.active()
+                if current then UIManager:show(InfoMessage:new({ text = Limit.message(current) })) end
+                self:refreshLimit()
+            end,
+        }
+        table.insert(self.root_items, self.limit_row)
+        local function expire()
+            if self.limit_timer == expire then self:refreshLimit() end
+        end
+        self.limit_timer = expire
+        UIManager:scheduleIn(math.max(1, state.retry_at - os.time()), expire)
+    end
+    if self.item_table == self.root_items then
+        self:updateItems()
+        UIManager:setDirty(self, "ui")
+    end
+end
+
+function FanficMenuWidget:onCloseWidget()
+    cancelExpiry(self)
+    self.root_items = nil
+    if Menu.onCloseWidget then return Menu.onCloseWidget(self) end
+end
+
 -- Menu action on return-arrow tap (go to one-level upper catalog)
 function FanficMenuWidget:onReturn()
     self.lock_return = false
     local path = self.paths[#self.paths]
     if path then
+        if path.items == self.root_items then self:refreshLimit() end
         if path.onReturn then pcall(path.onReturn) end
         self:switchItemTable(path.title, path.items, -1, -1, path.subtitle)
         self.title = path.title
@@ -106,6 +159,8 @@ function FanficMenu:show(fanfic)
     })
 
     local window = self.menuWidget
+    window.root_items = window.item_table
+    window:refreshLimit()
     require("ao3lib.ui.navigation").bind(fanfic, window, {
         root = function()
             return #(window.paths or {}) == 0
@@ -114,6 +169,7 @@ function FanficMenu:show(fanfic)
             return window:onReturn()
         end,
         resume = function()
+            window:refreshLimit()
             if not self.refreshBookmarkedUsers then return end
             local title = _("Bookmarked users")
             if window.title == title then

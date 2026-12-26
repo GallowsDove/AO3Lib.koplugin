@@ -22,16 +22,26 @@ assert(H.parses == before)
 enqueue(response(500, "error"))
 fails(Client:searchByTag("tag", "title"), "500")
 local search_start = #calls
-H.translations["AO3 is rate-limiting requests (HTTP 429). Retry after %1 seconds."] = "Zkuste to za %1 sekund."
+local now = os.time()
+local real_time = os.time
+os.time = function(t)
+    if t then return real_time(t) end
+    return now
+end
+H.translations["%1 min %2 sec"] = "%1 minut %2 sekund"
 enqueue(response(429, "rate limit", { ["retry-after"] = "120" }))
-fails(Client:searchByParameters({ ["work_search[title]"] = "Story" }, 1), "Zkuste to za 120 sekund.")
+fails(Client:searchByParameters({ ["work_search[title]"] = "Story" }, 1), "2 minut 0 sekund")
 H.translations = {}
+fails(Client:commentOnWork("test", 42), "429")
+assert(require("ao3lib.ao3.rate_limit").metrics().blocked == 1)
+now = now + 120
 assert(
     #calls == search_start + 1 and calls[#calls].url:find("/works/search?", 1, true),
     "A rate-limited filter search must not issue extra requests"
 )
 enqueue(response(429, "rate limit"))
 fails(Client:searchForUsers("Writer"), "429")
+now = now + 120
 enqueue(response(404, "not found"))
 fails(Client:getUserData("Writer", "Writer"), "not found")
 enqueue({ throw = true })
@@ -63,9 +73,11 @@ local limited = Client:getWorkMetadata("123")
 assert(
     not limited.success
         and limited.status == 429
+        and limited.retry_at == now + 120
         and limited.retry_later
         and limited.response_headers["retry-after"] == "120"
 )
+now = now + 120
 enqueue(response(404, "missing work"))
 local missing = Client:getWorkMetadata("123")
 assert(not missing.success and missing.status == 404 and not missing.retry_later)

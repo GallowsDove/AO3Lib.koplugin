@@ -1,6 +1,7 @@
 local T = require("ffi/util").template
 local _ = require("gettext")
 local logger = require("ao3lib.core.logger")
+local Limit = require("ao3lib.ao3.rate_limit")
 local M = {}
 
 local function failure(status, headers, message)
@@ -13,14 +14,7 @@ local function failure(status, headers, message)
     }
 end
 
-local function statusError(status, headers)
-    if status == 429 then
-        local delay = tostring(headers["retry-after"] or headers["Retry-After"] or "")
-        if delay:match("^%d+$") then
-            return T(_("AO3 is rate-limiting requests (HTTP 429). Retry after %1 seconds."), delay)
-        end
-        return _("AO3 is rate-limiting requests (HTTP 429). Please try again later.")
-    end
+local function statusError(status)
     if status == 503 then
         return _("AO3 is temporarily unavailable or under maintenance (HTTP 503). Please try again later.")
     end
@@ -55,8 +49,11 @@ function M.request(request, handler, retries)
     local method = request.method or "GET"
     local attempts = method == "GET" and not request.stream and math.max(1, math.min(retries or 1, 3)) or 1
     for redirect = 0, 5 do
+        local external_image = request.image_origin and target:match("^https?://([^/]+)") ~= request.image_origin
         local result, chunks, prefix
         for attempt = 1, attempts do
+            local blocked = Limit.blocked()
+            if blocked then return blocked end
             chunks, prefix = {}, ""
             local received, sink_error = 0, nil
             request.headers = request.headers or handler.getDefaultHeaders()
@@ -160,6 +157,7 @@ function M.request(request, handler, retries)
                 unavailable.retry_later = true
                 return unavailable
             end
+            if status < 300 and not external_image then Limit.success() end
             -- Buffered callers can use the validated body directly.
             if not request.sink then
                 result.success = true
@@ -173,7 +171,8 @@ function M.request(request, handler, retries)
             result.success = true
             return result
         else
-            return failure(status, headers, statusError(status, headers))
+            if status == 429 and not external_image then return Limit.received(headers) end
+            return failure(status, headers, statusError(status))
         end
     end
 end

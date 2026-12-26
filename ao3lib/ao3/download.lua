@@ -28,6 +28,8 @@ local function fromHTML(source, partial, progress)
         local chunks, size = {}, 0
         local result = Http.request({
             url = url,
+            -- An embedded illustration can live on an unrelated server.
+            image_origin = is_image and source.html_link:match("^https?://([^/]+)") or nil,
             download_timeout = not is_image,
             sink = function(chunk)
                 if chunk then

@@ -1,5 +1,6 @@
 -- In-flight checks must survive suspend and stale worker completions.
 dofile("tests/support/i18n.lua")
+package.loaded.logger = {}
 package.path = "./?.lua;" .. package.path
 local copy = require("ao3lib.core.table").deepCopy
 local jobs, workers, saved, notifications = {}, {}, nil, {}
@@ -135,7 +136,12 @@ local now = os.time()
 os.time = function()
     return now
 end
-assert(session.auto_resume and #S.pending() == 2 and #saved.pending == 2)
+assert(session.auto_resume and #S.pending() == 2 and #saved.pending == 2 and saved.auto_resume)
+-- Another operation extends the shared deadline before the queue wakes.
+local shared = require("ao3lib.ao3.rate_limit").received({ ["retry-after"] = "130" })
+now = session.retry_at
+tick()
+assert(not S.busy() and #workers == 5 and #S.pending() == 2 and session.retry_at == shared.retry_at)
 now = session.retry_at
 tick()
 tick()

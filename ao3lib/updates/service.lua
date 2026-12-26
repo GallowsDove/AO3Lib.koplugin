@@ -1,5 +1,6 @@
 local T = require("ffi/util").template
 local Updates = require("ao3lib.updates.checks")
+local Limit = require("ao3lib.ao3.rate_limit")
 local Store = require("ao3lib.updates.store")
 local M = {}
 local UI = require("ui/uimanager")
@@ -69,6 +70,7 @@ local function snapshot()
         operation = "check",
         pause_reason = session.pause_reason,
         retry_at = session.retry_at,
+        auto_resume = session.operation == "check" and session.auto_resume,
         explicit_stop = explicit_stop,
         done = session.done or 0,
         total = session.total or 0,
@@ -191,6 +193,10 @@ local function persistResumeState()
     -- for ambiguous queues and only ever resume them as metadata checks.
     session.operation = "check"
     explicit_stop = state.explicit_stop or state.operation == "update"
+    if not explicit_stop and state.auto_resume and session.retry_at and #queue > 0 then
+        session.auto_resume = true
+        session.pause_reason = state.pause_reason
+    end
     session.done = state.done or 0
     session.total = state.total or 0
     notification_sent = #queue == 0
@@ -215,6 +221,17 @@ local function startNext()
         checkpoint()
         notify()
         return
+    end
+    -- Another worker may have received a 429 while this queue was between
+    -- checks. Re-read the shared deadline on wake, before requesting Wi-Fi.
+    local limit = Limit.active()
+    if limit and (not session.auto_resume or limit.retry_at > session.retry_at) then
+        cancelTimer()
+        session.retry_at = math.max(session.retry_at or 0, limit.retry_at)
+        session.auto_resume = true
+        session.pause_reason = Limit.message(limit)
+        checkpoint()
+        notify()
     end
     if session.auto_resume then
         local remaining = session.retry_at - os.time()
@@ -296,7 +313,12 @@ local function startNext()
                 notify()
                 return
             end
-            if (not ok or not result or result.status == "error") and not connected() then
+            local failure = ok and result and result.failure
+            if
+                (not ok or not result or result.status == "error")
+                and not (failure and failure.status == 429)
+                and not connected()
+            then
                 requeueActive()
                 running = false
                 session.busy = false
@@ -306,17 +328,14 @@ local function startNext()
                 return
             end
             -- A throttled check has no result yet, even on the last work.
-            local failure = ok and result and result.failure
             if failure and failure.status == 429 then
-                local headers = failure.response_headers or {}
-                local delay = tonumber(headers["retry-after"] or headers["Retry-After"])
-                if not delay or delay <= 0 then delay = 60 end
+                local now = os.time()
+                local deadline = failure.retry_at or now + (Limit.delay(failure.response_headers, now) or 60)
                 requeueActive()
                 running = false
                 session.busy = false
                 session.pause_reason = result.error or "AO3 rate limit reached."
-                session.retry_at = os.time()
-                    + math.max(math.ceil(delay), require("ao3lib.updates.pacing").delay("check"))
+                session.retry_at = math.max(deadline, now + require("ao3lib.updates.pacing").delay("check"))
                 session.auto_resume = true
                 checkpoint()
                 startNext()
@@ -539,6 +558,7 @@ function M.flush()
     end
     return ok, err
 end
+if session.auto_resume then startNext() end
 local overlay_ok, overlay_err = pcall(function()
     require("ao3lib.ui.update_overlay").attach(M)
 end)

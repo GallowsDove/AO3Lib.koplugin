@@ -17,6 +17,11 @@ local function read(path)
 end
 
 write(destination, "original")
+local limited, fallback = DownloadFile.stream(destination .. ".limit", function()
+    return { success = false, status = 429, retry_at = 12345 }
+end)
+assert(limited.retry_at == 12345 and not fallback)
+os.remove(destination .. ".limit")
 local partial
 local ok = pcall(DownloadFile.write, destination, true, nil, nil, function(path)
     partial = path
