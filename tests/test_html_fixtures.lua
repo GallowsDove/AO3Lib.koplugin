@@ -151,11 +151,33 @@ do
     assert(same(Work.parseTagWorks(Parser.parseHTML(hidden), 1), actual))
 end
 
+-- The scan must check the opening tag of a retained section as well as
+-- nested and void elements. Quoted '>' requires KOReader's escaping pass.
+do
+    local function scan(markup)
+        local selected, _, _, checked = Listing.extract(markup, "works")
+        assert(selected)
+        local root, fast = Listing.parse(selected, checked)
+        return root, fast, checked
+    end
+
+    local _, fast, checked = scan(body:gsub('alt="Restricted"', [[alt='a=b "quoted"']]))
+    assert(checked and fast)
+    for _, tag in ipairs({ "h3", "a", "img" }) do
+        for _, quote in ipairs({ "'", '"' }) do
+            local markup = body:gsub("<" .. tag .. " ", "<" .. tag .. " data-test=" .. quote .. "a > b" .. quote .. " ")
+            local root, quick, safe = scan(markup)
+            assert(not safe and not quick and root:select(tag)[1].attributes["data-test"] == "a > b")
+        end
+    end
+    assert(not Listing.extract(body:gsub('alt="Restricted"', 'alt="a < b"'), "works"))
+end
+
 local original_opts = htmlparser_opts
 local html, fast = Listing.parse([[<a title="a > b">text</a>]])
 assert(not fast and html:select("a")[1].attributes.title == "a > b")
 htmlparser_opts = { keep_comments = true }
-local _, custom_fast = Listing.parse(reduced)
+local _, custom_fast = Listing.parse(reduced, true)
 assert(not custom_fast and htmlparser_opts.keep_comments)
 htmlparser_opts = original_opts
 local parser = require("htmlparser")

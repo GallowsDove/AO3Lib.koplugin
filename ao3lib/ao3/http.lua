@@ -238,9 +238,9 @@ function M.getHTML(handler, url, options)
     end
     local listing = options and options.listing
     local sections = listing and require("ao3lib.ao3.listing_html")
-    local reduced, reason, tag_count
+    local reduced, reason, tag_count, attributes_checked
     if sections then
-        reduced, reason, tag_count = sections.extract(body, listing)
+        reduced, reason, tag_count, attributes_checked = sections.extract(body, listing)
     end
     -- Identity always comes from the original navigation, never a link
     -- inside the reduced form. Include this work in selection timing.
@@ -250,7 +250,7 @@ function M.getHTML(handler, url, options)
     local parsing = started and logger.nowMs()
     local root, fast
     if reduced then
-        root, fast = sections.parse(input)
+        root, fast = sections.parse(input, attributes_checked)
         if tag_count and tag_count > 0 then root.compact_tags = true end
     else
         root = require("htmlparser").parse(input)

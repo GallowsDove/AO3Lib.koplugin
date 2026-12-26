@@ -85,6 +85,21 @@ local function tagRun(html, start)
     return pos, '<li class="' .. class .. '" data-ao3lib-tags="1">' .. table.concat(labels, "\n") .. "</li>", #labels
 end
 
+-- The scanner already rejects '<' inside a tag. A '>' inside a quoted
+-- value would truncate the tag, leaving an unmatched opening quote.
+local function completeAttributes(tag)
+    local pos = 1
+    while true do
+        local eq = tag:find("=", pos, true)
+        if not eq then return true end
+        local quote = tag:sub(eq + 1, eq + 1)
+        if quote ~= '"' and quote ~= "'" then return false end
+        local last = tag:find(quote, eq + 2, true)
+        if not last then return false end
+        pos = last + 1
+    end
+end
+
 function M.extract(html, mode)
     local control = controls[mode]
     local fragments = control or mode == "profile" or mode == "collection" or mode == "comments"
@@ -118,6 +133,7 @@ function M.extract(html, mode)
     local compact = mode == "works" and not html:find("data-ao3lib-tags", 1, true)
     local tags_depth, list_resume
     local tag_count = 0
+    local attributes_checked = true
     local section, primary, counts, comments, has_main
     local chapters, discard, resume, workskin, thread
     local pos = 1
@@ -136,7 +152,7 @@ function M.extract(html, mode)
                 return nil, "missing_counts"
             end
             parts[#parts + 1] = "</div>"
-            return table.concat(parts)
+            return table.concat(parts), nil, nil, attributes_checked
         end
         while tags_depth == #stack and html:sub(start, start + 3) == "<li " do
             local next_pos, group, count = tagRun(html, start)
@@ -157,6 +173,7 @@ function M.extract(html, mode)
             if main or capture then return nil, "unexpected_markup" end
             last = start
         elseif raw[name] then
+            if capture then attributes_checked = false end
             local _, finish = html:find("</" .. name .. "%s*>", last + 1)
             if not finish then return nil, "unclosed_raw" end
             last = finish
@@ -234,7 +251,7 @@ function M.extract(html, mode)
                 -- Series details can include nested lists and arbitrary notes.
                 if mode == "series" then return html:sub(main, last) end
                 parts[#parts + 1] = "</div>"
-                return table.concat(parts), nil, tag_count
+                return table.concat(parts), nil, tag_count, attributes_checked
             end
             if #stack == depth then
                 local fragment = html:sub(list_resume or capture, last)
@@ -291,15 +308,21 @@ function M.extract(html, mode)
                 capture, depth = start, #stack
             end
         end
+        if attributes_checked and capture and closing == "" then
+            attributes_checked = completeAttributes(html:sub(start, last))
+        end
         pos = last + 1
     end
 end
 
 -- KOReader normally escapes angle brackets in attribute values by walking
 -- every byte of every tag. Only bypass that pass for checked fragments.
-function M.parse(input)
+function M.parse(input, attributes_checked)
     local parser = require("htmlparser")
-    if rawget(_G, "htmlparser_opts") ~= nil or input:find('=%s*"[^"]*[<>]') or input:find("=%s*'[^']*[<>]") then
+    if
+        rawget(_G, "htmlparser_opts") ~= nil
+        or (attributes_checked ~= true and (input:find('=%s*"[^"]*[<>]') or input:find("=%s*'[^']*[<>]")))
+    then
         return parser.parse(input), false
     end
     -- The parser reads this option synchronously. Restore it even on errors.
