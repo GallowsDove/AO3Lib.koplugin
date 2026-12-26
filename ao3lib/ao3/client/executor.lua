@@ -24,6 +24,10 @@ local function observeSessionResult(name, result)
         local window = menu and menu.menuWidget
         if window and window.refreshLimit then window:refreshLimit() end
     end
+    if result.success and (name == "startLoggedInSession" or name == "endLoggedInSession") then
+        local subscriptions = package.loaded["ao3lib.ui.subscriptions"]
+        if subscriptions then subscriptions.changed() end
+    end
     if name == "getSessionStatus" then
         notifyAccountCaches("observeSession", result)
     elseif name == "startLoggedInSession" and result.success then

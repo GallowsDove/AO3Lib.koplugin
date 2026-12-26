@@ -6,6 +6,15 @@ local Info = require("ui/widget/infomessage")
 local Buttons = require("ui/widget/buttondialog")
 local _ = require("gettext")
 local M = {}
+-- Each retained list tracks the last successful load for its own filter.
+local revisions = { All = 0, User = 0, Series = 0, Work = 0 }
+function M.changed(kind)
+    revisions.All = revisions.All + 1
+    for filter in pairs(revisions) do
+        if not kind or filter == kind then revisions[filter] = revisions.All end
+    end
+end
+
 local function failure(result)
     if result.success then return false end
     UI:show(Info:new({ text = result.error or _("Could not update subscriptions.") }))
@@ -61,6 +70,7 @@ function M.confirm(kind, state, title, remember)
             if not failure(result) then return result end
         end,
         done = function(result)
+            M.changed(kind)
             if remember then remember(result.subscription_id) end
             UI:show(Info:new({ text = unsubscribe and _("Unsubscribed.") or _("Subscribed.") }))
         end,
@@ -111,7 +121,7 @@ function M.show(owner)
     end) then return end
     local Client = require("ao3lib.ao3.client")
     local page, kind = 1, nil
-    local window
+    local window, loaded_revision
     local load
     local function open(item)
         if item.kind == "User" then
@@ -137,6 +147,7 @@ function M.show(owner)
                 return not failure(Client:deleteSubscription(item.subscription_id))
             end,
             done = function()
+                M.changed(item.kind ~= "Unavailable" and item.kind or nil)
                 load(page, kind)
             end,
         })
@@ -180,13 +191,14 @@ function M.show(owner)
         UI:show(dialog)
     end
     load = function(requested, requested_kind)
+        local revision = revisions[requested_kind or "All"]
         local result = Client:getSubscriptions(requested, requested_kind)
         if window and not window._ao3_navigation then return end
         if failure(result) then return end
         -- Keep the filter and visible position when returning from an item.
         local visible_page = window and requested == page and requested_kind == kind and window.page or 1
         -- Keep the current page intact when a refresh or page request fails.
-        page, kind = requested, requested_kind
+        page, kind, loaded_revision = requested, requested_kind, revision
         local labels = { Work = _("Works"), Series = _("Series"), User = _("Authors") }
         local items = {
             { text = Widgets.dialog(T(_("Type: %1"), labels[kind] or _("All"))), callback = filter },
@@ -249,12 +261,17 @@ function M.show(owner)
             }))
             require("ao3lib.ui.navigation").bind(owner, window, {
                 resume = function()
+                    if loaded_revision == revisions[kind or "All"] then return end
                     -- Navigation resumes the parent before closing its child.
                     -- Start after that close so background requests anchor to
                     -- the subscription list rather than the departing page.
                     UI:nextTick(Network.wrap(function()
                         local frames = owner._ao3_navigation or {}
-                        if window._ao3_navigation and frames[#frames] == window._ao3_navigation then
+                        if
+                            loaded_revision ~= revisions[kind or "All"]
+                            and window._ao3_navigation
+                            and frames[#frames] == window._ao3_navigation
+                        then
                             load(page, kind)
                         end
                     end))

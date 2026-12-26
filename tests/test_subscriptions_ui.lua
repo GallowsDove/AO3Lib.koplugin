@@ -109,8 +109,7 @@ assert(shown.text == "Maintenance" and mutations == 2)
 print(
     "PASS: subscription list, profile navigation, unsubscribe confirmation, pagination, filters, failure retention and explicit author action"
 )
--- Returning from a subscribed item's screen must reload the retained list,
--- whether Back comes from the header or PocketBook's physical button.
+-- The successful author change above does not affect the Series filter.
 local Nav = require("ao3lib.ui.navigation")
 local ticks = {}
 UI.nextTick = function(_, fn)
@@ -145,6 +144,28 @@ for _, back in ipairs({ "onClose", "onCloseWithKey" }) do
     Nav.bind(owner, child)
     window.page = 3
     local before = #requests
+    local rows = window.item_table
+    child[back](child)
+    assert(#requests == before and #ticks == 0 and updates == 0)
+    assert(window.item_table == rows and window.page == 3)
+end
+Client.setSubscription = function(_, kind)
+    assert(kind == "Series")
+    return { success = not fail, error = "Offline" }
+end
+local function changeSeries()
+    local prompt = S.confirm("Series", { target_id = "17", subscription_id = "9" }, "Series")
+    prompt.buttons[1][2].callback()
+end
+for _, back in ipairs({ "onClose", "onCloseWithKey" }) do
+    local child = {
+        onClose = function(self)
+            UI:close(self)
+        end,
+    }
+    Nav.bind(owner, child)
+    local before = #requests
+    changeSeries()
     child[back](child)
     assert(#requests == before, "Refresh must wait until the child is closed")
     tick()
@@ -162,21 +183,34 @@ local function leaveChild()
     Nav.bind(owner, child)
     child:onCloseWithKey()
 end
+fail = true
+changeSeries()
+leaveChild()
+assert(#ticks == 0, "A failed mutation must not schedule a refresh")
+fail = false
 empty = true
+changeSeries()
 leaveChild()
 tick()
 assert(window.item_table[3].text == "No subscriptions on this page.")
 old = window.item_table
+changeSeries()
 fail = true
 leaveChild()
 tick()
 assert(window.item_table == old and shown.text == "Maintenance")
 fail = false
 leaveChild()
+tick()
+assert(window.item_table ~= old, "A failed refresh remains pending")
+leaveChild()
+assert(#ticks == 0)
+S.changed() -- Account switch invalidates all filters.
+leaveChild()
 local before = #requests
 Nav.closeAll(owner)
 tick()
 assert(#requests == before)
 print(
-    "PASS: header and hardware Back refresh subscriptions after closing the child; filter/position retained; removed items disappear; outages and closed lists are safe"
+    "PASS: header and hardware Back refresh subscriptions only after relevant changes; filter/position retained; removed items disappear; outages and closed lists are safe"
 )

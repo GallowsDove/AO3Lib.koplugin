@@ -69,6 +69,7 @@ function M.subscribe(work, context)
             message(result.error)
             return
         end
+        require("ao3lib.ui.subscriptions").changed("Work")
         id = result.subscription_id
     end
     remember(id)
