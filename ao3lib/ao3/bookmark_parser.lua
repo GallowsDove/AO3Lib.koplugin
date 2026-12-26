@@ -87,6 +87,25 @@ local function parseForm(form)
     }
 end
 
+function M.credentials(root, action)
+    local form = root:select("#bookmark-form > form")[1]
+    if not form or (form.attributes.action or ""):gsub("/$", "") ~= action then return end
+    local token, pseud
+    for _, input in ipairs(form:select("input")) do
+        local attrs = input.attributes
+        if attrs.name == "authenticity_token" then token = attrs.value end
+        if attrs.name == "bookmark[pseud_id]" then pseud = attrs.value end
+    end
+    for _, select in ipairs(form:select("select")) do
+        if select.attributes.name == "bookmark[pseud_id]" then
+            for _, option in ipairs(select:select("option")) do
+                if option.attributes.selected ~= nil then pseud = option.attributes.value end
+            end
+        end
+    end
+    return token, pseud and pseud:match("^%d+$")
+end
+
 function M.parseUsersWorkBookmark(root)
     return parseForm(root:select("#bookmark-form > form")[1])
 end

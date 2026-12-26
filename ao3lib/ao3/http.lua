@@ -262,6 +262,10 @@ function M.getHTML(handler, url, options)
             reason or "none"
         )
     end
+    if options and options.identity then
+        local username = require("ao3lib.ao3.user_parser").parseIdentity(body)
+        return result, root, username
+    end
     return result, root
 end
 

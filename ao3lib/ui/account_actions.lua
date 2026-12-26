@@ -91,7 +91,8 @@ function M.bookmark(target, context)
                 values.collections,
                 values.private,
                 values.rec,
-                context.kind
+                context.kind,
+                result.form_state
             )
             if not saved.success then
                 message(saved.error or _("Could not save bookmark."))
@@ -102,7 +103,7 @@ function M.bookmark(target, context)
             return true
         end,
         delete_dialog_callback = function()
-            local deleted = Client:deleteBookmark(current.bookmarkID)
+            local deleted = Client:deleteBookmark(current.bookmarkID, result.form_state)
             if not deleted.success then
                 message(deleted.error or _("Could not delete bookmark."))
                 return false

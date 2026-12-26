@@ -32,23 +32,30 @@ function M:getSeriesBookmarks(id, page)
     return getBookmarkEntries("series", id, page)
 end
 
+local function bookmarkPath(kind, target, id)
+    if id then return "/bookmarks/" .. id end
+    return (kind == "series" and "/series/" or "/works/") .. target .. "/bookmarks"
+end
+
+local function editor(client, root, username, kind, target, id, data)
+    local path = bookmarkPath(kind, target, id)
+    local token, pseud = BookmarkParser.credentials(root, path)
+    local state = Shared.formState(username, path, token)
+    if not username then
+        local status = Shared.requireLogin(client:getSessionStatus(), _("Please sign in to manage bookmarks."))
+        if not status.success then return status end
+        state.username = status.username
+    end
+    state.pseud_id = pseud
+    return { success = true, bookmark_data = data, bookmark_id = id, form_state = state }
+end
+
 function M:getUsersWorkBookmark(work_id)
-    logger.dbg("AO3Lib.koplugin: Fetching bookmark for work. Work ID: " .. tostring(work_id))
-
-    local login_status = Shared.checkedLogin(self, _("User must be logged in to fetch bookmarks."))
-    if not login_status.success then return login_status end
-
+    if not tostring(work_id):match("^%d+$") then return { success = false, error = _("Invalid work ID.") } end
     local url = T("%1/works/%2/bookmarks", Shared.getAO3URL(), work_id)
 
-    local result, root = Http.getHTML(Session, url)
-
-    if not result.success then
-        return {
-            success = false,
-            error = result.error or T(_("Failed to fetch bookmark. Status: %1"), result.status or _("unknown error")),
-        }
-    end
-
+    local result, root = Http.getHTML(Session, url, { require_login = true })
+    if not result.success then return result end
     local href, bookmark_id = BookmarkParser.formLink(root, work_id)
     if not href then
         return {
@@ -57,48 +64,39 @@ function M:getUsersWorkBookmark(work_id)
         }
     end
 
-    local bookmark_form_url = Shared.getAO3URL() .. href
-    local result, root = Http.getHTML(Session, bookmark_form_url)
-
-    if not result.success then
-        return {
-            success = false,
-            error = result.error
-                or T(_("Failed to fetch bookmark form. Status: %1"), result.status or _("unknown error")),
-        }
-    end
-
-    local bookmark_data = BookmarkParser.parseUsersWorkBookmark(root)
-
-    return {
-        success = true,
-        bookmark_data = bookmark_data,
-        bookmark_id = bookmark_id,
-    }
+    local fetched, form, username =
+        Http.getHTML(Session, Shared.getAO3URL() .. href, { require_login = true, identity = true })
+    if not fetched.success then return fetched end
+    return editor(self, form, username, "work", work_id, bookmark_id, BookmarkParser.parseUsersWorkBookmark(form))
 end
 
 function M:getUsersSeriesBookmark(series_id)
     if not tostring(series_id or ""):match("^%d+$") then return { success = false, error = _("Invalid series ID.") } end
-    local status = Shared.requireLogin(self:getSessionStatus(true), _("Please sign in to manage bookmarks."))
-    if not status.success then return status end
-    local result, root = Http.getHTML(Session, Shared.getAO3URL() .. "/series/" .. series_id)
-    if not result.success then return { success = false, error = result.error } end
-
+    local result, root, username =
+        Http.getHTML(Session, Shared.getAO3URL() .. "/series/" .. series_id, { require_login = true, identity = true })
+    if not result.success then return result end
     local bookmark_data, bookmark_id = BookmarkParser.parseSeriesBookmark(root, series_id)
     if not bookmark_data then
         return { success = false, error = _("AO3 did not return a valid series bookmark form.") }
     end
-    return { success = true, bookmark_id = bookmark_id, bookmark_data = bookmark_data }
+    return editor(self, root, username, "series", series_id, bookmark_id, bookmark_data)
 end
 
-function M:updateBookmark(work_id, bookmark_id, notes, tags, collections, private, rec, kind)
+function M:updateBookmark(work_id, bookmark_id, notes, tags, collections, private, rec, kind, state)
     logger.dbg("AO3Lib.koplugin: Updating bookmark. Work ID: " .. tostring(work_id))
 
-    local login_status, authenticity_token =
-        Shared.authenticatedForm(self, _("User must be logged in to edit bookmarks."))
+    local path = bookmarkPath(kind, work_id, bookmark_id)
+    local login_status, authenticity_token, reused = Shared.authenticatedForm(
+        self,
+        _("User must be logged in to edit bookmarks."),
+        nil,
+        state and state.username,
+        state,
+        path
+    )
     if not login_status.success then return login_status end
 
-    local url
+    local url = Shared.getAO3URL() .. path
     local form_data = {
         ["authenticity_token"] = authenticity_token,
         ["bookmark[bookmarker_notes]"] = notes or "",
@@ -109,23 +107,18 @@ function M:updateBookmark(work_id, bookmark_id, notes, tags, collections, privat
     }
 
     if bookmark_id then
-        url = T("%1/bookmarks/%2", Shared.getAO3URL(), bookmark_id)
         form_data["_method"] = "put"
         form_data["commit"] = "Update"
     else
-        url = T("%1/%2/%3/bookmarks", Shared.getAO3URL(), kind == "series" and "series" or "works", work_id)
         form_data["commit"] = "Create"
 
-        local pseud_result = self:getAccountPseudID(login_status.username)
-
-        if not pseud_result.success then
-            return {
-                success = false,
-                error = T(_("Error: %1"), pseud_result.error),
-            }
+        local pseud = reused and state.pseud_id
+        if not pseud then
+            local result = self:getAccountPseudID(login_status.username)
+            if not result.success then return result end
+            pseud = result.pseud_id
         end
-
-        form_data["bookmark[pseud_id]"] = tostring(pseud_result.pseud_id)
+        form_data["bookmark[pseud_id]"] = tostring(pseud)
     end
 
     local headers = Session.getDefaultHeaders()
@@ -162,11 +155,17 @@ function M:updateBookmark(work_id, bookmark_id, notes, tags, collections, privat
     }
 end
 
-function M:deleteBookmark(bookmark_id)
+function M:deleteBookmark(bookmark_id, state)
     logger.dbg("AO3Lib.koplugin: Deleting bookmark. Bookmark ID: " .. tostring(bookmark_id))
 
-    local login_status, authenticity_token =
-        Shared.authenticatedForm(self, _("User must be logged in to delete bookmarks."))
+    local login_status, authenticity_token = Shared.authenticatedForm(
+        self,
+        _("User must be logged in to delete bookmarks."),
+        nil,
+        state and state.username,
+        state,
+        "delete"
+    )
     if not login_status.success then return login_status end
 
     local url = T("%1/bookmarks/%2", Shared.getAO3URL(), bookmark_id)

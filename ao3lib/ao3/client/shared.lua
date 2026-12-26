@@ -50,8 +50,31 @@ local function checkedLogin(client, message, expected_user)
     return requireLogin(status, message)
 end
 
-local function authenticatedForm(client, message, token_error, expected_user)
-    local status = checkedLogin(client, message, expected_user)
+-- Keep form credentials out of persisted work metadata. Only navigation
+-- from the form page itself can authorize skipping the next login check.
+local function formState(username, action, token)
+    local state = { domain = getAO3URL(), username = username, action = action }
+    if username then
+        Session.rememberStatus({ success = true, logged_in = true, username = username })
+        state.revision = Session.statusRevision()
+        state.token = token
+    end
+    return state
+end
+
+local function authenticatedForm(client, message, token_error, expected_user, state, action)
+    if state and state.domain ~= getAO3URL() then
+        return { success = false, error = _("The AO3 domain changed. Please reopen the menu.") }
+    end
+    local status
+    if state and state.revision == Session.statusRevision() and state.username == expected_user then
+        status = Session.cachedStatus()
+        if status and status.username ~= expected_user then status = nil end
+        if status and state.action == action and state.token and state.token ~= "" then
+            return status, state.token, true
+        end
+    end
+    status = status or checkedLogin(client, message, expected_user)
     if not status.success then return status end
     local token = requireToken(client, token_error)
     if not token.success then return token end
@@ -89,6 +112,7 @@ return {
     requireToken = requireToken,
     requireLogin = requireLogin,
     checkedLogin = checkedLogin,
+    formState = formState,
     authenticatedForm = authenticatedForm,
     postAccountForm = postAccountForm,
 }

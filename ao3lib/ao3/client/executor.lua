@@ -69,11 +69,18 @@ local function runWorker(client, Background, operation, name, payload, ...)
     if not packet then
         return { success = false, unexpected_response = true, error = err or _("AO3 request failed.") }
     end
+    -- A worker may have observed several cookie rotations. Its local
+    -- revision only becomes valid once the parent publishes that identity.
+    local form = type(packet.result) == "table" and packet.result.form_state
+    if form then form.revision = nil end
     if domain == getAO3URL() and revision == Session.statusRevision() then
         local discard_cookies = packet.cookies and Background.isDetached()
         if packet.cookies and not discard_cookies then Session.saveCookies(packet.cookies) end
         if not discard_cookies or packet.status_change == false then
             Session.applyStatus(packet.status_change, revision)
+            if form and packet.status_change and packet.status_change.username == form.username then
+                form.revision = Session.statusRevision()
+            end
         end
     end
     local result = packet.result
