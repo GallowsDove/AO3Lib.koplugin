@@ -30,7 +30,7 @@ function M.subscribe(work, context)
     local id = state.subscription_id
     local subscribed = not not id
     if context.subscribe ~= subscribed then
-        local result = Client:setWorkSubscription(work.id, id)
+        local result = Client:setWorkSubscription(work.id, id, state.username)
         if not result.success then
             message(result.error)
             return

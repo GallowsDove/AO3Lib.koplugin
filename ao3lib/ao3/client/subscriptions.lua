@@ -8,7 +8,7 @@ local Shared = require("ao3lib.ao3.client.shared")
 
 local M = {}
 
-function M:setSubscription(kind, target_id, subscription_id)
+function M:setSubscription(kind, target_id, subscription_id, expected_user)
     if kind ~= "Work" and kind ~= "Series" and kind ~= "User" then
         return { success = false, error = _("Invalid subscription type.") }
     end
@@ -19,7 +19,8 @@ function M:setSubscription(kind, target_id, subscription_id)
         return { success = false, error = _("Invalid subscription ID.") }
     end
 
-    local login_status, authenticity_token = Shared.authenticatedForm(self, _("User must be logged in to subscribe."))
+    local login_status, authenticity_token =
+        Shared.authenticatedForm(self, _("User must be logged in to subscribe."), nil, expected_user)
     if not login_status.success then return login_status end
 
     local url
@@ -89,17 +90,16 @@ function M:setSubscription(kind, target_id, subscription_id)
 end
 
 -- Preserve the existing reader integration.
-function M:setWorkSubscription(work_id, subscription_id)
-    return self:setSubscription("Work", work_id, subscription_id)
+function M:setWorkSubscription(work_id, subscription_id, expected_user)
+    return self:setSubscription("Work", work_id, subscription_id, expected_user)
 end
 
 function M:getSubscriptionTarget(kind, value)
     local parser = require("ao3lib.ao3.subscriptions")
     local path = parser.target(kind, value)
     if not path then return { success = false, error = _("Invalid subscription target.") } end
-    local status = Shared.requireLogin(self:getSessionStatus(true), _("Please sign in to manage subscriptions."))
-    if not status.success then return status end
-    local result, root = Http.getHTML(Session, Shared.getAO3URL() .. path)
+    -- The form identifies its owner. Verify that account at submission.
+    local result, root = Http.getHTML(Session, Shared.getAO3URL() .. path, { require_login = true })
     if not result.success then return result end
     local target = parser.form(root, kind)
     if not target then

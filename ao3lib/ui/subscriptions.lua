@@ -26,7 +26,8 @@ function M.manage(owner, kind, target, title)
                     text = state.subscription_id and _("Unsubscribe") or _("Subscribe"),
                     callback = Network.wrap(function()
                         UI:close(dialog)
-                        local result = Client:setSubscription(kind, state.target_id, state.subscription_id)
+                        local result =
+                            Client:setSubscription(kind, state.target_id, state.subscription_id, state.username)
                         if not failure(result) then
                             UI:show(
                                 Info:new({ text = state.subscription_id and _("Unsubscribed.") or _("Subscribed.") })

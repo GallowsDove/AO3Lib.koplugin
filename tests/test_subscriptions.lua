@@ -89,7 +89,11 @@ response_body, response_code = "Maintenance", 503
 local before = #requests
 assert(not Client:setSubscription("Series", "17").success)
 assert(#requests == before + 3, "A failed POST must never be replayed")
-assert(Client:getSubscriptionTarget("User", "Writer").subscription_id == "45")
+before = #requests
+local target = Client:getSubscriptionTarget("User", "Writer")
+assert(target.subscription_id == "45" and target.username == "Writer" and #requests == before + 1)
+assert(not Client:setSubscription("User", target.target_id, target.subscription_id, "Other").success)
+assert(#requests == before + 2 and requests[#requests].method == "GET")
 assert(Client:getSubscriptionTarget("Series", "21").target_id == "21")
 local subs = Client:getSubscriptions(2, "Series")
 assert(subs.success and #subs.subscriptions == 4)

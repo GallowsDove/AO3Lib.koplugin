@@ -18,9 +18,10 @@ function M.form(root, kind)
         end
         if form_kind == kind and tostring(target_id or ""):match("^%d+$") then
             local action = attr(form, "action") or ""
-            local sub = action:match("/subscriptions/(%d+)$")
-            if action:match("^/users/[^/]+/subscriptions") then
-                return { kind = kind, target_id = target_id, subscription_id = sub }
+            local username, sub = action:match("^/users/([%w_%-]+)/subscriptions/(%d+)$")
+            username = username or action:match("^/users/([%w_%-]+)/subscriptions$")
+            if username then
+                return { kind = kind, target_id = target_id, subscription_id = sub, username = username }
             end
         end
     end
