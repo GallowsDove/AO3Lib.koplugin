@@ -12,7 +12,16 @@ permissions:
 
 jobs:
   check:
+    name: Check (Bookshelf ${{ matrix.bookshelf }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - bookshelf: legacy
+            ref: 7b81a1bf788089da5759c448a49c24352f84f68e
+          - bookshelf: v7.0.0
+            ref: ac359d5ab0f6655c5bd93abd136cae71b8a5dc9e
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,7 +45,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: AndyHazz/bookshelf.koplugin
-          ref: 7b81a1bf788089da5759c448a49c24352f84f68e
+          ref: ${{ matrix.ref }}
           path: bookshelf.koplugin
           persist-credentials: false
       - name: Install test dependencies
@@ -57,6 +66,15 @@ jobs:
       - name: Run regression tests and EPUBCheck
         working-directory: AO3Lib.koplugin
         run: python3 tools/check.py --epubcheck "$RUNNER_TEMP/epubcheck/epubcheck-5.3.0/epubcheck.jar"
+
+  package:
+    needs: check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: AO3Lib.koplugin
+          persist-credentials: false
       - name: Build install package
         working-directory: AO3Lib.koplugin
         run: |
@@ -76,7 +94,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
-    needs: check
+    needs: package
     runs-on: ubuntu-24.04
     permissions:
       contents: write
