@@ -1,6 +1,10 @@
 -- Real workers must hand confirmed identities back to the parent without
 -- extending the TTL or publishing a result from a previous login.
+local koreader = os.getenv("KOREADER_DIR") or "/usr/lib/koreader"
+package.path = koreader .. "/common/?.lua;../koreader/common/?.lua;" .. package.path
+local htmlparser = require("htmlparser")
 local H = dofile("tests/support/client.lua")
+package.loaded.htmlparser = htmlparser
 local A = dofile("tests/support/async.lua")
 package.loaded["ao3lib.ao3.background"] = nil
 package.loaded["ao3lib.ao3.network"] = nil
@@ -25,20 +29,27 @@ os.time = function()
 end
 local signed_in = true
 local account = "Writer"
-package.loaded["htmlparser.voidelements"] = {}
 package.loaded["ssl.https"].request = function(req)
     assert(A.inChild())
     local file = assert(io.open(log, "a"))
     file:write(req.url, "\n")
     file:close()
     if req.url ~= domain then
-        req.sink([[<body class="logged-in"><div id="header">
+        req.sink(
+            [[<body class="logged-in"><header role="banner"><ul id="greeting">
+            <a href="/users/Other/works">Works</a>
             <script>var link = '<a href="/users/Fake">';</script>
-            <a href="/users/]] .. account .. [[">Me</a></div><div id="main"></div></body>]])
+            <a href="/users/]]
+                .. account
+                .. [[">Me</a></ul></header><div id="main"><a href="/users/Author">Author</a></div></body>]]
+        )
         req.sink(nil)
         return 1, 200, { ["set-cookie"] = "_otwarchive_session=rotated" .. now .. "; Path=/" }
     end
-    req.sink(signed_in and '<body class="logged-in"></body>' or '<body class="logged-out"></body>')
+    req.sink(
+        signed_in and '<body class="logged-in"><a href="/users/Writer">Writer</a><div id="main"></div></body>'
+            or '<body class="logged-out"><div id="main"></div></body>'
+    )
     req.sink(nil)
     return 1, 200, {}
 end
@@ -94,10 +105,25 @@ local rev = Session.statusRevision()
 Session.invalidateStatus()
 Session.applyStatus({ username = "stale", checked_at = now }, rev)
 assert(not Session.cachedStatus())
-local Listing = require("ao3lib.ao3.listing_html")
+local User = require("ao3lib.ao3.user_parser")
 local link = '<a href="/users/Writer">Writer</a>'
 local header = '<body class="logged-in"><div id="header">'
-assert(not Listing.extract(header .. '</div><div id="main">' .. link, "identity"))
-assert(not Listing.extract('<body class="logged-out"><div id="header">' .. link, "identity"))
-assert(Listing.extract(header .. "<div></div>" .. link, "identity") == "Writer")
+local main = '<div id="main">' .. link .. "</div></body>"
+local function missing(html, expected)
+    local username, reason = User.parseIdentity(html)
+    assert(not username and reason == expected, tostring(reason))
+end
+missing(header .. "</div>" .. main, "missing_user_links")
+missing('<body class="logged-out">' .. link .. main, "unknown_session")
+missing(header .. link, "missing_main")
+missing(header .. '<a href="/users/Other/works">Works</a></div>' .. main, "missing_profile_link")
+for _, nav in ipairs({
+    header .. "<div></div>" .. link .. "</div>",
+    '<body class="home logged-in"><nav><!--' .. link .. '--><a href="/users/Other">Other</a></nav>',
+    [[<body class="logged-in"><ul id="greeting"><li><a href='/users/Writer'>Writer</a></li></ul>]],
+}) do
+    local html = nav .. main
+    local identity = assert(User.parseIdentity(html))
+    assert(identity == User.parseSession(htmlparser.parse(html)).username)
+end
 os.remove(log)

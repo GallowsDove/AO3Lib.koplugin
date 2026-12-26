@@ -13,6 +13,17 @@ local function report(result)
     require("ao3lib.ao3.mute_cache").remember(result)
     return true
 end
+function M.manage(name, done, dialog)
+    local cache = require("ao3lib.ao3.mute_cache")
+    local list = cache.snapshot()
+    if not list then
+        list = require("ao3lib.ao3.client"):getMutedUsers()
+        if not report(list) then return end
+    end
+    if dialog then UI:close(dialog) end
+    return M.change(name, not cache.contains(name), done, list)
+end
+
 function M.change(name, muted, done, list)
     return require("ao3lib.ui.widgets").confirmAction({
         title = T(muted and _("Mute user %1?") or _("Unmute user %1?"), name),
@@ -22,6 +33,7 @@ function M.change(name, muted, done, list)
             local current = list
             -- Retry with fresh data while keeping the original account guard.
             list = current and { username = current.username, domain = current.domain }
+            require("ao3lib.ao3.mute_cache").discardSnapshot()
             local result = require("ao3lib.ao3.client"):setMutedUser(name, muted, current)
             if report(result) then return result end
         end,

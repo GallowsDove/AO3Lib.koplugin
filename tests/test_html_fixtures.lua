@@ -253,6 +253,34 @@ local highlights = H.client:getAccountHighlights()
 assert(highlights.success and highlights.favorites.tags[1].name == "Ink")
 assert(highlights.mutes.username == "Writer" and highlights.mutes.users[1].name == "Reader")
 assert(#H.calls == before + 3 and H.calls[#H.calls].url:find("/users/Writer/muted/users?page=2", 1, true))
+do
+    local cache = require("ao3lib.ao3.mute_cache")
+    cache.remember(highlights.mutes)
+    local list = assert(cache.snapshot())
+    assert(list.users[1].id == "12")
+    local confirm = accountPage(
+        "Writer",
+        [[<form action="/users/Writer/muted/users/12">
+        <input name="_method" value="delete"><input name="authenticity_token" value="signed">
+        </form>]]
+    )
+    local start = #H.calls
+    H.enqueue(
+        H.response(200, confirm),
+        H.response(302, "", { location = "/users/Writer/muted/users" }),
+        H.response(200, mutePage("Writer", ""))
+    )
+    local updated = H.client:setMutedUser("Reader", false, list)
+    assert(updated.success and #updated.users == 0 and #H.calls == start + 3)
+    assert(H.calls[start + 1].url:match("/12/confirm_unmute$") and H.calls[start + 2].method == "POST")
+    assert(H.calls[start + 2].body:find("authenticity_token=signed", 1, true))
+    start = #H.calls
+    H.enqueue(H.response(200, confirm), H.response(200, mutePage("Writer", "")))
+    assert(H.client:setMutedUser("Reader", false, list).success and #H.calls == start + 2)
+    H.enqueue(H.response(200, (confirm:gsub('/users/Writer">Me', '/users/Other">Me'))))
+    assert(not H.client:setMutedUser("Reader", false, list).success and #H.calls == start + 3)
+    cache.invalidate()
+end
 local other_home = accountPage("Other", '<div class="browse module"></div>')
 H.enqueue(H.response(200, other_home), H.response(200, mutePage("Other", "")))
 local other = H.client:getAccountHighlights()

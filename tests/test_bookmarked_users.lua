@@ -133,15 +133,17 @@ package.loaded["ao3lib.ao3.client"] = {
     end,
 }
 package.loaded["ao3lib.ao3.mute_cache"] = {
+    snapshot = function() end,
+    contains = function(name)
+        return name == "Account"
+    end,
     remember = function(result)
         assert(result.success)
     end,
 }
-package.loaded["ao3lib.ui.muted_users"] = {
-    change = function(name, want)
-        requested_mute = { name, want }
-    end,
-}
+require("ao3lib.ui.muted_users").change = function(name, want)
+    requested_mute = { name, want }
+end
 local managed
 package.loaded["ao3lib.ui.subscriptions"] = {
     manage = function(owner, kind, id, title)

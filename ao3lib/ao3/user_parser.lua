@@ -3,6 +3,23 @@ local _ = require("gettext")
 local T = require("ffi/util").template
 local M = {}
 
+local function sessionUsername(root)
+    for _, link in ipairs(root:select('a[href^="/users/"]')) do
+        local href = link.attributes and link.attributes.href
+        local username = href and href:match("^/users/([^/]+)$")
+        if username then return username end
+    end
+end
+
+function M.parseIdentity(html)
+    local Listing = require("ao3lib.ao3.listing_html")
+    local navigation, reason = Listing.extract(html, "identity")
+    if not navigation then return nil, reason end
+    local username = sessionUsername(Listing.parse(navigation))
+    if not username then return nil, "missing_profile_link" end
+    return username
+end
+
 function M.parseSession(root)
     if not root:select("#main")[1] then
         return { success = false, error = _("AO3 returned an unexpected session page. Please try again later.") }
@@ -10,24 +27,14 @@ function M.parseSession(root)
     local is_logged_in = #root:select("body.logged-in") > 0
 
     if is_logged_in then
-        local usernames_select = root:select('a[href^="/users/"]')
-
-        -- Filter out any links that do not match the expected "/users/username" pattern
-        for index = #usernames_select, 1, -1 do
-            local href = usernames_select[index].attributes and usernames_select[index].attributes.href
-            if not href or not href:match("^/users/[^/]+$") then table.remove(usernames_select, index) end
-        end
-
-        if #usernames_select == 0 then
+        local username = sessionUsername(root)
+        if not username then
             return {
                 session_exists = true,
                 success = false,
                 error = _("Failed to parse username from AO3 homepage."),
             }
         end
-
-        -- parse username from "/users/username" href
-        local username = usernames_select[1].attributes.href:match("/users/([^/]+)")
 
         return {
             session_exists = true,

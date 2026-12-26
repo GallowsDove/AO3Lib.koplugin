@@ -45,7 +45,13 @@ assert(not jobs.mutes)
 now = 1060
 mutes.ensure()
 assert(jobs.mutes)
-jobs.mutes.complete({ success = true, username = "Me", users = { { name = "New Tag" } } })
+jobs.mutes.complete({
+    success = true,
+    username = "Me",
+    domain = domain,
+    fetched_at = now,
+    users = { { name = "New Tag", id = "13" } },
+})
 jobs.mutes = nil
 now = 1299
 favorites.ensure()
@@ -58,7 +64,9 @@ assert(not jobs.favorites.current())
 jobs.favorites.complete({ success = true, username = "Me", tags = { { name = "New Tag" } } })
 assert(not favorites.contains("New Tag") and mutes.contains("new tag"))
 assert(mutes.match({ author_accounts = { "NEW TAG" } })[1] == "New Tag")
+assert(mutes.snapshot().users[1].id == "13")
 now = 1360
+assert(not mutes.snapshot(), "Reading a cached ID must not extend its lifetime")
 mutes.ensure()
 assert(jobs.mutes)
 domain = "https://other.example"

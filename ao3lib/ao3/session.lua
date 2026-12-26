@@ -149,9 +149,10 @@ end
 -- Only carry the hint forward when the page confirms the same account.
 function M.confirmRotation(body)
     if not status then return end
-    local username = require("ao3lib.ao3.listing_html").extract(body, "identity")
-    if username ~= status.username then
-        trace(username and "account_changed" or "identity_missing")
+    -- A malformed navigation fragment should cost a cache miss, not the request.
+    local ok, username, reason = pcall(require("ao3lib.ao3.user_parser").parseIdentity, body)
+    if not ok or username ~= status.username then
+        trace(not ok and "identity_parse_error" or username and "account_changed" or reason)
         return M.invalidateStatus()
     end
     trace("rotation_confirmed")

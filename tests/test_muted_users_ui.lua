@@ -10,6 +10,7 @@ package.loaded["ao3lib.ao3.client"] = {
     end,
 }
 package.loaded["ao3lib.ao3.mute_cache"] = {
+    discardSnapshot = function() end,
     remember = function()
         remembered = remembered + 1
     end,
@@ -46,3 +47,26 @@ confirm()
 confirm()
 assert(#requests == 2 and requests[2] == false and H.closed[dialog] and remembered == 1 and refreshed == 1)
 print("PASS: cancelled mute and unmute requests stay cancelled; failed requests can be retried")
+
+-- A profile opened after the highlight refresh needs no network lookup.
+package.loaded["ao3lib.ao3.mute_cache"] = nil
+local cache = require("ao3lib.ao3.mute_cache")
+local list = {
+    success = true,
+    username = "Me",
+    domain = "https://archiveofourown.org",
+    fetched_at = os.time(),
+    users = { { name = "Writer", id = "42" } },
+}
+cache.remember(list)
+local confirmed
+package.loaded["ao3lib.ao3.client"].setMutedUser = function(_, name, muted, current)
+    assert(name == "writer" and not muted and current.users[1].id == "42")
+    confirmed = true
+    return { success = true, username = "Me", domain = list.domain, fetched_at = os.time(), users = {} }
+end
+local prompt = MutedUsers.manage("writer")
+assert(prompt.buttons[1][2].text == "Unmute" and not confirmed)
+prompt.buttons[1][2].callback()
+assert(confirmed and not cache.contains("Writer"))
+assert(MutedUsers.manage("Writer").buttons[1][2].text == "Mute")

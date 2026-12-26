@@ -15,16 +15,21 @@ local function list(entries, next_page)
     local nextlinks = next_page and { node({ href = "?page=" .. next_page, rel = "next" }, "Next") } or {}
     return node(nil, nil, {
         ["#main"] = { node() },
+        ["body.logged-in"] = { node() },
+        ['a[href^="/users/"]'] = { node({ href = "/users/Writer" }) },
         form = { node({ action = "/users/Writer/muted/users/confirm_mute" }) },
         ["li.user.pseud.blurb"] = items,
         ["ol.pagination a"] = nextlinks,
     })
 end
-local embedded, expired
+local embedded, expired, identity, post_list
 local function confirm(action, delete)
     local inputs = delete and { node({ name = "_method", value = "delete" }) } or {}
     if embedded then inputs[#inputs + 1] = node({ name = "authenticity_token", value = embedded }) end
     return node(nil, nil, {
+        ["#main"] = { node() },
+        ["body.logged-in"] = identity and { node() } or {},
+        ['a[href^="/users/"]'] = identity and { node({ href = "/users/" .. identity }) } or {},
         form = {
             node({ action = action }, nil, { input = inputs }),
         },
@@ -38,7 +43,7 @@ assert(not Parser.confirm(confirm("/evil?muted_id=x"), "/users/Writer/muted/user
 local original = require("htmlparser").parse
 local muted = false
 require("htmlparser").parse = function(body)
-    if body == "LIST" then return list(muted and { { name = "Muted", id = "12" } } or {}) end
+    if body == "LIST" or body == "<LIST>" then return list(muted and { { name = "Muted", id = "12" } } or {}) end
     if body == "CONFIRM" then
         return confirm(muted and "/users/Writer/muted/users/12" or "/users/Writer/muted/users?muted_id=Muted", muted)
     end
@@ -61,7 +66,7 @@ require("ssl.https").request = function(req)
         body, code = "TOKEN", 200
     elseif req.method == "POST" then
         muted = not muted
-        body, code = "OK", 200
+        body, code = post_list and "<LIST>" or "OK", 200
     elseif req.url:find("confirm_", 1, true) then
         body, code = "CONFIRM", 200
     else
@@ -89,9 +94,21 @@ for _, req in ipairs(requests) do
 end
 assert(posted.url:match("/muted/users/12$") and posted.body:find("_method=delete", 1, true))
 before = #requests
-result.username = "Other"
-assert(not Client:setMutedUser("Muted", true, result).success and #requests == before)
-result.username, result.fetched_at = "Writer", os.time() - 31
+identity = "Other"
+assert(not Client:setMutedUser("Muted", true, result).success and #requests == before + 1)
+assert(requests[#requests].method == "GET" and not muted)
+identity = "Writer"
+before = #requests
+local checks = logins
+post_list = true
+result = Client:setMutedUser("Muted", true, result)
+assert(result.success and result.users[1].id == "12" and #requests == before + 2 and logins == checks)
+post_list = false
+before = #requests
+result = Client:setMutedUser("Muted", false, result)
+assert(result.success and #requests == before + 3 and logins == checks)
+before = #requests
+result.fetched_at = os.time() - 301
 result = Client:setMutedUser("Muted", true, result)
 assert(result.success and #requests == before + 4)
 expired = true

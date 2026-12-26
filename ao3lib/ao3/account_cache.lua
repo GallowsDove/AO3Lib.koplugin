@@ -1,6 +1,6 @@
 -- Account highlights live only in this KOReader session. Each list owns its
 -- refresh ticket and listeners even when both share one homepage request.
-local M = {}
+local M = { ttl = 300 }
 local function normalize(name)
     return tostring(name or ""):gsub("%s+", " "):match("^%s*(.-)%s*$"):lower()
 end
@@ -11,6 +11,7 @@ end
 function M.new(options)
     local cache = {}
     local values, username, domain, loaded_at, last_attempt
+    local snapshot
     local loading, generation = false, 0
     local listeners = setmetatable({}, { __mode = "k" })
     local function notify()
@@ -30,6 +31,7 @@ function M.new(options)
     end
     function cache.invalidate()
         generation = generation + 1
+        snapshot = nil
         values, username, domain, loaded_at, last_attempt = nil, nil, nil, nil, nil
         loading = false
         notify()
@@ -43,9 +45,21 @@ function M.new(options)
             if item.name then names[normalize(item.name)] = item.name end
         end
         generation = generation + 1
+        snapshot = options.keep_list and result or nil
         values, username, domain = names, result.username, currentDomain()
         loaded_at, loading = os.time(), false
         notify()
+    end
+    -- Borrow the original ordered list, including IDs. Reads never refresh its age.
+    function cache.snapshot()
+        if not snapshot or snapshot.domain ~= currentDomain() or not snapshot.fetched_at then return end
+        local age = os.time() - snapshot.fetched_at
+        if age >= 0 and age < M.ttl then return snapshot end
+    end
+    -- A cancelled write can still reach AO3. Retain the highlight names
+    -- but do not use the old list to prepare another write.
+    function cache.discardSnapshot()
+        snapshot = nil
     end
     function cache.lookup(name)
         if values and domain == currentDomain() then return values[normalize(name)] end
@@ -59,6 +73,7 @@ function M.new(options)
         end
     end
     function cache.set(name, present)
+        snapshot = nil
         generation = generation + 1
         loading = false
         last_attempt = nil
@@ -76,7 +91,7 @@ function M.new(options)
         local now = os.time()
         if
             loading
-            or (values and now - loaded_at < 300)
+            or (values and now - loaded_at < M.ttl)
             or (not values and last_attempt and now - last_attempt < 60)
         then
             return

@@ -177,18 +177,17 @@ function M:getFavoriteTags(silent)
     return favoriteTags(status, root, silent)
 end
 
--- Only reuse the state that opened the confirmation dialog, never a
--- persisted highlight cache. Recheck the account before any write.
+-- Recheck the account before writing, even when reusing local state.
 local function accountChanged()
     return { success = false, error = _("The active AO3 account changed. Please reopen the menu.") }
 end
 
-local function recent(state)
+local function recent(state, ttl)
     if not state or not state.success or state.domain ~= Shared.getAO3URL() or not state.fetched_at then
         return false
     end
     local age = os.time() - state.fetched_at
-    return age >= 0 and age < 30
+    return age >= 0 and age < (ttl or 30)
 end
 
 function M:getFavoriteTagState(name)
@@ -272,6 +271,10 @@ function M:setFavoriteTag(name, want_favorite, state)
     return { success = true, favorited = want_favorite }
 end
 
+local function muteList(username, users)
+    return { success = true, users = users, username = username, domain = Shared.getAO3URL(), fetched_at = os.time() }
+end
+
 local function fetchMutedUsers(username, silent)
     if not username or not username:match("^[%w_%-]+$") then
         return { success = false, error = _("Invalid account name.") }
@@ -295,7 +298,7 @@ local function fetchMutedUsers(username, silent)
         end
         page = next_page
     until not page
-    return { success = true, users = all, username = username, domain = Shared.getAO3URL(), fetched_at = os.time() }
+    return muteList(username, all)
 end
 
 local function mutedUsers(status, silent)
@@ -323,10 +326,8 @@ function M:setMutedUser(name, want_muted, list)
     if type(name) ~= "string" or not name:match("^[%w_%-]+$") then
         return { success = false, error = _("Invalid AO3 username.") }
     end
-    if recent(list) then
-        local status = Shared.checkedLogin(self, _("Please sign in to continue."), list.username)
-        if not status.success then return status end
-    else
+    local reuse = recent(list, require("ao3lib.ao3.account_cache").ttl)
+    if not reuse then
         local previous = list
         list = self:getMutedUsers(false, true)
         if previous and list.success and (previous.domain ~= list.domain or previous.username ~= list.username) then
@@ -334,22 +335,30 @@ function M:setMutedUser(name, want_muted, list)
         end
     end
     if not list.success then return list end
-    local existing
-    for _, entry in ipairs(list.users) do
-        if entry.name:lower() == name:lower() then
-            existing = entry
-            break
-        end
-    end
+    local Muted = require("ao3lib.ao3.muted_users")
+    local existing = Muted.find(list.users, name)
     if (existing ~= nil) == want_muted then return list end
     local base = "/users/" .. list.username .. "/muted/users"
     local confirm = want_muted and (base .. "/confirm_mute?muted_id=" .. Shared.urlEncode(name))
         or (base .. "/" .. existing.id .. "/confirm_unmute")
-    local response, root = Http.getHTML(Session, Shared.getAO3URL() .. confirm)
+    -- Keep account navigation and the form in #main, skip the rest of the page.
+    local response, root =
+        Http.getHTML(Session, Shared.getAO3URL() .. confirm, { listing = "session", require_login = true })
     if not response.success then return response end
-    local action, form_token = require("ao3lib.ao3.muted_users").confirm(root, base, not want_muted)
+    local action, form_token = Muted.confirm(root, base, not want_muted)
     if not action or (not want_muted and action:match("^([^?]+)") ~= base .. "/" .. existing.id) then
         return { success = false, error = _("AO3 did not provide the expected mute confirmation.") }
+    end
+    -- The signed-in page and account-scoped form must agree with the
+    -- original list. Unknown navigation falls back to a live login check.
+    if reuse then
+        local status = UserParser.parseSession(root)
+        if status.username then
+            if status.username ~= list.username then return accountChanged() end
+        else
+            status = Shared.checkedLogin(self, _("Please sign in to continue."), list.username)
+            if not status.success then return status end
+        end
     end
     if not form_token or form_token == "" then
         local token = self:requestAO3Token()
@@ -361,8 +370,19 @@ function M:setMutedUser(name, want_muted, list)
 
     local headers = Session.getDefaultHeaders()
     headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
-    response = Shared.postAccountForm(Shared.getAO3URL() .. action, fields, { headers = headers })
-    if not response.success then return response end
+    local posted, __, page = Shared.postAccountForm(Shared.getAO3URL() .. action, fields, { headers = headers })
+    if not posted.success then return posted end
+    -- Only a complete, account-specific list can establish the new state
+    -- and supply the ID needed for a later unmute. Redirects prove neither.
+    if
+        page
+        and not page:select("ol.pagination")[1]
+        and not page:select(".error")[1]
+        and UserParser.parseSession(page).username == list.username
+    then
+        local users = Muted.page(page, list.username)
+        if users and (Muted.find(users, name) ~= nil) == want_muted then return muteList(list.username, users) end
+    end
     -- Verify against the same account's list. A failed verification must
     -- never trigger authentication recovery that repeats the completed POST.
     local updated = fetchMutedUsers(list.username, false)
@@ -370,11 +390,9 @@ function M:setMutedUser(name, want_muted, list)
         updated.auth_required = nil
         return updated
     end
-    local found = false
-    for _, entry in ipairs(updated.users) do
-        if entry.name:lower() == name:lower() then found = true end
+    if (Muted.find(updated.users, name) ~= nil) ~= want_muted then
+        return { success = false, error = _("AO3 did not confirm the mute change.") }
     end
-    if found ~= want_muted then return { success = false, error = _("AO3 did not confirm the mute change.") } end
     return updated
 end
 

@@ -5,7 +5,7 @@ function M.page(root, username)
     local base = "/users/" .. username .. "/muted/users"
     local form_ok = false
     for _, form in ipairs(root:select("form")) do
-        if (form.attributes.action or ""):find(base .. "/confirm_mute", 1, true) then form_ok = true end
+        if (form.attributes.action or ""):match("^[^?]+") == base .. "/confirm_mute" then form_ok = true end
     end
     if not form_ok then return nil end
     local entries = {}
@@ -28,13 +28,20 @@ function M.page(root, username)
     end
     return entries, next_page
 end
+function M.find(users, name)
+    name = name:lower()
+    for _, entry in ipairs(users) do
+        if entry.name:lower() == name then return entry end
+    end
+end
+
 function M.confirm(root, base, delete)
     for _, form in ipairs(root:select("form")) do
         local action = form.attributes.action or ""
         local path = action:match("^([^?]+)")
         if
             (not delete and path == base and action:find("muted_id=", 1, true))
-            or (delete and path:match("^" .. base .. "/%d+$"))
+            or (delete and path:sub(1, #base) == base and path:sub(#base + 1):match("^/%d+$"))
         then
             local method, token
             for _, input in ipairs(form:select("input")) do

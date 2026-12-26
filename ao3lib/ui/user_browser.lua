@@ -96,22 +96,9 @@ function AO3UserBrowser:generateMenuTable()
         _("Manage mute"),
         "",
         callback = Network.wrap(function()
-            local result = require("ao3lib.ao3.client"):getMutedUsers()
-            if not result.success then
-                UIManager:show(InfoMessage:new({ text = result.error }))
-                return
-            end
-            local muted = false
-            for _, entry in ipairs(result.users) do
-                if entry.name:lower() == self.userData.username:lower() then
-                    muted = true
-                    break
-                end
-            end
-            require("ao3lib.ao3.mute_cache").remember(result)
-            require("ao3lib.ui.muted_users").change(self.userData.username, not muted, function()
+            require("ao3lib.ui.muted_users").manage(self.userData.username, function()
                 self:reloadProfile()
-            end, result)
+            end)
         end),
     })
 

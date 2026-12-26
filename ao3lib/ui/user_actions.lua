@@ -53,21 +53,7 @@ function M.show(user, owner, changed)
                 {
                     text = _("Manage mute"),
                     callback = require("ao3lib.ao3.network").wrap(function()
-                        local result = require("ao3lib.ao3.client"):getMutedUsers()
-                        if not result.success then
-                            UI:show(Info:new({ text = result.error }))
-                            return
-                        end
-                        local muted = false
-                        for __, entry in ipairs(result.users) do
-                            if entry.name:lower() == user.username:lower() then
-                                muted = true
-                                break
-                            end
-                        end
-                        require("ao3lib.ao3.mute_cache").remember(result)
-                        UI:close(dialog)
-                        require("ao3lib.ui.muted_users").change(user.username, not muted, changed, result)
+                        require("ao3lib.ui.muted_users").manage(user.username, changed, dialog)
                     end),
                 },
             },

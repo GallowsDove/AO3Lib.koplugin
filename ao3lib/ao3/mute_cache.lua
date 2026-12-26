@@ -1,5 +1,6 @@
 local M = require("ao3lib.ao3.account_cache").new({
     key = "mutes",
+    keep_list = true,
     field = "users",
     warning = "AO3 mute refresh failed:",
     -- Release work views waiting for the initial mute list even on failure.

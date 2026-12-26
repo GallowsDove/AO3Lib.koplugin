@@ -75,7 +75,7 @@ function M.extract(html, mode)
         return nil, "no_items"
     end
     if whole_main and not html:find("<div", 1, true) then return nil, "missing_main" end
-    local body, header_depth, user_links = nil, 0, {}
+    local body, user_links = nil, {}
     local void = require("htmlparser.voidelements")
     local stack, parts = {}, { '<div id="main">' }
     local main, capture, depth, listing, found_item
@@ -128,25 +128,15 @@ function M.extract(html, mode)
                 if not hasClass(body, "logged-in") or hasClass(body, "logged-out") then
                     return nil, "unknown_session"
                 end
-            elseif identity and body and name == "div" then
-                if header_depth > 0 then
-                    header_depth = header_depth + (closing == "/" and -1 or 1)
-                    if header_depth == 0 then return nil, "missing_identity" end
-                elseif closing == "" then
-                    local section_id = id(html:sub(start, last))
-                    if section_id == "main" then return nil, "missing_identity" end
-                    if section_id == "header" then header_depth = 1 end
-                end
-            elseif identity and header_depth > 0 and name == "a" and closing == "" then
-                local username = html:sub(start, last):match([=[%shref%s*=%s*["']/users/([%w_%-]+)["']]=])
-                if username then return username end
-            elseif mode == "session" and body and name == "a" and closing == "" then
+            elseif (identity or mode == "session") and body and name == "a" and closing == "" then
                 local anchor = html:sub(start, last)
                 if anchor:find("/users/", 1, true) then user_links[#user_links + 1] = anchor .. "</a>" end
             elseif name == "div" and closing == "" and id(html:sub(start, last)) == "main" then
-                if identity then return nil, "missing_identity" end
                 if account and not body then return nil, "missing_body" end
-                if mode == "session" and #user_links == 0 then return nil, "missing_user_links" end
+                if (identity or mode == "session") and #user_links == 0 then return nil, "missing_user_links" end
+                -- A rotation check needs only the account navigation. Never
+                -- consider author or profile links in the page content.
+                if identity then return body .. table.concat(user_links) .. "</body>" end
                 main = start
                 if metadata then
                     parts, resume = {}, start
