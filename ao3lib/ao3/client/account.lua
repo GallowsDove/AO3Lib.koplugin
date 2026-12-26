@@ -238,10 +238,7 @@ function M:setFavoriteTag(name, want_favorite, state)
     local status, token = Shared.authenticatedForm(
         self,
         _("Please sign in to continue."),
-        nil,
-        state.username,
-        state.form_state,
-        state.action
+        { expected_user = state.username, state = state.form_state, action = state.action }
     )
     if not status.success then return status end
     local data = { authenticity_token = token }

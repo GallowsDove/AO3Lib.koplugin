@@ -27,10 +27,7 @@ function M:setSubscription(kind, target_id, subscription_id, expected_user, stat
     local login_status, authenticity_token = Shared.authenticatedForm(
         self,
         _("User must be logged in to subscribe."),
-        nil,
-        expected_user,
-        state,
-        subscriptionKey(kind, target_id, subscription_id)
+        { expected_user = expected_user, state = state, action = subscriptionKey(kind, target_id, subscription_id) }
     )
     if not login_status.success then return login_status end
 

@@ -38,8 +38,8 @@ local function requireLogin(status, message, silent)
     return { success = false, auth_required = not silent, error = message }
 end
 
-local function checkedLogin(client, message, expected_user)
-    local status = client:getSessionStatus(true)
+local function checkedLogin(client, message, expected_user, allow_cached)
+    local status = client:getSessionStatus(not allow_cached)
     if not status.success then
         status.error = T(_("Failed to check login status: %1"), status.error or _("unknown error"))
         return status
@@ -62,7 +62,8 @@ local function formState(username, action, token)
     return state
 end
 
-local function authenticatedForm(client, message, token_error, expected_user, state, action)
+local function authenticatedForm(client, message, options)
+    local state, expected_user = options.state, options.expected_user
     if state and state.domain ~= getAO3URL() then
         return { success = false, error = _("The AO3 domain changed. Please reopen the menu.") }
     end
@@ -70,13 +71,13 @@ local function authenticatedForm(client, message, token_error, expected_user, st
     if state and state.revision == Session.statusRevision() and state.username == expected_user then
         status = Session.cachedStatus()
         if status and status.username ~= expected_user then status = nil end
-        if status and state.action == action and state.token and state.token ~= "" then
+        if status and state.action == options.action and state.token and state.token ~= "" then
             return status, state.token, true
         end
     end
-    status = status or checkedLogin(client, message, expected_user)
+    status = status or checkedLogin(client, message, expected_user, options.allow_cached)
     if not status.success then return status end
-    local token = requireToken(client, token_error)
+    local token = requireToken(client, options.token_error)
     if not token.success then return token end
     return status, token.token
 end

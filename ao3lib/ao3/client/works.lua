@@ -190,7 +190,7 @@ function M:kudosWork(work_id)
     local login_status, authenticity_token = Shared.authenticatedForm(
         self,
         _("User must be logged in to kudos works."),
-        _("Failed to retrieve AO3 token for kudos: %1")
+        { allow_cached = true, token_error = _("Failed to retrieve AO3 token for kudos: %1") }
     )
     if not login_status.success then return login_status end
 
@@ -343,7 +343,7 @@ function M:markForLaterWork(work_id, later_or_read)
     local login_status, authenticity_token = Shared.authenticatedForm(
         self,
         _("User must be logged in to mark work."),
-        _("Failed to retrieve AO3 token for marking work: %1")
+        { allow_cached = true, token_error = _("Failed to retrieve AO3 token for marking work: %1") }
     )
     if not login_status.success then return login_status end
 

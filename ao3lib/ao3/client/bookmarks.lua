@@ -89,10 +89,7 @@ function M:updateBookmark(work_id, bookmark_id, notes, tags, collections, privat
     local login_status, authenticity_token, reused = Shared.authenticatedForm(
         self,
         _("User must be logged in to edit bookmarks."),
-        nil,
-        state and state.username,
-        state,
-        path
+        { expected_user = state and state.username, state = state, action = path }
     )
     if not login_status.success then return login_status end
 
@@ -161,10 +158,7 @@ function M:deleteBookmark(bookmark_id, state)
     local login_status, authenticity_token = Shared.authenticatedForm(
         self,
         _("User must be logged in to delete bookmarks."),
-        nil,
-        state and state.username,
-        state,
-        "delete"
+        { expected_user = state and state.username, state = state, action = "delete" }
     )
     if not login_status.success then return login_status end
 

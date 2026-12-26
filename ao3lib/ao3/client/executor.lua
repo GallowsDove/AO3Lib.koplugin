@@ -122,8 +122,8 @@ end
 -- unexpected server response unwind KOReader's event loop.
 function M.bind(client, module, name, payload)
     return function(...)
-        -- Resolve read-only checks before launching a worker. Authentication
-        -- recovery and submission preflights explicitly request a fresh GET.
+        -- Resolve eligible checks before launching a worker. Authentication
+        -- recovery and expired form contexts still request a fresh GET.
         if name == "getSessionStatus" then
             local fresh = select(2, ...)
             local cached = not fresh and Session.cachedStatus()

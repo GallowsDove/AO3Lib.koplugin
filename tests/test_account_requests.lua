@@ -89,3 +89,21 @@ H.enqueue(H.response(200, '<body class="logged-out"><div id="main">' .. comment 
 assert(client:commentOnWork("Thanks!", 34).auth_required and #H.calls == before + 3)
 H.enqueue(page(comment), H.response(503, "Offline"))
 assert(client:commentOnWork("Thanks!", 34).submission_uncertain and #H.calls == before + 5)
+
+-- A warm login saves only the homepage request. Every write gets its own token.
+local Session = require("ao3lib.ao3.session")
+Session.invalidateStatus()
+before = #H.calls
+H.enqueue(page(""), H.response(200, "TOKEN"), H.response(201))
+assert(client:kudosWork(34).success and #H.calls == before + 3)
+H.enqueue(H.response(200, "TOKEN"), H.response(201))
+assert(client:kudosWork(35).success and #H.calls == before + 5)
+for _, read in ipairs({ false, true }) do
+    H.enqueue(H.response(200, "TOKEN"), H.response(302, "", { location = "/works/34" }))
+    assert(client:markForLaterWork(34, read).success)
+    assert(H.calls[#H.calls - 1].url:match("/token_dispenser.json$"))
+end
+assert(#H.calls == before + 9)
+Session:setCookies({ ["set-cookie"] = "session=changed; Path=/" }, "https://archiveofourown.org")
+H.enqueue(H.response(200, '<body class="logged-out"><div id="main"></div></body>'))
+assert(client:kudosWork(36).auth_required and #H.calls == before + 10 and #H.queue == 0)
