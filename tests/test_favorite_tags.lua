@@ -67,7 +67,10 @@ end
 local result = Client:getFavoriteTags()
 assert(result.success and #result.tags == 2 and result.tags[1].name == "A Fandom")
 assert(#requests == 1, "Favorite tags and session status should use the same homepage response")
-result = Client:setFavoriteTag("A/B & C", true)
+local state = Client:getFavoriteTagState("A/B & C")
+local form_requests = #requests
+result = Client:setFavoriteTag("A/B & C", true, state)
+assert(#requests == form_requests + 3, "Reuse the confirmed tag form but check login and fetch a token")
 assert(result.success and result.favorited)
 local request = requests[#requests]
 assert(request.url == "https://archiveofourown.org/users/Writer/favorite_tags" and request.method == "POST")

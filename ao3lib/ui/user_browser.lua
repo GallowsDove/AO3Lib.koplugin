@@ -111,7 +111,7 @@ function AO3UserBrowser:generateMenuTable()
             require("ao3lib.ao3.mute_cache").remember(result)
             require("ao3lib.ui.muted_users").change(self.userData.username, not muted, function()
                 self:reloadProfile()
-            end)
+            end, result)
         end),
     })
 

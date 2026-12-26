@@ -20,14 +20,13 @@ local function list(entries, next_page)
         ["ol.pagination a"] = nextlinks,
     })
 end
+local embedded, expired
 local function confirm(action, delete)
+    local inputs = delete and { node({ name = "_method", value = "delete" }) } or {}
+    if embedded then inputs[#inputs + 1] = node({ name = "authenticity_token", value = embedded }) end
     return node(nil, nil, {
         form = {
-            node(
-                { action = action },
-                nil,
-                { input = delete and { node({ name = "_method", value = "delete" }) } or {} }
-            ),
+            node({ action = action }, nil, { input = inputs }),
         },
     })
 end
@@ -45,10 +44,13 @@ require("htmlparser").parse = function(body)
     end
     return original(body)
 end
+local logins, tokens = 0, 0
 Client.getSessionStatus = function()
+    logins = logins + 1
     return { success = true, logged_in = true, username = "Writer" }
 end
 Client.requestAO3Token = function()
+    tokens = tokens + 1
     return { success = true, token = "csrf" }
 end
 local requests = {}
@@ -63,7 +65,7 @@ require("ssl.https").request = function(req)
     elseif req.url:find("confirm_", 1, true) then
         body, code = "CONFIRM", 200
     else
-        body, code = "LIST", 200
+        body, code = expired and '<body class="logged-out"></body>' or "LIST", 200
     end
     req.sink(body)
     return 1, code, {}
@@ -75,11 +77,26 @@ for _, req in ipairs(requests) do
     if req.method == "POST" then posted = req end
 end
 assert(posted.url:find("muted_id=Muted", 1, true) and posted.body:find("authenticity_token=csrf", 1, true))
-result = Client:setMutedUser("Muted", false)
+assert(logins == 1 and tokens == 1)
+local before = #requests
+embedded = "from_form"
+result = Client:setMutedUser("Muted", false, result)
+assert(#requests == before + 3 and logins == 2 and tokens == 1)
+assert(requests[before + 2].body:find("authenticity_token=from_form", 1, true))
 assert(result.success and #result.users == 0)
 for _, req in ipairs(requests) do
     if req.method == "POST" then posted = req end
 end
 assert(posted.url:match("/muted/users/12$") and posted.body:find("_method=delete", 1, true))
+before = #requests
+result.username = "Other"
+assert(not Client:setMutedUser("Muted", true, result).success and #requests == before)
+result.username, result.fetched_at = "Writer", os.time() - 31
+result = Client:setMutedUser("Muted", true, result)
+assert(result.success and #requests == before + 4)
+expired = true
+before = #requests
+local failed = Client:setMutedUser("Muted", false, result)
+assert(not failed.success and not failed.auth_required and #requests == before + 3)
 assert(not Client:setMutedUser("../unsafe", true).success)
 print("PASS: mute list parsing, pagination, confirmation validation, authenticated mute and unmute")

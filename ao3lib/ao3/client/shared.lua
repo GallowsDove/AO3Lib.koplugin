@@ -38,17 +38,20 @@ local function requireLogin(status, message, silent)
     return { success = false, auth_required = not silent, error = message }
 end
 
-local function checkedLogin(client, message)
+local function checkedLogin(client, message, expected_user)
     local status = client:getSessionStatus(true)
     if not status.success then
         status.error = T(_("Failed to check login status: %1"), status.error or _("unknown error"))
         return status
     end
+    if status.logged_in and expected_user and status.username ~= expected_user then
+        return { success = false, error = _("The active AO3 account changed. Please reopen the menu.") }
+    end
     return requireLogin(status, message)
 end
 
-local function authenticatedForm(client, message, token_error)
-    local status = checkedLogin(client, message)
+local function authenticatedForm(client, message, token_error, expected_user)
+    local status = checkedLogin(client, message, expected_user)
     if not status.success then return status end
     local token = requireToken(client, token_error)
     if not token.success then return token end

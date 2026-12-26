@@ -177,6 +177,20 @@ function M:getFavoriteTags(silent)
     return favoriteTags(status, root, silent)
 end
 
+-- Only reuse the state that opened the confirmation dialog, never a
+-- persisted highlight cache. Recheck the account before any write.
+local function accountChanged()
+    return { success = false, error = _("The active AO3 account changed. Please reopen the menu.") }
+end
+
+local function recent(state)
+    if not state or not state.success or state.domain ~= Shared.getAO3URL() or not state.fetched_at then
+        return false
+    end
+    local age = os.time() - state.fetched_at
+    return age >= 0 and age < 30
+end
+
 function M:getFavoriteTagState(name)
     local path = Shared.tagPath(name)
     if not path then return { success = false, error = _("Invalid tag name.") } end
@@ -197,11 +211,25 @@ function M:getFavoriteTagState(name)
     end
     form.success = true
     form.username = status.username
+    form.name, form.domain, form.fetched_at = name, Shared.getAO3URL(), os.time()
     return form
 end
 
-function M:setFavoriteTag(name, want_favorite)
-    local state = self:getFavoriteTagState(name)
+function M:setFavoriteTag(name, want_favorite, state)
+    if recent(state) and state.name == name then
+        local status = Shared.checkedLogin(self, _("Please sign in to continue."), state.username)
+        if not status.success then return status end
+        local base = "/users/" .. status.username .. "/favorite_tags"
+        if state.action ~= (state.favorite_id and base .. "/" .. state.favorite_id or base) then
+            return { success = false, error = _("Invalid favorite tag action.") }
+        end
+    else
+        local previous = state
+        state = self:getFavoriteTagState(name)
+        if previous and state.success and (previous.domain ~= state.domain or previous.username ~= state.username) then
+            return accountChanged()
+        end
+    end
     if not state.success then return state end
     if (state.favorite_id ~= nil) == want_favorite then return { success = true, favorited = want_favorite } end
     local token = self:requestAO3Token()
@@ -244,10 +272,7 @@ function M:setFavoriteTag(name, want_favorite)
     return { success = true, favorited = want_favorite }
 end
 
-local function mutedUsers(status, silent)
-    status = Shared.requireLogin(status, _("Please sign in to manage muted users."), silent)
-    if not status.success then return status end
-    local username = status.username
+local function fetchMutedUsers(username, silent)
     if not username or not username:match("^[%w_%-]+$") then
         return { success = false, error = _("Invalid account name.") }
     end
@@ -270,7 +295,13 @@ local function mutedUsers(status, silent)
         end
         page = next_page
     until not page
-    return { success = true, users = all, username = username }
+    return { success = true, users = all, username = username, domain = Shared.getAO3URL(), fetched_at = os.time() }
+end
+
+local function mutedUsers(status, silent)
+    status = Shared.requireLogin(status, _("Please sign in to manage muted users."), silent)
+    if not status.success then return status end
+    return fetchMutedUsers(status.username, silent)
 end
 
 function M:getMutedUsers(silent, fresh)
@@ -288,11 +319,20 @@ function M:getAccountHighlights()
     return { success = true, favorites = tags_ok and favorites or nil, mutes = users_ok and mutes or nil }
 end
 
-function M:setMutedUser(name, want_muted)
+function M:setMutedUser(name, want_muted, list)
     if type(name) ~= "string" or not name:match("^[%w_%-]+$") then
         return { success = false, error = _("Invalid AO3 username.") }
     end
-    local list = self:getMutedUsers(false, true)
+    if recent(list) then
+        local status = Shared.checkedLogin(self, _("Please sign in to continue."), list.username)
+        if not status.success then return status end
+    else
+        local previous = list
+        list = self:getMutedUsers(false, true)
+        if previous and list.success and (previous.domain ~= list.domain or previous.username ~= list.username) then
+            return accountChanged()
+        end
+    end
     if not list.success then return list end
     local existing
     for _, entry in ipairs(list.users) do
@@ -307,19 +347,29 @@ function M:setMutedUser(name, want_muted)
         or (base .. "/" .. existing.id .. "/confirm_unmute")
     local response, root = Http.getHTML(Session, Shared.getAO3URL() .. confirm)
     if not response.success then return response end
-    local action = require("ao3lib.ao3.muted_users").confirm(root, base, not want_muted)
-    if not action then return { success = false, error = _("AO3 did not provide the expected mute confirmation.") } end
-    local token = self:requestAO3Token()
-    if not token.success then return token end
-    local fields = { authenticity_token = token.token }
+    local action, form_token = require("ao3lib.ao3.muted_users").confirm(root, base, not want_muted)
+    if not action or (not want_muted and action:match("^([^?]+)") ~= base .. "/" .. existing.id) then
+        return { success = false, error = _("AO3 did not provide the expected mute confirmation.") }
+    end
+    if not form_token or form_token == "" then
+        local token = self:requestAO3Token()
+        if not token.success then return token end
+        form_token = token.token
+    end
+    local fields = { authenticity_token = form_token }
     if not want_muted then fields._method = "delete" end
 
     local headers = Session.getDefaultHeaders()
     headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
     response = Shared.postAccountForm(Shared.getAO3URL() .. action, fields, { headers = headers })
     if not response.success then return response end
-    local updated = self:getMutedUsers()
-    if not updated.success then return updated end
+    -- Verify against the same account's list. A failed verification must
+    -- never trigger authentication recovery that repeats the completed POST.
+    local updated = fetchMutedUsers(list.username, false)
+    if not updated.success then
+        updated.auth_required = nil
+        return updated
+    end
     local found = false
     for _, entry in ipairs(updated.users) do
         if entry.name:lower() == name:lower() then found = true end

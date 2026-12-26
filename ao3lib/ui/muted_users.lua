@@ -13,7 +13,7 @@ local function report(result)
     require("ao3lib.ao3.mute_cache").remember(result)
     return true
 end
-function M.change(name, muted, done)
+function M.change(name, muted, done, list)
     local dialog, closed
     local function dismiss()
         closed = true
@@ -36,10 +36,12 @@ function M.change(name, muted, done)
                     text = muted and _("Mute") or _("Unmute"),
                     callback = Network.wrap(function()
                         if closed then return end
-                        local result = require("ao3lib.ao3.client"):setMutedUser(name, muted)
+                        local current = list
+                        list = current and { username = current.username, domain = current.domain }
+                        local result = require("ao3lib.ao3.client"):setMutedUser(name, muted, current)
                         if report(result) and not closed then
                             close()
-                            if done then done() end
+                            if done then done(result) end
                         end
                     end),
                 },
@@ -59,13 +61,10 @@ function M.show(owner)
         if not report(result) then return end
         local menu = owner.menuWidget
         local render
-        local function refresh()
-            local updated = require("ao3lib.ao3.client"):getMutedUsers()
-            if report(updated) then
-                result = updated
-                menu:switchItemTable(nil, render())
-                menu:updateItems()
-            end
+        local function refresh(updated)
+            result = updated
+            menu:switchItemTable(nil, render())
+            menu:updateItems()
         end
         render = function()
             local rows = {
@@ -90,7 +89,7 @@ function M.show(owner)
                                             local name = (input:getInputText() or ""):match("^%s*(.-)%s*$")
                                             if name ~= "" then
                                                 UI:close(input)
-                                                M.change(name, true, refresh)
+                                                M.change(name, true, refresh, result)
                                             end
                                         end,
                                     },
@@ -107,7 +106,7 @@ function M.show(owner)
                 rows[#rows + 1] = {
                     text = name,
                     callback = function()
-                        M.change(name, false, refresh)
+                        M.change(name, false, refresh, result)
                     end,
                 }
             end

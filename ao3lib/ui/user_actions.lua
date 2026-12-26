@@ -67,7 +67,7 @@ function M.show(user, owner, changed)
                         end
                         require("ao3lib.ao3.mute_cache").remember(result)
                         UI:close(dialog)
-                        require("ao3lib.ui.muted_users").change(user.username, not muted, changed)
+                        require("ao3lib.ui.muted_users").change(user.username, not muted, changed, result)
                     end),
                 },
             },

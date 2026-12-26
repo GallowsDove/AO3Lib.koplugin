@@ -59,7 +59,7 @@ function M.show(plugin, kind, name)
                                         callback = function()
                                             UI:close(choice)
                                             require("ao3lib.ao3.network").run(function()
-                                                local result = client:setFavoriteTag(name, not favorite)
+                                                local result = client:setFavoriteTag(name, not favorite, state)
                                                 if result.success then
                                                     require("ao3lib.ao3.favorite_cache").set(name, not favorite)
                                                 end

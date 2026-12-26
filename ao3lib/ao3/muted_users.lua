@@ -36,11 +36,12 @@ function M.confirm(root, base, delete)
             (not delete and path == base and action:find("muted_id=", 1, true))
             or (delete and path:match("^" .. base .. "/%d+$"))
         then
-            local method
+            local method, token
             for _, input in ipairs(form:select("input")) do
+                if input.attributes.name == "authenticity_token" then token = input.attributes.value end
                 if input.attributes.name == "_method" then method = (input.attributes.value or ""):lower() end
             end
-            if (delete and method == "delete") or (not delete and not method) then return action end
+            if (delete and method == "delete") or (not delete and not method) then return action, token end
         end
     end
 end
