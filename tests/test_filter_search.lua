@@ -87,6 +87,9 @@ assert(
     "Saved searches should follow New search directly"
 )
 widget.item_table[1].callback()
+local overview = widget.item_table
+assert(not overview[1].mandatory_func() and not overview[2].mandatory_func() and not overview[3].mandatory_func())
+assert(overview[4].mandatory_func() == "Date Updated ↓")
 assert(widget.title == "New search" and widget.item_table[1].text == "Work Info ▸")
 assert(widget.item_table[5].text == "\u{2193} Save search…" and widget.item_table[6].text == "\u{f002} Search")
 for _, item in ipairs(widget.item_table) do
@@ -103,11 +106,12 @@ assert(title_dialog.input == "")
 title_dialog.input = "A & B"
 title_dialog.buttons[1][2].callback()
 assert(Filter.filter.work_title == "A & B" and title_row.text_func() == "Title: A & B…")
+assert(overview[1].mandatory_func() == "Title: A & B")
 title_row.callback()
 assert(shown[#shown].input == "A & B")
 shown[#shown].input = ""
 shown[#shown].buttons[1][2].callback()
-assert(Filter.filter.work_title == nil)
+assert(Filter.filter.work_title == nil and not overview[1].mandatory_func())
 Filter.filter.work_title = "A & B"
 Filter:selectAdditionalTags()
 assert(widget.item_table[1].text == "Enter tag by name…")
@@ -379,6 +383,7 @@ for _, gesture in ipairs({ "tap", "hold" }) do
         menu:onMenuHold(saved_row)
     end
     assert(widget.title == "Edit search: New saved" and Filter.filter.fandom_names[1] == "Included")
+    assert(widget.item_table[2].mandatory_func() == "2 included · 0 excluded")
     assert(#shown == dialogs and #jobs == 0, "Direct edit must skip the menu and search")
     widget:onReturn()
 end
@@ -507,3 +512,62 @@ assert(
     Filter.filter.completion_status == "F" and completion.text_func() == "Completion status: Works in progress only ▸"
 )
 print("PASS: shared AO3 definitions, filter summaries, search retry and selector values")
+
+-- Summaries read the live criteria without modifying the saved query.
+package.loaded["ui/language"] = {
+    getLanguageName = function(_, id)
+        return id == "en" and "English" or id
+    end,
+}
+Filter.filter = {
+    language_id = "en",
+    completion_status = "T",
+    rating = 13,
+    warnings = { 14 },
+    categories = {},
+    additional_tags = { "One", "Two" },
+    exclude_fandom_names = { "Three" },
+    exclude_categories = { "22" },
+    exclude_relationships = { "A/B" },
+    kudos = ">50",
+    sort_by = "comments_count",
+    sort_direction = "asc",
+}
+local rows = Filter:filterMenuRows()
+assert(rows[1].mandatory_func() == "English · Complete")
+assert(rows[2].mandatory_func() == "4 included · 3 excluded")
+assert(rows[3].mandatory_func() == "Kudos: >50")
+assert(rows[4].mandatory_func() == "Comments ↑" and Filter.filter.sort_by == "comments_count")
+translations["Comments"] = "Komentáře"
+assert(rows[4].mandatory_func() == "Komentáře ↑")
+translations["Comments"] = nil
+Filter.filter = { warnings = {}, exclude_categories = {}, hits = "", word_count = "100-200" }
+assert(rows[1].mandatory_func() == "Words: 100-200")
+assert(not rows[2].mandatory_func() and not rows[3].mandatory_func())
+
+-- Use the current menu width when choosing between details and counts.
+package.loaded["ui/widget/textwidget"] = {
+    new = function(_, options)
+        return {
+            getWidth = function()
+                return #options.text * 10
+            end,
+            free = function() end,
+        }
+    end,
+}
+Filter.filter = {
+    work_title = string.rep("a", 50),
+    date_to = "2026-01-01",
+    hits = ">1000",
+    comments = "5-10",
+    exclude_characters = { "A" },
+}
+widget.item_dimen, widget.font_size = { w = 300 }, 22
+assert(rows[1].mandatory_func() == "Active: 2")
+assert(rows[2].mandatory_func() == "✓ 0 · × 1")
+assert(rows[3].mandatory_func() == "Active: 2")
+widget.item_dimen.w = 900
+assert(rows[2].mandatory_func() == "0 included · 1 excluded")
+assert(rows[3].mandatory_func() == "Hits: >1000 · Comments: 5-10")
+print("PASS: live search summaries, saved searches, sorting and narrow menus")

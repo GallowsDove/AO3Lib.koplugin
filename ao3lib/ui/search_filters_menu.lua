@@ -8,6 +8,7 @@ local Config = require("ao3lib.core.config")
 local UIManager = require("ui/uimanager")
 local SearchParameters = require("ao3lib.ao3.search_parameters")
 local Taxonomy = require("ao3lib.ao3.taxonomy")
+local Summary = require("ao3lib.ui.search_summary")
 local Widgets = require("ao3lib.ui.widgets")
 local _ = require("gettext")
 
@@ -282,32 +283,43 @@ function CustomFilterMenu:tagSearchSelectionWidget(title, results, setting, refr
     self.menuWidget:goDownInMenu(title, rows, _("Tap to include, tap again to exclude"))
 end
 
-function CustomFilterMenu:filterMenuRows()
+local function sortOptions()
     return {
-        {
-            text = Widgets.submenu(_("Work Info")),
-            callback = function()
-                self:workInfoSubmenu()
+        { text = _("Author"), value = "authors_to_sort_on" },
+        { text = _("Title"), value = "title_to_sort_on" },
+        { text = _("Date Posted"), value = "created_at" },
+        { text = _("Date Updated"), value = "revised_at" },
+        { text = _("Word Count"), value = "word_count" },
+        { text = _("Hits"), value = "hits" },
+        { text = _("Kudos"), value = "kudos_count" },
+        { text = _("Comments"), value = "comment_count", alias = "comments_count" },
+        { text = _("Bookmarks"), value = "bookmarks_count" },
+    }
+end
+
+local function orderSummary(filter)
+    local sort = selectedOption(filter.sort_by, sortOptions(), SearchParameters.default_sort)
+    local direction = (filter.sort_direction or SearchParameters.default_direction) == "asc" and "↑" or "↓"
+    return T(_("%1 %2"), sort and sort.text or filter.sort_by, direction), direction
+end
+
+function CustomFilterMenu:filterMenuRows()
+    local function section(label, summary, open)
+        return {
+            text = Widgets.submenu(label),
+            mandatory_func = function()
+                return Summary.fit(self.menuWidget, summary(self.filter))
             end,
-        },
-        {
-            text = Widgets.submenu(_("Work Tags")),
             callback = function()
-                self:workTagsSubmenu()
+                open(self)
             end,
-        },
-        {
-            text = Widgets.submenu(_("Work Stats")),
-            callback = function()
-                self:workStatSubmenu()
-            end,
-        },
-        {
-            text = Widgets.submenu(_("Search Order")),
-            callback = function()
-                self:workOrderSubmenu()
-            end,
-        },
+        }
+    end
+    return {
+        section(_("Work Info"), Summary.info, self.workInfoSubmenu),
+        section(_("Work Tags"), Summary.tags, self.workTagsSubmenu),
+        section(_("Work Stats"), Summary.stats, self.workStatSubmenu),
+        section(_("Search Order"), orderSummary, self.workOrderSubmenu),
         {
             text = "\u{2193} " .. _("Save search…"),
             callback = function()
@@ -538,40 +550,29 @@ function CustomFilterMenu:workInfoSubmenu()
 end
 
 function CustomFilterMenu:workStatSubmenu()
-    local function rangeRow(label, setting)
-        return inputRow(
-            self,
-            label,
-            setting,
-            T(_("%1 (amount or <amount or >amount or min-max)"), label),
-            _("any amount")
-        )
+    local rows = {}
+    for __, field in ipairs(Summary.statFields()) do
+        local setting, label = field[1], field[2]
+        rows[#rows + 1] =
+            inputRow(self, label, setting, T(_("%1 (amount or <amount or >amount or min-max)"), label), _("any amount"))
     end
-    self.menuWidget:goDownInMenu(_("Work Stats"), {
-        rangeRow(_("Hits"), "hits"),
-        rangeRow(_("Kudos"), "kudos"),
-        rangeRow(_("Comments"), "comments"),
-        rangeRow(_("Bookmarks"), "bookmarks"),
-    })
+    self.menuWidget:goDownInMenu(_("Work Stats"), rows)
 end
 
 function CustomFilterMenu:workOrderSubmenu()
     self.menuWidget:goDownInMenu(_("Search Order"), {
-        choiceRow(self, _("Sort By"), "sort_by", _("Select value to sort by"), {
-            { text = _("Author"), value = "authors_to_sort_on" },
-            { text = _("Title"), value = "title_to_sort_on" },
-            { text = _("Date Posted"), value = "created_at" },
-            { text = _("Date Updated"), value = "revised_at" },
-            { text = _("Word Count"), value = "word_count" },
-            { text = _("Hits"), value = "hits" },
-            { text = _("Kudos"), value = "kudos_count" },
-            { text = _("Comments"), value = "comment_count", alias = "comments_count" },
-            { text = _("Bookmarks"), value = "bookmarks_count" },
-        }, "revised_at"),
+        choiceRow(
+            self,
+            _("Sort By"),
+            "sort_by",
+            _("Select value to sort by"),
+            sortOptions(),
+            SearchParameters.default_sort
+        ),
         choiceRow(self, _("Sort direction"), "sort_direction", _("Select sort direction"), {
             { text = _("Ascending"), value = "asc" },
             { text = _("Descending"), value = "desc" },
-        }, "desc"),
+        }, SearchParameters.default_direction),
     })
 end
 

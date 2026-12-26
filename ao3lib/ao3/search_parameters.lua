@@ -1,5 +1,5 @@
 local Taxonomy = require("ao3lib.ao3.taxonomy")
-local M = {}
+local M = { default_sort = "revised_at", default_direction = "desc" }
 
 local function join(values)
     return values and #values > 0 and table.concat(values, ",") or nil
@@ -52,8 +52,8 @@ function M.build(filter, exclusions)
         ["work_search[kudos_count]"] = filter.kudos,
         ["work_search[comments_count]"] = filter.comments,
         ["work_search[bookmarks_count]"] = filter.bookmarks,
-        ["work_search[sort_column]"] = filter.sort_by or "revised_at",
-        ["work_search[sort_direction]"] = filter.sort_direction or "desc",
+        ["work_search[sort_column]"] = filter.sort_by or M.default_sort,
+        ["work_search[sort_direction]"] = filter.sort_direction or M.default_direction,
     }
 end
 
