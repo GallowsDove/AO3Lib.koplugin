@@ -48,6 +48,33 @@ function M.saved(config)
     if changed then config:saveSetting("saved_filters", output) end
     return output
 end
+-- Saved searches used to have keys that differed from their display names.
+-- Check both to prevent a rename or duplicate from replacing another search.
+function M.promptName(config, options)
+    local _ = require("gettext")
+    local T = require("ffi/util").template
+    require("ao3lib.ui.widgets").textInput({
+        title = options.title,
+        input = options.input,
+        confirm_text = options.confirm_text or _("Save"),
+        trim = true,
+        submit = function(title)
+            if title == "" then return false end
+            if options.key and title == options.input then return end
+            local filters = M.saved(config)
+            for key, item in pairs(filters) do
+                if key ~= options.key and (key == title or (type(item) == "table" and item.title == title)) then
+                    require("ui/uimanager"):show(require("ui/widget/infomessage"):new({
+                        text = T(_('A search named "%1" already exists. Choose another name.'), title),
+                    }))
+                    return false
+                end
+            end
+            return options.submit(title, filters)
+        end,
+    })
+end
+
 function M.sorted(filters)
     local entries = {}
     for key, filter in pairs(filters or {}) do

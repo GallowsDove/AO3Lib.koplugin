@@ -77,7 +77,7 @@ function FanficMenuWidget:onReturn()
     if path then
         if path.items == self.root_items then self:refreshLimit() end
         if path.onReturn then pcall(path.onReturn) end
-        self:switchItemTable(path.title, path.items, -1, -1, path.subtitle)
+        self:switchItemTable(path.title, path.items, -1, -1, path.subtitle or "")
         self.title = path.title
         self.subtitle = path.subtitle
         table.remove(self.paths, #self.paths)
@@ -98,7 +98,7 @@ function FanficMenuWidget:goDownInMenu(newTitle, newItems, newSubtitle)
         subtitle = self.subtitle,
         page = self.page,
     })
-    self:switchItemTable(newTitle, newItems, -1, -1, newSubtitle)
+    self:switchItemTable(newTitle, newItems, -1, -1, newSubtitle or "")
     self.title = newTitle
     self.subtitle = newSubtitle
     require("ao3lib.ui.navigation").update(self)
@@ -251,8 +251,10 @@ function FanficMenu:searchWorksRows()
     local widget = self.menuWidget
     local Saved = require("ao3lib.ui.saved_searches")
     local Icons = require("ao3lib.ui.filter_icons")
+    local Bindings = require("ao3lib.ui.bindings")
     local function refresh()
-        widget.item_table = self:searchWorksRows()
+        widget.item_table, widget.subtitle = self:searchWorksRows()
+        if widget.title_bar then widget.title_bar:setSubTitle(widget.subtitle, true) end
         widget:updateItems()
     end
     local function bind()
@@ -273,11 +275,48 @@ function FanficMenu:searchWorksRows()
             end,
         },
     }
-    for __, entry in ipairs(Saved.sorted(Saved.saved(Config))) do
+    local entries = Saved.sorted(Saved.saved(Config))
+    if #entries == 0 then return rows, "" end
+    local hint, has_menu, has_open = Bindings.hint("filter")
+    local management
+    if not has_menu then
+        management = {}
+        rows[#rows + 1] = {
+            text = Widgets.submenu(_("Manage saved searches")),
+            callback = function()
+                widget:goDownInMenu(_("Manage saved searches"), management)
+            end,
+        }
+    end
+    for __, entry in ipairs(entries) do
         local key, saved_filter, title = entry.key, entry.filter, entry.title
+        local function run()
+            bind()
+            CustomFilterMenu:executeSearch(saved_filter.parameters or {})
+        end
         local function edit()
             bind()
             CustomFilterMenu:editFilter(saved_filter, key)
+        end
+        local function rename()
+            Saved.promptName(Config, {
+                title = _("Rename search"),
+                input = title,
+                key = key,
+                confirm_text = _("Rename"),
+                submit = function(name, filters)
+                    local search = filters[key]
+                    if not search then return end
+                    filters[key] = nil
+                    search.title = name
+                    filters[name] = search
+                    Config:saveSetting("saved_filters", filters)
+                    refresh()
+                end,
+            })
+        end
+        local function duplicate()
+            CustomFilterMenu:saveFilter(saved_filter, refresh)
         end
         local function chooseIcon()
             Icons.chooseIcon(Config, key, refresh)
@@ -298,45 +337,36 @@ function FanficMenu:searchWorksRows()
                         text = text,
                         callback = function()
                             UIManager:close(options)
-                            callback()
+                            if callback then callback() end
                         end,
                     },
                 }
             end
-            options = require("ui/widget/buttondialog"):new({
-                title = title,
-                buttons = {
-                    action(_("Edit search"), edit),
-                    action(_("Duplicate search…"), function()
-                        CustomFilterMenu:saveFilter(saved_filter, refresh)
-                    end),
-                    action(_("Choose icon…"), chooseIcon),
-                    action(_("Delete search…"), confirmDelete),
-                    {
-                        {
-                            text = _("Cancel"),
-                            callback = function()
-                                UIManager:close(options)
-                            end,
-                        },
-                    },
-                },
-            })
+            local buttons = {
+                action(_("Edit"), edit),
+                action(_("Rename…"), rename),
+                action(_("Duplicate…"), duplicate),
+                action(_("Choose icon…"), chooseIcon),
+                action(_("Delete…"), confirmDelete),
+                action(_("Cancel")),
+            }
+            if not has_open then table.insert(buttons, 1, action(_("Run search"), run)) end
+            options = require("ui/widget/buttondialog"):new({ title = title, buttons = buttons })
             UIManager:show(options)
         end
-        rows[#rows + 1] = require("ao3lib.ui.bindings").row(
-            "filter",
-            Icons.decorate({
-                hold_callback = manage,
-                edit_callback = edit,
+        if management then
+            management[#management + 1] = Icons.decorate({
                 callback = function()
-                    bind()
-                    CustomFilterMenu:executeSearch(saved_filter.parameters or {})
+                    widget:onReturn()
+                    manage()
                 end,
             }, saved_filter, title)
-        )
+        end
+        local row =
+            Icons.decorate({ callback = run, hold_callback = manage, edit_callback = edit }, saved_filter, title)
+        rows[#rows + 1] = Bindings.row("filter", row)
     end
-    return rows
+    return rows, hint
 end
 
 function FanficMenu:onSearchFanficMenu()

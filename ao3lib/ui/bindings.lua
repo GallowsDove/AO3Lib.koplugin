@@ -33,6 +33,14 @@ local function resolve(def, gesture, values)
     return def[gesture] or (gesture == "tap" and "open" or "menu")
 end
 
+function M.hint(id)
+    local T = require("ffi/util").template
+    local def, values = by_id[id], saved()
+    local tap, hold = resolve(def, "tap", values), resolve(def, "hold", values)
+    local hint = T(_("Tap: %1 · Long press: %2"), def[tap] or _("Do nothing"), def[hold] or _("Do nothing"))
+    return hint, tap == "menu" or hold == "menu", tap == "open" or hold == "open"
+end
+
 function M.pair(id, open, menu, edit)
     if not open and not menu then return end
     local function run(gesture)

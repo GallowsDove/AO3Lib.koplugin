@@ -49,13 +49,13 @@ end
 local Filter = require("ao3lib.ui.search_filters_menu")
 local Menu = require("ao3lib.ui.menu")
 local widget = { paths = {}, updateItems = function() end }
-function widget:goDownInMenu(title, items)
-    self.paths[#self.paths + 1] = { title = self.title, items = self.item_table }
-    self.title, self.item_table = title, items
+function widget:goDownInMenu(title, items, subtitle)
+    self.paths[#self.paths + 1] = { title = self.title, items = self.item_table, subtitle = self.subtitle }
+    self.title, self.item_table, self.subtitle = title, items, subtitle
 end
 function widget:onReturn()
     local previous = table.remove(self.paths)
-    self.title, self.item_table = previous.title, previous.items
+    self.title, self.item_table, self.subtitle = previous.title, previous.items, previous.subtitle
 end
 local opened = 0
 local browser_options
@@ -76,6 +76,7 @@ for _, item in ipairs(widget.item_table) do
     assert(not item.text:find("Browse works by", 1, true) and item.text ~= "Search using Filter search")
 end
 widget.item_table[1].callback()
+assert(widget.subtitle == "Tap: Run search · Long press: Search actions")
 local new_search, filter_icon = "\u{f002} New search ▸", "\u{f0b0} "
 assert(widget.title == "Search works" and widget.item_table[1].text == new_search and widget.item_table[1].bold)
 assert(
@@ -306,8 +307,9 @@ excluded_dialog.buttons[1][1].callback()
 assert(Filter.filter.fandom_names[2] == "Excluded" and #Filter.filter.exclude_fandom_names == 0)
 
 -- Saving and overwriting rebuild the same search menu without adding a level.
-function widget:updateMenuBack(n, title, items)
+function widget:updateMenuBack(n, title, items, subtitle)
     local path = self.paths[#self.paths - n + 1]
+    path.subtitle = subtitle or path.subtitle
     path.title = title or path.title
     path.items = items or path.items
 end
@@ -336,7 +338,9 @@ assert(requests[#requests]["work_search[fandom_names]"] == "Included,Excluded")
 local menu = require("ao3lib.ui.widgets").menu({})
 menu:onMenuHold(saved_row)
 local actions = shown[#shown]
-assert(actions.buttons[1][1].text == "Edit search" and actions.buttons[2][1].text == "Duplicate search…")
+for i, label in ipairs({ "Edit", "Rename…", "Duplicate…", "Choose icon…", "Delete…", "Cancel" }) do
+    assert(actions.buttons[i][1].text == label)
+end
 local pick
 package.loaded["lib/bookshelf_icons_library"] = {
     show = function(_, callback, options)
@@ -344,14 +348,14 @@ package.loaded["lib/bookshelf_icons_library"] = {
         pick = callback
     end,
 }
-actions.buttons[3][1].callback()
+actions.buttons[4][1].callback()
 pick("★")
 assert(settings.saved_filters["New saved"].icon == "★")
 assert(not settings.saved_filters["New saved"].parameters.icon)
 saved_row = widget.item_table[5]
 assert(saved_row.text == "★ New saved")
 menu:onMenuHold(saved_row)
-shown[#shown].buttons[2][1].callback()
+shown[#shown].buttons[3][1].callback()
 local duplicate = shown[#shown]
 duplicate.input = "New saved"
 duplicate.buttons[1][2].callback()
@@ -367,11 +371,11 @@ for _, row in ipairs(widget.item_table) do
     if row.text == "★ Copy" then copy_row = row end
 end
 menu:onMenuHold(copy_row)
-shown[#shown].buttons[4][1].callback()
+shown[#shown].buttons[5][1].callback()
 shown[#shown].buttons[1][1].callback()
 assert(settings.saved_filters.Copy)
 menu:onMenuHold(copy_row)
-shown[#shown].buttons[4][1].callback()
+shown[#shown].buttons[5][1].callback()
 shown[#shown].buttons[1][2].callback()
 assert(not settings.saved_filters.Copy and settings.saved_filters["New saved"])
 local dialogs = #shown
@@ -428,8 +432,45 @@ local row = Icons.decorate({}, { icon = "[icon=my star]" }, "Test")
 assert(row.text == "Test" and row.state[2].icon == "my star" and row.indent > 0)
 Icons.decorate(row, {}, "Test")
 assert(row.text == filter_icon .. "Test" and not row.state and not row.indent)
+-- Rename a legacy entry whose storage key differs from the display name.
+settings.saved_filters = {
+    legacy = { title = "Old name", icon = "★", parameters = { kudos = ">50" } },
+    other = { title = "Taken", parameters = {} },
+}
+settings.bindings = { filter_tap = "menu", filter_hold = "open" }
+Menu:onSearchFanficMenu()
+widget.item_table[1].callback()
+assert(widget.subtitle == "Tap: Search actions · Long press: Run search")
+widget.item_table[2].callback()
+shown[#shown].buttons[2][1].callback()
+local rename = shown[#shown]
+assert(rename.input == "Old name" and rename.buttons[1][2].text == "Rename")
+local before = writes
+for _, invalid in ipairs({ "  ", "Taken", "other" }) do
+    rename.input = invalid
+    rename.buttons[1][2].callback()
+    assert(writes == before and settings.saved_filters.legacy.title == "Old name")
+end
+rename.input = "  Zebra  "
+rename.buttons[1][2].callback()
+assert(writes == before + 1 and not settings.saved_filters.legacy)
+assert(settings.saved_filters.Zebra.icon == "★" and settings.saved_filters.Zebra.parameters.kudos == ">50")
+assert(widget.item_table[3].text == "★ Zebra" and settings.saved_filters.other.title == "Taken")
+
+-- The management route stays available without overriding disabled gestures.
+settings.bindings = { filter_tap = "edit", filter_hold = "none" }
+widget.item_table, widget.subtitle = Menu:searchWorksRows()
+assert(widget.subtitle == "Tap: Edit search · Long press: Do nothing")
+assert(widget.item_table[2].text == "Manage saved searches ▸")
+assert(widget.item_table[3].hold_callback() == false)
+widget.item_table[2].callback()
+widget.item_table[2].callback()
+assert(widget.title == "Search works" and shown[#shown].title == "Zebra")
+assert(shown[#shown].buttons[1][1].text == "Run search")
+settings.bindings = nil
 settings.saved_filters = {}
-local empty = Menu:searchWorksRows()
+local empty, hint = Menu:searchWorksRows()
+assert(hint == "")
 assert(#empty == 1 and empty[1].text == new_search)
 local sorted = require("ao3lib.ui.saved_searches").sorted({ z = { title = "Same" }, a = { title = "Same" } })
 assert(sorted[1].key == "a" and sorted[2].key == "z", "Equal titles need a deterministic tie-breaker")

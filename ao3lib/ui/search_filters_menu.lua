@@ -386,7 +386,7 @@ function CustomFilterMenu:editFilter(filter, key)
             Icons.chooseIcon(Config, key or filter.title, function(icon)
                 filter.icon = icon
                 Icons.decorate(iconRow, filter, _("Choose icon…"))
-                self.menuWidget:updateMenuBack(1, nil, self.refreshSearchRows(), nil)
+                self.menuWidget:updateMenuBack(1, nil, self.refreshSearchRows())
                 self.menuWidget:updateItems()
             end)
         end
@@ -404,31 +404,14 @@ function CustomFilterMenu:overwriteFilter(filter, key)
     filters[key or filter.title] = saved
     Config:saveSetting("saved_filters", filters)
     UIManager:show(InfoMessage:new({ text = T(_('Search "%1" updated.'), filter.title) }))
-    self.menuWidget:updateMenuBack(1, nil, self.refreshSearchRows(), nil)
+    self.menuWidget:updateMenuBack(1, nil, self.refreshSearchRows())
 end
 
 function CustomFilterMenu:saveFilter(source, on_saved)
-    Widgets.textInput({
+    require("ao3lib.ui.saved_searches").promptName(Config, {
         title = source and _("Name the duplicate search") or _("Name the search"),
         input = source and source.title,
-        confirm_text = _("Save"),
-        trim = true,
-        submit = function(title)
-            if title == "" then return false end
-            local filters = require("ao3lib.ui.saved_searches").saved(Config)
-            local used = filters[title]
-            for _, item in pairs(filters) do
-                if type(item) == "table" and item.title == title then
-                    used = true
-                    break
-                end
-            end
-            if used then
-                UIManager:show(
-                    InfoMessage:new({ text = T(_('A search named "%1" already exists. Choose another name.'), title) })
-                )
-                return false
-            end
+        submit = function(title, filters)
             local saved = { title = title, parameters = deepcopy(source and source.parameters or self.filter) }
             local original = source or self.current_filter
             if original then saved.icon = original.icon end
@@ -438,7 +421,7 @@ function CustomFilterMenu:saveFilter(source, on_saved)
             if on_saved then
                 on_saved()
             else
-                self.menuWidget:updateMenuBack(1, nil, self.refreshSearchRows(), nil)
+                self.menuWidget:updateMenuBack(1, nil, self.refreshSearchRows())
             end
         end,
     })

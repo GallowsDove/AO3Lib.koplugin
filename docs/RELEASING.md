@@ -29,7 +29,7 @@ release is published.
 Install LuaJIT, Python 3 with Pillow, and Java for EPUBCheck. Place KOReader and
 Bookshelf checkouts next to this repository as `koreader` and
 `bookshelf.koplugin`; the workflow pins the tested revisions. No KOReader build
-is needed. Then run from this directory:
+is needed. Run these commands from the repository root.
 
 ```sh
 python3 tools/check.py --epubcheck /path/to/epubcheck.jar
