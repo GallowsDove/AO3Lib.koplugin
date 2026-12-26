@@ -1,26 +1,87 @@
 local Parser = require("ao3lib.ao3.parser")
 local Config = require("ao3lib.core.config")
+local logger = require("ao3lib.core.logger")
 local M = {}
 
+-- KOReader indexes descendants as unordered sets. Avoid building and
+-- intersecting whole subtrees for simple lookups, retaining document order.
+local function before(a, b)
+    return a.index < b.index
+end
+
+local function firstClass(root, class, tag)
+    if not root.deeperclasses then return root:select((tag or "") .. "." .. class)[1] end
+    local first
+    for node in pairs(root.deeperclasses[class] or {}) do
+        if (not tag or node.name == tag) and (not first or node.index < first.index) then first = node end
+    end
+    return first
+end
+
+local function links(root)
+    if not root.deeperelements then return root:select("a") end
+    local result = {}
+    for link in pairs(root.deeperelements.a or {}) do
+        result[#result + 1] = link
+    end
+    if #result > 1 then table.sort(result, before) end
+    return result
+end
+
+local function tagGroups(root, class)
+    if not root.deeperclasses then return root:select(".tags > ." .. class) end
+    local result = {}
+    for group in pairs(root.deeperclasses[class] or {}) do
+        for _, parent_class in ipairs(group.parent.classes) do
+            if parent_class == "tags" then
+                result[#result + 1] = group
+                break
+            end
+        end
+    end
+    if #result > 1 then table.sort(result, before) end
+    return result
+end
+
 function M.parseWorkSearchResults(root)
+    local started = logger.isPerformance() and logger.nowMs()
     Parser.validate(root, "#main")
     local works = { total = Parser.parseWorkCount(root) }
     local elements = root:select("li.work")
+    local listed = started and logger.nowMs()
+    local timing = started and { selectors = 0, tags = 0, details = 0, text = 0, series = 0, stats = 0 }
     local count = 1
 
     for _, element in ipairs(elements) do
-        local work = M.parseWorkElement(element)
+        local work = M.parseWorkElement(element, timing)
         -- Keep unavailable entries in their AO3 result slots so numbered
         -- jumps and neighbouring result batches cannot shift their indices.
         table.insert(works, count, work or { is_unavailable = true })
         count = count + 1
     end
 
+    if timing then
+        local finished = logger.nowMs()
+        logger.perf(
+            "work list: works=%d total_ms=%.2f list_ms=%.2f metadata_ms=%.2f selectors_ms=%.2f tags_ms=%.2f details_ms=%.2f text_ms=%.2f series_ms=%.2f stats_ms=%.2f",
+            #works,
+            finished - started,
+            listed - started,
+            finished - listed,
+            timing.selectors,
+            timing.tags,
+            timing.details,
+            timing.text,
+            timing.series,
+            timing.stats
+        )
+    end
     return works
 end
 
 -- AO3 lists each membership separately: a work can belong to several series.
 function M.parseWorkSeries(root)
+    if root.deeperclasses and not root.deeperclasses.series then return {} end
     local rows = root:select("ul.series > li")
     local positions = root:select("dd.series .position")
     if #positions == 0 then positions = root:select("dd.series") end
@@ -29,7 +90,7 @@ function M.parseWorkSeries(root)
         for _, row in ipairs(items) do
             local plain = Parser.parseFromHTML(row:getcontent())
             local position = plain:match("^%s*Part%s+([%d%.]+)%s+of%s")
-            for _, link in ipairs(row:select("a")) do
+            for _, link in ipairs(links(row)) do
                 local id = (link.attributes.href or ""):match("/series/(%d+)")
                 if id and not seen[id] then
                     local title = Parser.parseFromHTML(link:getcontent())
@@ -73,7 +134,7 @@ end
 local function linkNames(groups, selector)
     local names = {}
     for _, group in ipairs(groups) do
-        for _, link in ipairs(group:select(selector)) do
+        for _, link in ipairs(selector == "a" and links(group) or group:select(selector)) do
             names[#names + 1] = Parser.unescapeText(link:getcontent())
         end
     end
@@ -81,28 +142,42 @@ local function linkNames(groups, selector)
 end
 
 local function statistic(root, selector, fallback)
-    local element = root:select(selector)[1]
+    local class = selector:match("^dd%.(%w+)$")
+    local element
+    if class then
+        element = firstClass(root, class, "dd")
+    else
+        element = root:select(selector)[1]
+    end
     return element and Parser.unescapeText(element:getcontent():gsub("<[^>]+>", "")) or fallback or "0"
 end
 
-function M.parseWorkElement(element)
+local function record(timing, stage, started)
+    local now = logger.nowMs()
+    timing[stage] = timing[stage] + now - started
+    return now
+end
+
+function M.parseWorkElement(element, timing)
+    local mark = timing and logger.nowMs()
     local titleElement = element:select("h4.heading > a")[1] or element:select("h4.heading")[1]
     local restrictedElement = element:select("img[title='Restricted']")[1]
     local authorElements = element:select(".heading > a[rel='author']")
     local giftElements = element:select(".heading > a[href$='/gifts']")
-    local summaryElement = element:select(".summary")[1]
-    local tagsElement = element:select(".tags > .freeforms")
-    local relationshipsElement = element:select(".tags > .relationships")
-    local charactersElement = element:select(".tags > .characters")
-    local fandomsElement = element:select(".fandoms")[1]
-    local dateElement = element:select(".datetime")[1]
-    local languageElement = element:select("dd.language")[1]
-    local wordsElement = element:select("dd.words")[1]
+    local summaryElement = firstClass(element, "summary")
+    local tagsElement = tagGroups(element, "freeforms")
+    local relationshipsElement = tagGroups(element, "relationships")
+    local charactersElement = tagGroups(element, "characters")
+    local fandomsElement = firstClass(element, "fandoms")
+    local dateElement = firstClass(element, "datetime")
+    local languageElement = firstClass(element, "language", "dd")
+    local wordsElement = firstClass(element, "words", "dd")
 
-    local ratingElement = element:select(".rating")[1]
-    local categoryElement = element:select(".category")[1]
-    local iswipElement = element:select(".iswip")[1]
+    local ratingElement = firstClass(element, "rating")
+    local categoryElement = firstClass(element, "category")
+    local iswipElement = firstClass(element, "iswip")
 
+    if timing then mark = record(timing, "selectors", mark) end
     if titleElement then
         -- Extract the work ID from the href attribute
         local href = titleElement.attributes.href or ""
@@ -111,7 +186,7 @@ function M.parseWorkElement(element)
 
         local tag_links = {}
         for _, tagset in ipairs(tagsElement or {}) do
-            for _, tag in ipairs(tagset:select("a")) do
+            for _, tag in ipairs(links(tagset)) do
                 tag_links[#tag_links + 1] = tag
             end
         end
@@ -124,6 +199,7 @@ function M.parseWorkElement(element)
 
         local fandoms = linkNames({ fandomsElement }, "a")
 
+        if timing then mark = record(timing, "tags", mark) end
         local date = dateElement and Parser.unescapeText(dateElement:getcontent()) or "N/A"
         local language = languageElement and Parser.unescapeText(languageElement:getcontent()) or "N/A"
         local words = wordsElement and Parser.unescapeText(wordsElement:getcontent()) or "N/A"
@@ -135,8 +211,13 @@ function M.parseWorkElement(element)
         local tag_names = tags
         local tags = #tags > 0 and table.concat(tags, ", ") or "N/A"
 
+        if timing then mark = record(timing, "details", mark) end
         local summary = workSummary(summaryElement)
         local title = workTitle(titleElement)
+
+        if timing then mark = record(timing, "text", mark) end
+        local series = M.parseWorkSeries(element)
+        if timing then mark = record(timing, "series", mark) end
 
         -- Create the work object
         local work = {
@@ -149,7 +230,7 @@ function M.parseWorkElement(element)
             author = author,
             author_accounts = author_accounts,
             gifted_to = gifted_to,
-            series = M.parseWorkSeries(element),
+            series = series,
             summary = summary,
             tags = tags,
             tag_names = tag_names,
@@ -170,6 +251,7 @@ function M.parseWorkElement(element)
             is_restricted = isRestricted, -- Add the restricted status
         }
 
+        if timing then record(timing, "stats", mark) end
         return work
     end
     return nil

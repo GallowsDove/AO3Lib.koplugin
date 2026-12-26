@@ -167,6 +167,7 @@ end
 
 function Fanfic:onShowFanficBrowser(ficResults, fetchNextPage, title, view_options)
     logger.dbg("AO3Lib.koplugin: Showing work browser")
+    local started = logger.isPerformance() and logger.nowMs()
     require("ao3lib.ui.work_browser"):show(
         self.ui,
         ficResults,
@@ -181,6 +182,7 @@ function Fanfic:onShowFanficBrowser(ficResults, fetchNextPage, title, view_optio
         title,
         view_options
     )
+    if started then logger.perf("work browser: works=%d show_ms=%.2f", #ficResults, logger.nowMs() - started) end
 end
 
 function Fanfic:downloadFanfic(id, done)

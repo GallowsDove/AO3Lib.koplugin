@@ -61,22 +61,23 @@ local function profileCount(root, selector, label)
 end
 
 function M.parseUserPage(root)
-    Parser.validate(root, "div.primary > h2.heading")
+    local username_element = root:select("div.primary > h2.heading")[1]
+    if not username_element then error("Unexpected AO3 page layout") end
     local user_fandoms = root:select("div #user-fandoms > ol > li")
 
     local fandom_list = {}
 
     for _, fandom in pairs(user_fandoms) do
-        local name = Parser.unescapeText(fandom:select("a")[1]:getcontent())
+        local link = fandom:select("a")[1]
+        local name = Parser.unescapeText(link:getcontent())
         local count = fandom:getcontent():gsub("<a[^>]*>.-</a>", ""):gsub(",", ""):match("%((%d+)%)")
-        local fandom_id = fandom:select("a")[1].attributes.href:match("fandom_id=(%d+)")
+        local fandom_id = link.attributes.href:match("fandom_id=(%d+)")
         if name then
             table.insert(fandom_list, { name = name, count = count and tonumber(count) or 0, id = fandom_id })
         end
     end
 
-    local username_element = root:select("div.primary > h2.heading")[1]
-    local author_full = username_element and Parser.unescapeText(username_element:getcontent())
+    local author_full = Parser.unescapeText(username_element:getcontent())
     author_full = author_full and author_full:gsub("%s+", "") or "Unknown User"
 
     local username, pseud

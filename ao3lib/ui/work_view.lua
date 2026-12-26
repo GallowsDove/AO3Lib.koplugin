@@ -2,6 +2,7 @@
 -- Bookshelf need not be installed, and remote markup is never executed.
 local _ = require("gettext")
 local escape = require("ao3lib.core.html").escape
+local logger = require("ao3lib.core.logger")
 local M = {}
 
 local Renderer = require("ao3lib.ui.work_renderer")
@@ -253,6 +254,7 @@ function M.new(context)
             context.present(self, html, actions, rows, holds)
             return
         end
+        local started = logger.isPerformance() and logger.nowMs()
         local work = self.works[self.index - offset]
         if hide_muted then
             if mute_cache.pending() then
@@ -304,7 +306,11 @@ function M.new(context)
         else
             html, actions = "<p>" .. escape(_("No works found.")) .. "</p>", {}
         end
+        local built = started and logger.nowMs()
         context.present(self, html, actions, rows, holds)
+        if started then
+            logger.perf("work view: prepare_ms=%.2f present_ms=%.2f", built - started, logger.nowMs() - built)
+        end
     end
     function self:goTo(index, allow_unknown_next, direction)
         local maximum = (self.pager and self.pager.total or self.total or #self.works) + offset

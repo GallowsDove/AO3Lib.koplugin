@@ -371,7 +371,7 @@ print("PASS: HTML fallback opt-in, EPUB preference, missing EPUB link, staged co
 
 -- Only explicit, valid AO3 logged-out pages establish authentication expiry.
 enqueue(response(200, "SESSION"))
-local unknown = Client:getSessionStatus()
+local unknown = Client:getSessionStatus(true)
 assert(not unknown.success and unknown.logged_in == nil)
 enqueue(response(200, '<body class="logged-out"></body>'))
 local expired = Client:kudosWork("123")

@@ -127,6 +127,9 @@ function M.request(request, handler, retries)
                 if attempt == attempts then return result end
             else
                 handler:setCookies(headers, target)
+                if not external_image and (status == 401 or status == 403) and handler.invalidateStatus then
+                    handler.invalidateStatus()
+                end
                 result = { status = status, response_headers = headers, response = response }
                 break
             end
@@ -147,8 +150,20 @@ function M.request(request, handler, retries)
             -- Streaming downloads may already contain redirect-page bytes.
             if request.stream then request.reset_sink() end
         elseif (status >= 200 and status < 300) or (is_redirect and method ~= "GET") then
+            local assembling = logger.isPerformance() and not request.stream and logger.nowMs()
             local body = request.stream and prefix or table.concat(chunks)
-            if status >= 200 and status < 300 and unavailablePage(body) then
+            local assembled = assembling and logger.nowMs()
+            local unavailable_page = status >= 200 and status < 300 and unavailablePage(body)
+            if assembling then
+                logger.perf(
+                    "response: bytes=%d chunks=%d assemble_ms=%.2f validate_ms=%.2f",
+                    #body,
+                    #chunks,
+                    assembled - assembling,
+                    logger.nowMs() - assembled
+                )
+            end
+            if unavailable_page then
                 local unavailable = failure(
                     status,
                     headers,
@@ -208,7 +223,42 @@ end
 function M.getHTML(handler, url, options)
     local result, body = M.get(handler, url, options)
     if not result.success then return result end
-    return result, require("htmlparser").parse(body)
+    local started = logger.isPerformance() and logger.nowMs()
+    -- Reduced listings omit <body>. Detect expiry before trimming it so a
+    -- cached account never turns a login page into an empty history.
+    if handler.invalidateStatus and body:match([=[<body%s[^>]-class%s*=%s*["'][^"']*logged%-out]=]) then
+        handler.invalidateStatus()
+        if options and options.require_login then
+            return { success = false, auth_required = true, error = _("Please log in to continue.") }
+        end
+    end
+    local listing = options and options.listing
+    local sections = listing and require("ao3lib.ao3.listing_html")
+    local reduced, reason
+    if sections then
+        reduced, reason = sections.extract(body, listing)
+    end
+    local input = reduced or body
+    local parsing = started and logger.nowMs()
+    local root, fast
+    if reduced then
+        root, fast = sections.parse(input)
+    else
+        root = require("htmlparser").parse(input)
+    end
+    if started then
+        logger.perf(
+            "html: bytes=%d parse_ms=%.2f parsed_bytes=%d select_ms=%.2f mode=%s fast=%s fallback=%s",
+            #body,
+            logger.nowMs() - parsing,
+            #input,
+            parsing - started,
+            reduced and listing or listing and "fallback" or "full",
+            tostring(fast or false),
+            reason or "none"
+        )
+    end
+    return result, root
 end
 
 function M.postForm(handler, url, parameters, options)

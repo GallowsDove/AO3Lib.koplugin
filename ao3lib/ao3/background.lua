@@ -4,6 +4,7 @@ local logger = require("ao3lib.core.logger")
 local ffiutil = require("ffi/util")
 local M = {}
 local CANCELLED = {}
+local POLL_SECONDS = 0.1
 local scopes = setmetatable({}, { __mode = "k" })
 local request_revision = 0
 function M.isCancelled(err)
@@ -91,12 +92,18 @@ function M.run(task, done, options)
                 end
             end
         end
+        local executing = started and logger.nowMs()
         local ok, value = pcall(task, report)
+        local completed = started and logger.nowMs()
         local packet = { ok = ok }
         if ok then
             packet.value = value
         else
             packet.error = tostring(value)
+        end
+        if completed then
+            packet.task_ms = completed - executing
+            packet.completed_ms = completed
         end
         local encoding = started and logger.nowMs()
         local buffer = require("string.buffer")
@@ -128,7 +135,16 @@ function M.run(task, done, options)
     job.pid = pid
     local last_progress
     local spawned_at = started and logger.nowMs()
+    local scheduled, last_pending = spawned_at, nil
+    local polls, max_late = 0, 0
     poll = function()
+        local entered = started and logger.nowMs()
+        local late
+        if entered then
+            polls = polls + 1
+            late = math.max(0, entered - scheduled - POLL_SECONDS * 1000)
+            max_late = math.max(max_late, late)
+        end
         if not job.cancelled and options.valid and not options.valid() then job:cancel() end
         if not job.cancelled and options.on_progress then
             local file = io.open(progress_path, "rb")
@@ -142,7 +158,11 @@ function M.run(task, done, options)
             end
         end
         if not ffiutil.isSubProcessDone(pid) then
-            UI:scheduleIn(0.1, poll)
+            if started then
+                last_pending = entered
+                scheduled = logger.nowMs()
+            end
+            UI:scheduleIn(POLL_SECONDS, poll)
             return
         end
         job.finished = true
@@ -165,20 +185,32 @@ function M.run(task, done, options)
         end
         if started then
             read = read or decoded
+            -- Includes encoding, file publication, worker exit and UI polling.
+            local measured = ok and type(result) == "table" and result.completed_ms
+            -- A pending check after the task returned puts a lower bound on
+            -- publication/exit time, independent of a late UI timer.
+            local pending = measured and last_pending and math.max(0, last_pending - measured) or 0
             logger.perf(
-                "background: pid=%s bytes=%d spawn_ms=%.2f wait_ms=%.2f read_ms=%.2f decode_ms=%.2f callback_ms=%.2f",
+                "background: pid=%s bytes=%d spawn_ms=%.2f wait_ms=%.2f read_ms=%.2f decode_ms=%.2f callback_ms=%.2f task_ms=%.2f post_task_ms=%.2f polls=%d max_late_ms=%.2f final_late_ms=%.2f final_poll_ms=%.2f pending_after_task_ms=%.2f",
                 tostring(pid),
                 size or 0,
                 spawned_at - started,
                 finished - spawned_at,
                 read - finished,
                 decoded - read,
-                logger.nowMs() - decoded
+                logger.nowMs() - decoded,
+                measured and result.task_ms or -1,
+                measured and finished - measured or -1,
+                polls,
+                max_late,
+                late,
+                finished - entered,
+                pending
             )
         end
         clean()
     end
-    UI:scheduleIn(0.1, poll)
+    UI:scheduleIn(POLL_SECONDS, poll)
     return job
 end
 function M.wrap(callback, options)

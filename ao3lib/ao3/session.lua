@@ -4,6 +4,9 @@ local M = {}
 
 local cookies = {}
 local in_worker, dirty = false, false
+local STATUS_TTL = 30
+local status, status_change
+local revision = 0
 
 -- The parent reads settings before forking. Nested requests in the child
 -- share the same jar, including cookies received on redirects.
@@ -18,6 +21,7 @@ end
 
 function M.beginWorker(snapshot)
     cookies = snapshot
+    status_change = nil
     in_worker, dirty = true, false
 end
 
@@ -48,6 +52,70 @@ function M:getCookies(custom_cookies, url)
         header[#header + 1] = name .. "=" .. value
     end
     return table.concat(header, "; ")
+end
+
+-- Include path-scoped cookies too. A cookie scoped to /users may change
+-- without appearing on a request to the homepage.
+local function activeCookies(domain)
+    local snapshot = {}
+    for _, cookie in pairs(M.loadCookies()[origin(domain)] or {}) do
+        if not CookieJar.expired(cookie) then
+            snapshot[#snapshot + 1] = cookie.name .. "=" .. cookie.value .. ";" .. (cookie.path or cookie.Path or "/")
+        end
+    end
+    table.sort(snapshot)
+    return table.concat(snapshot, "\n")
+end
+
+-- Only remember a confirmed login. Never persist the account hint or
+-- extend its lifetime on reads. Forked workers inherit the parent's copy.
+function M.invalidateStatus()
+    revision = revision + 1
+    status, status_change = nil, false
+end
+
+function M.rememberStatus(result, checked_at)
+    if not (result.success and result.logged_in and result.username) then return M.invalidateStatus() end
+    local domain = Config:readSetting("AO3_domain")
+    revision = revision + 1
+    status = {
+        username = result.username,
+        checked_at = checked_at or os.time(),
+        domain = domain,
+        cookies = activeCookies(domain),
+    }
+    -- Keep cookie material out of the status update handed to the parent.
+    status_change = { username = status.username, checked_at = status.checked_at }
+end
+
+function M.cachedStatus()
+    if not status then return end
+    local age = os.time() - status.checked_at
+    if
+        age < 0
+        or age >= STATUS_TTL
+        or status.domain ~= Config:readSetting("AO3_domain")
+        or status.cookies ~= activeCookies(status.domain)
+    then
+        M.invalidateStatus()
+        return
+    end
+    return { success = true, logged_in = true, session_exists = true, username = status.username }
+end
+
+function M.statusRevision()
+    return revision
+end
+
+function M.changedStatus()
+    if status_change then M.cachedStatus() end
+    return status_change
+end
+
+function M.applyStatus(change, expected_revision)
+    if change == nil or expected_revision ~= revision then return end
+    if not change then return M.invalidateStatus() end
+    M.rememberStatus({ success = true, logged_in = true, username = change.username }, change.checked_at)
 end
 
 function M:setCookies(response_headers, request_url)
