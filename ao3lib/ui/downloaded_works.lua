@@ -5,6 +5,8 @@ local Menu = require("ui/widget/menu")
 local Filters = require("ao3lib.ui.library_filters")
 local Config = require("ao3lib.core.config")
 local Cache = require("ao3lib.library.local_cache")
+local History = require("ao3lib.library.history")
+local equal = require("ao3lib.core.table").deepEqual
 local Scope = require("ao3lib.ui.update_scope")
 local Format = require("ao3lib.core.format")
 local _ = require("gettext")
@@ -20,6 +22,14 @@ function M.show(plugin)
     local view = Filters.new(saved)
     local display = saved.display or "list"
     local roots = require("ao3lib.library.roots").configured()
+    local cache_revision, progress_revision = Cache.revision(), History.revision()
+    local list_pending, rendered_font
+    local function displayMode()
+        return Config:readSetting("downloaded_rendered_view", display == "rendered") and "rendered" or "list"
+    end
+    local function textSize()
+        return require("ao3lib.ui.work_window").baseTextSize()
+    end
     local function valid()
         local active = window or (rendered and not rendered.closed and rendered.window)
         return not closed and active and (not UI.isWidgetShown or UI:isWidgetShown(active))
@@ -65,6 +75,7 @@ function M.show(plugin)
         else
             ordered = nil
         end
+        cache_revision, progress_revision = Cache.revision(), History.revision()
         if started then
             logger.perf("downloaded merge: source=%s works=%d total_ms=%.2f", reason, count, logger.nowMs() - started)
             report("downloaded")
@@ -104,11 +115,12 @@ function M.show(plugin)
                 return all
             end,
             apply = function(next_view)
+                if equal(Filters.new(view), next_view) then return end
                 view = next_view
                 view.display = display
                 Config:saveSetting("downloaded_view", view)
                 if window then window.page = 1 end
-                refresh()
+                refresh(true)
             end,
             review = function()
                 if not closed and model.visible > 0 then model.review() end
@@ -124,7 +136,7 @@ function M.show(plugin)
         Filters.sort(ordered, view.sort)
         return ordered
     end
-    local function rowFor(work, finished, done, total)
+    local function rowFor(work, finished, done, total, changed)
         local id = tostring(work.id)
         local row = rows_by_id[id]
         if
@@ -169,22 +181,76 @@ function M.show(plugin)
         if row.text ~= text then
             row.text = text
             row._ao3_layout = nil
+            changed[row] = true
         end
         row.work, row.finished, row.done, row.total = work, finished, done, total
         return row
     end
     local function resume()
-        local latest = Cache.get(roots)
-        if latest then merge(latest, "resume") end
-        refresh()
+        if closed then return end
+        local changed = cache_revision ~= Cache.revision() or progress_revision ~= History.progressRevision()
+        if changed then
+            local latest = Cache.get(roots)
+            if latest then merge(latest, "resume") end
+        end
+        if
+            changed
+            or displayMode() ~= display
+            or (list_pending and not rendered)
+            or (rendered and rendered_font ~= textSize())
+        then
+            refresh()
+        end
     end
-    refresh = function()
+
+    -- Keep the first visible work on screen across insertions and reordering.
+    -- A changed row can wrap differently, so compare page boundaries after
+    -- measuring just the invalidated rows through cachedHeights.
+    local function updateList(rows, reset, changed)
+        local old, pages, page = window.item_table, window.page_items, window.page or 1
+        local indices = pages and pages[page]
+        local anchor = indices and old[indices[1]]
+        local same = #old == #rows
+        if same then
+            for i, row in ipairs(rows) do
+                if row ~= old[i] then
+                    same = false
+                    break
+                end
+            end
+        end
+        if not same then window.item_table = rows end
+        if reset then return true end
+        if same and not next(changed) then return false end
+        if not indices or not window.available_height then return true end
+        window:setupItemHeights()
+        local updated = window.page_items
+        window.page = math.min(page, #updated)
+        if anchor then
+            for n, items in ipairs(updated) do
+                for _, i in ipairs(items) do
+                    if rows[i] == anchor then
+                        window.page = n
+                        break
+                    end
+                end
+            end
+        end
+        if page ~= window.page or #pages ~= #updated then return true end
+        local current = updated[page]
+        if #indices ~= #current then return true end
+        for n, i in ipairs(current) do
+            if indices[n] ~= i or old[i] ~= rows[i] or changed[rows[i]] then return true end
+        end
+        return false
+    end
+    refresh = function(reset)
         if closed then return end
         local started = logger.isPerformance() and logger.nowMs()
         local previous_display = display
-        display = Config:readSetting("downloaded_rendered_view", display == "rendered") and "rendered" or "list"
+        display = displayMode()
         local details = rendered and window and previous_display == display
-        local scoped, visible, rows = 0, {}, {}
+        local scoped, visible, rows, changed = 0, {}, {}, {}
         local ordered_works = sortedWorks()
         local sorted_at = started and logger.nowMs()
         for __, work in ipairs(ordered_works) do
@@ -193,7 +259,9 @@ function M.show(plugin)
                 local matches, finished, done, total = Filters.matches(work, view, true)
                 if matches then
                     visible[#visible + 1] = work
-                    if display == "list" and not details then rows[#rows + 1] = rowFor(work, finished, done, total) end
+                    if display == "list" and not details then
+                        rows[#rows + 1] = rowFor(work, finished, done, total, changed)
+                    end
                 end
             end
         end
@@ -218,19 +286,23 @@ function M.show(plugin)
             model.notice = scoped == 0 and _("No downloaded works in this scope.") or _("No works in this filter.")
         end
         if (display == "rendered" or details) and #visible > 0 then
+            list_pending = window ~= nil
             showRendered(visible)
         else
             local previous = rendered and rendered.window
             rendered = nil
             local opening = not window
             if opening then mountList(previous) end
+            list_pending = false
+            local old = window.library_model
+            local controls = not old or old.summary ~= model.summary or old.notice ~= model.notice or reset
             window.library_model = model
-            window.item_table = rows
-            header:update(model)
-            window:updateItems(nil, false)
+            local redraw = updateList(rows, reset, changed)
+            if controls then header:update(model) end
+            if controls or redraw then window:updateItems(nil, false) end
             if opening then
                 UI:show(window)
-            else
+            elseif controls or redraw then
                 UI:setDirty(window, "ui")
             end
             if previous then UI:close(previous) end
@@ -251,17 +323,28 @@ function M.show(plugin)
         end
     end
     showRendered = function(visible, focused_id)
+        local font = textSize()
+        local font_changed = rendered_font ~= font
+        rendered_font = font
         if rendered and not rendered.closed then
-            local id = focused_id or (rendered.works[rendered.index] and rendered.works[rendered.index].id)
+            local current, index, count = rendered.works[rendered.index], rendered.index, #rendered.works
+            local id = focused_id or (current and current.id)
             rendered.works = visible
             rendered.total = nil
-            rendered.index = 1
+            rendered.index = math.min(index, #visible)
             for i, work in ipairs(visible) do
                 if work.id == id then
                     rendered.index = i
                     break
                 end
             end
+            -- The rendered model normalizes legacy fields in place.
+            local next_work = require("ao3lib.ui.work_model").normalize(visible[rendered.index])
+            if not font_changed and count == #visible and index == rendered.index and equal(current, next_work) then
+                rendered.works[index] = current
+                return
+            end
+            rendered._preserve_scroll = current and current.id == next_work.id
             rendered:render()
             return
         end

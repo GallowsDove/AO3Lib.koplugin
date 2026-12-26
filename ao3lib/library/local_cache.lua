@@ -14,6 +14,9 @@ local function copy(works)
     end
     return out
 end
+function M.revision()
+    return revision
+end
 function M.metrics()
     local count = 0
     for __ in pairs(snapshot or {}) do

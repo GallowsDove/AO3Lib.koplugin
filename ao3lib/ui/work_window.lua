@@ -223,12 +223,13 @@ function M.show(browser, context, newState)
     end
     context.present = function(_, html, actions, rows, holds)
         local previous = state.window
-        local ratio = state._favorite_refresh
+        local ratio = (state._favorite_refresh or state._preserve_scroll)
             and previous
             and previous.work_scroll
             and previous.work_scroll.getCurrentRatio
             and previous.work_scroll:getCurrentRatio()
         state._favorite_refresh = nil
+        state._preserve_scroll = nil
         local window = View:new({ html = html, actions = actions, rows = rows, holds = holds })
         state.window = window
         browser.browse_window = window

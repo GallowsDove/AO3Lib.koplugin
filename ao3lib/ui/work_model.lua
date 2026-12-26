@@ -238,9 +238,13 @@ local function seriesAction(browser, work)
     return action
 end
 
+function WorkModel.normalize(work)
+    return Fields.normalize(work, { "relationships", "characters", "tags", "fandoms", "warnings" }, true)
+end
+
 function WorkModel.new(browser, work)
     if work.is_deleted or work.is_unavailable then return {} end
-    Fields.normalize(work, { "relationships", "characters", "tags", "fandoms", "warnings" }, true)
+    WorkModel.normalize(work)
 
     local model = {
         title = titleAction(browser, work),

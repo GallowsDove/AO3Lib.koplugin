@@ -17,13 +17,14 @@ package.loaded["ao3lib.ui.update_review_header"] = {
         }
     end,
 }
-local view_settings, rendered_setting
+local view_settings, rendered_setting, font_size
 package.loaded["ao3lib.core.config"].saveSetting = function(_, key, value)
     if key == "downloaded_view" then view_settings = value end
 end
 package.loaded["ao3lib.core.config"].readSetting = function(_, key, default)
     if key == "downloaded_view" then return view_settings end
     if key == "downloaded_rendered_view" and rendered_setting ~= nil then return rendered_setting end
+    if key == "work_view_font_size" then return font_size or default end
     if key == "fanfic_folder_path" then return "/books" end
     return default
 end
@@ -35,9 +36,14 @@ package.loaded["ao3lib.library.discovery"] = {
         error("Opening a downloaded library must not start a directory scan")
     end,
 }
+local cache_revision, reads = 0, 0
 local snapshot, jobs = nil, {}
 package.loaded["ao3lib.library.local_cache"] = {
+    revision = function()
+        return cache_revision
+    end,
     get = function()
+        reads = reads + 1
         return snapshot
     end,
     load = function(roots, done, valid)
@@ -57,9 +63,14 @@ package.loaded["ao3lib.library.local_cache"] = {
     end,
 }
 local History = require("ao3lib.library.history")
+local progress_revision, chapters_read = 0, 2
+History.revision = function()
+    return progress_revision
+end
+History.progressRevision = History.revision
 History.getProgress = function(id, count)
     if id == "1" then return { chapters_read = 1, total = count, read = true, last_accessed = "2026-11-01" } end
-    if id == "2" then return { chapters_read = 2, total = count, last_accessed = "2026-11-21" } end
+    if id == "2" then return { chapters_read = chapters_read, total = count, last_accessed = "2026-11-21" } end
 end
 local full_reads = 0
 History.get = function(id)
@@ -162,7 +173,7 @@ local measured = 0
 NativeMenu.setupItemHeights = function(self)
     measured = measured + #self.item_table
     for i, item in ipairs(self.item_table) do
-        item.height = i == 2 and 60 or 30
+        item.height = item.id == "2" and 60 or 30
     end
 end
 package.loaded["device"].screen = {
@@ -187,6 +198,41 @@ local second = window.item_table[2]
 pending.done(snapshot)
 window:setupItemHeights()
 assert(measured == 6 and second == window.item_table[2], "Validation should reuse unchanged rows")
+local resume = window._ao3_navigation.options.resume
+local updates, dirty, before = 0, 0, reads
+local rows, model_before = window.item_table, window.library_model
+window.page = 2
+window.updateItems = function()
+    updates = updates + 1
+end
+UI.setDirty = function()
+    dirty = dirty + 1
+end
+resume()
+assert(reads == before and window.library_model == model_before and rows == window.item_table)
+assert(updates == 0 and dirty == 0 and window.page == 2)
+cache_revision = cache_revision + 1
+resume()
+assert(reads == before + 1 and updates == 0 and dirty == 0, "Identical cache replacement should not repaint")
+chapters_read, progress_revision = 1, progress_revision + 1
+resume()
+assert(second.text:find("1/3 chapters read", 1, true) and measured == 7)
+assert(window.page == 2 and updates == 0 and dirty == 0, "Off-page progress should not repaint")
+window.page = 1
+chapters_read, progress_revision = 2, progress_revision + 1
+resume()
+assert(updates == 1 and dirty == 1 and measured == 8 and window.item_table == rows)
+assert(second.text:find("2/3 chapters read", 1, true))
+window.page = 2
+snapshot["3"] = { id = "3", title = "A new title", path = c.path }
+cache_revision = cache_revision + 1
+resume()
+assert(window.page == 1 and window.item_table[1].id == "3", "Keep the visible work after reordering")
+snapshot["3"] = c
+cache_revision = cache_revision + 1
+resume()
+assert(window.page == 2 and window.item_table[3].id == "3")
+local after_changes = measured
 local actions
 UI.show = function(_, widget)
     actions = widget
@@ -204,7 +250,7 @@ end
 assert(not window.library_model.filters and not window.library_model.scope, "Controls should stay inside View options")
 option(2, 2)
 window:setupItemHeights()
-assert(measured == 6 and window.item_table[1] == second, "Filtering must reuse the measured rows")
+assert(measured == after_changes and window.item_table[1] == second, "Filtering must reuse the measured rows")
 assert(window.library_model.visible == 2 and #window.item_table == 2)
 assert(window.item_table[1].work.id == "2", "New chapters missing from saved chapter flags must stay unread")
 local reviewed
@@ -302,6 +348,32 @@ assert(
     rendered_state and rendered_state.works[rendered_state.index].id == "1",
     "List details should open the selected rendered work"
 )
+local presentations = 0
+rendered_context.present = function()
+    presentations = presentations + 1
+end
+before = reads
+rendered_context.resume()
+assert(presentations == 0 and reads == before, "Ordinary Back must retain rendered content")
+cache_revision = cache_revision + 1
+rendered_context.resume()
+assert(presentations == 0, "Unchanged work should keep its scroll position")
+font_size = 24
+rendered_context.resume()
+assert(presentations == 1 and rendered_state._preserve_scroll, "Changing text size should preserve scroll")
+snapshot["1"] = require("ao3lib.core.table").shallowCopy(a)
+snapshot["1"].wordcount = "9999"
+cache_revision = cache_revision + 1
+rendered_context.resume()
+assert(presentations == 2 and rendered_state._preserve_scroll)
+rendered_context.on_back()
+resume()
+assert(window.item_table[1].text:find("9,999 words", 1, true), "Refresh the list hidden behind details")
+snapshot["1"] = a
+cache_revision = cache_revision + 1
+resume()
+window.item_table[1].callback()
+actions.buttons[1][1].callback()
 rendered_setting = true
 window._ao3_navigation.options.resume()
 assert(rendered_context and #rendered_state.works == 1 and rendered_state.works[1].id == "1")

@@ -76,6 +76,12 @@ local function ensureLoaded()
     if recheck or not loaded_stamp then DownloadedFanfics.load() end
 end
 
+-- Honor a pending Reader/FileManager handoff before comparing view revisions.
+function DownloadedFanfics.progressRevision()
+    if recheck then DownloadedFanfics.load() end
+    return revision
+end
+
 local function writeHistory(destination, temporary)
     if load_error then return nil, load_error end
     return require("ao3lib.library.history_store").write(downloaded_fanfics, destination, temporary, migrating)

@@ -210,8 +210,10 @@ external["4"].chapter_data[1].read = false
 encoded.external = external
 fs[path] = "external"
 warm_reads = reads
+local previous_revision = History.revision()
 History.recheckOnAccess()
 assert(reads == warm_reads)
+assert(History.progressRevision() > previous_revision, "Resuming a library must notice external progress")
 assert(
     not History.get("4").chapter_data[1].read and reads == warm_reads + 1,
     "External file changes must still reload history"
