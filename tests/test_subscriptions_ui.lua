@@ -1,4 +1,4 @@
-dofile("tests/support/network.lua")
+local H = dofile("tests/support/network.lua")
 local UI = require("ui/uimanager")
 UI.setDirty = function() end
 local shown
@@ -35,9 +35,9 @@ assert(window.item_table[1].text == "Type: All")
 window.item_table[3].callback()
 assert(profile == "Writer")
 window:onMenuHold(window.item_table[3])
-shown.buttons[1][1].callback()
-assert(#removed == 0 and shown.ok_text == "Unsubscribe")
-shown.ok_callback()
+assert(#removed == 0 and shown.title == "Unsubscribe from Writer?")
+assert(shown.buttons[1][1].text == "Cancel" and shown.buttons[1][2].text == "Unsubscribe")
+shown.buttons[1][2].callback()
 assert(removed[1] == "9" and #requests == 2)
 window.item_table[#window.item_table].callback()
 assert(requests[#requests].page == 2)
@@ -56,17 +56,31 @@ end
 Client.setSubscription = function(_, kind, id, sub)
     assert(kind == "User" and id == "17" and sub == "9")
     mutations = mutations + 1
+    if fail then return { success = false, error = "Offline" } end
     return { success = true }
 end
 S.manage(owner, "User", "Writer", "Writer")
-assert(shown.buttons[1][1].text == "Unsubscribe" and mutations == 0)
-shown.buttons[1][1].callback()
-assert(mutations == 1)
+assert(#shown.buttons == 1 and shown.buttons[1][1].is_enter_default)
+assert(shown.buttons[1][2].text == "Unsubscribe" and mutations == 0)
+local prompt = shown
+H.offline()
+prompt.buttons[1][2].callback()
+prompt.buttons[1][1].callback()
+H.connect()
+assert(mutations == 0)
+prompt = S.manage(owner, "User", "Writer", "Writer")
+fail = true
+prompt.buttons[1][2].callback()
+assert(mutations == 1 and shown.text == "Offline" and not H.closed[prompt])
+fail = false
+prompt.buttons[1][2].callback()
+prompt.buttons[1][2].callback()
+assert(mutations == 2 and H.closed[prompt] and shown.text == "Unsubscribed.")
 Client.getSubscriptionTarget = function()
     return { success = false, error = "Maintenance" }
 end
 S.manage(owner, "User", "Writer", "Writer")
-assert(shown.text == "Maintenance" and mutations == 1)
+assert(shown.text == "Maintenance" and mutations == 2)
 print(
     "PASS: subscription list, profile navigation, unsubscribe confirmation, pagination, filters, failure retention and explicit author action"
 )

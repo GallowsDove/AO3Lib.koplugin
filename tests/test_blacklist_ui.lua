@@ -94,7 +94,8 @@ package.loaded["ao3lib.ao3.client"] = {
 }
 dialog = actions.show(nil, "Freeform", "AO3 tag")
 dialog.buttons[1][1].callback()
-assert(shown.buttons[1][1].text == "Add to AO3 favorites")
-shown.buttons[1][1].callback()
+assert(shown.title == "Add AO3 tag to AO3 favorites?")
+assert(shown.buttons[1][1].text == "Cancel" and shown.buttons[1][2].text == "Add")
+shown.buttons[1][2].callback()
 assert(requested.name == "AO3 tag" and requested.want == true and shown.text == "Added to AO3 favorites.")
 print("PASS: blacklist rating, category and archive warning selection")

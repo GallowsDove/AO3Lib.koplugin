@@ -297,6 +297,18 @@ confirm.buttons[1][2].callback()
 assert(deleted == 0 and not bookmarkClosed and not closed[confirm])
 connect()
 assert(deleted == 1 and bookmarkClosed and closed[confirm])
+bookmarkClosed = false
+local attempts = 0
+bookmark.delete_bookmark_callback = function()
+    attempts = attempts + 1
+    return attempts == 2
+end
+bookmark.buttons[1][2].callback()
+confirm = lastShown()
+confirm.buttons[1][2].callback()
+assert(not closed[confirm] and not bookmarkClosed)
+confirm.buttons[1][2].callback()
+assert(closed[confirm] and bookmarkClosed and attempts == 2)
 local collection_text = "manual"
 bookmark.bookmark_collections_field = {
     getText = function()

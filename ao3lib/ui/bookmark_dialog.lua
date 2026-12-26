@@ -92,9 +92,13 @@ function FanficBookmarkDialog:init()
                 local title = self.current_fanfic.title
                 local prompt = title and T(_("Delete your AO3 bookmark for '%1'?"), title)
                     or _("Delete this AO3 bookmark?")
-                require("ao3lib.ui.widgets").confirmDelete(prompt, function()
-                    if self.delete_bookmark_callback() then self.close_widget_callback() end
-                end, Network.wrap)
+                require("ao3lib.ui.widgets").confirmAction({
+                    title = prompt,
+                    action = _("Delete"),
+                    wrap = Network.wrap,
+                    submit = self.delete_bookmark_callback,
+                    done = self.close_widget_callback,
+                })
             end,
         })
     end

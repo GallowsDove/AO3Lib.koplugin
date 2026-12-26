@@ -1,6 +1,6 @@
+local T = require("ffi/util").template
 local UI = require("ui/uimanager")
 local Network = require("ao3lib.ao3.network")
-local ButtonDialog = require("ui/widget/buttondialog")
 local InfoMessage = require("ui/widget/infomessage")
 local InputDialog = require("ui/widget/inputdialog")
 local _ = require("gettext")
@@ -14,46 +14,19 @@ local function report(result)
     return true
 end
 function M.change(name, muted, done, list)
-    local dialog, closed
-    local function dismiss()
-        closed = true
-    end
-    local function close()
-        if closed then return end
-        dismiss()
-        UI:close(dialog)
-    end
-    dialog = ButtonDialog:new({
-        title = (muted and _("Mute user: ") or _("Unmute user: ")) .. name,
-        tap_close_callback = dismiss,
-        buttons = {
-            {
-                {
-                    text = _("Cancel"),
-                    callback = close,
-                },
-                {
-                    text = muted and _("Mute") or _("Unmute"),
-                    callback = Network.wrap(function()
-                        if closed then return end
-                        local current = list
-                        list = current and { username = current.username, domain = current.domain }
-                        local result = require("ao3lib.ao3.client"):setMutedUser(name, muted, current)
-                        if report(result) and not closed then
-                            close()
-                            if done then done(result) end
-                        end
-                    end),
-                },
-            },
-        },
+    return require("ao3lib.ui.widgets").confirmAction({
+        title = T(muted and _("Mute user %1?") or _("Unmute user %1?"), name),
+        action = muted and _("Mute") or _("Unmute"),
+        wrap = Network.wrap,
+        submit = function()
+            local current = list
+            -- Retry with fresh data while keeping the original account guard.
+            list = current and { username = current.username, domain = current.domain }
+            local result = require("ao3lib.ao3.client"):setMutedUser(name, muted, current)
+            if report(result) then return result end
+        end,
+        done = done,
     })
-    local onCloseWidget = dialog.onCloseWidget
-    dialog.onCloseWidget = function(self, ...)
-        dismiss()
-        if onCloseWidget then return onCloseWidget(self, ...) end
-    end
-    UI:show(dialog)
 end
 function M.show(owner)
     Network.run(function()

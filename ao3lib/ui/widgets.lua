@@ -95,36 +95,63 @@ function M.login(options)
     return dialog
 end
 
-function M.confirmDelete(title, onDelete, wrap)
+-- Network submissions return a truthy value on success. Keep the dialog
+-- open for retry on failure, and refresh the caller only after closing.
+function M.confirmAction(options)
     local UI = require("ui/uimanager")
-    local translate = require("gettext")
-    local dialog
+    local _ = require("gettext")
+    local dialog, closed, busy
     local function dismiss()
-        dialog = nil
+        closed = true
     end
     local function close()
-        if not dialog then return false end
-        local current = dialog
+        if closed then return end
         dismiss()
-        UI:close(current)
-        return true
+        UI:close(dialog)
     end
     local function confirm()
         -- A deferred Wi-Fi continuation must not act on a dismissed prompt.
-        if close() then onDelete() end
+        if closed or busy then return end
+        local result = true
+        if options.submit then
+            busy = true
+            local ok, value = pcall(options.submit)
+            busy = false
+            if not ok then error(value, 0) end
+            if not value or closed then return end
+            result = value
+        end
+        close()
+        if options.done then options.done(result) end
     end
     dialog = require("ui/widget/buttondialog"):new({
-        title = title,
+        title = options.title,
         tap_close_callback = dismiss,
         buttons = {
             {
-                { text = translate("Cancel"), is_enter_default = true, callback = close },
-                { text = translate("Delete"), callback = wrap and wrap(confirm) or confirm },
+                { text = _("Cancel"), is_enter_default = true, callback = close },
+                { text = options.action, callback = options.wrap and options.wrap(confirm) or confirm },
             },
         },
     })
+    local onCloseWidget = dialog.onCloseWidget
+    dialog.onCloseWidget = function(self, ...)
+        dismiss()
+        if onCloseWidget then return onCloseWidget(self, ...) end
+    end
     UI:show(dialog)
     return dialog
+end
+
+function M.confirmDelete(title, onDelete, wrap)
+    return M.confirmAction({
+        title = title,
+        action = require("gettext")("Delete"),
+        wrap = wrap,
+        done = function()
+            onDelete()
+        end,
+    })
 end
 
 -- KOReader needs every row height for variable-height pagination. Measure

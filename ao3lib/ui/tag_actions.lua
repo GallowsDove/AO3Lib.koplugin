@@ -49,42 +49,31 @@ function M.show(plugin, kind, name)
                             return
                         end
                         local favorite = state.favorite_id ~= nil
-                        local choice
-                        choice = ButtonDialog:new({
-                            title = name,
-                            buttons = {
-                                {
-                                    {
-                                        text = favorite and _("Remove from AO3 favorites") or _("Add to AO3 favorites"),
-                                        callback = function()
-                                            UI:close(choice)
-                                            require("ao3lib.ao3.network").run(function()
-                                                local result = client:setFavoriteTag(name, not favorite, state)
-                                                if result.success then
-                                                    require("ao3lib.ao3.favorite_cache").set(name, not favorite)
-                                                end
-                                                UI:show(require("ui/widget/infomessage"):new({
-                                                    text = result.success
-                                                            and (favorite and _("Removed from AO3 favorites.") or _(
-                                                                "Added to AO3 favorites."
-                                                            ))
-                                                        or result.error,
-                                                }))
-                                            end)
-                                        end,
-                                    },
-                                },
-                                {
-                                    {
-                                        text = _("Cancel"),
-                                        callback = function()
-                                            UI:close(choice)
-                                        end,
-                                    },
-                                },
-                            },
+                        require("ao3lib.ui.widgets").confirmAction({
+                            title = T(
+                                favorite and _("Remove %1 from AO3 favorites?") or _("Add %1 to AO3 favorites?"),
+                                name
+                            ),
+                            action = favorite and _("Remove") or _("Add"),
+                            wrap = require("ao3lib.ao3.network").wrap,
+                            submit = function()
+                                local current = state
+                                state = { username = current.username, domain = current.domain }
+                                local result = client:setFavoriteTag(name, not favorite, current)
+                                if not result.success then
+                                    UI:show(require("ui/widget/infomessage"):new({ text = result.error }))
+                                    return false
+                                end
+                                require("ao3lib.ao3.favorite_cache").set(name, not favorite)
+                                return true
+                            end,
+                            done = function()
+                                UI:show(require("ui/widget/infomessage"):new({
+                                    text = favorite and _("Removed from AO3 favorites.")
+                                        or _("Added to AO3 favorites."),
+                                }))
+                            end,
                         })
-                        UI:show(choice)
                     end)
                 end,
             },

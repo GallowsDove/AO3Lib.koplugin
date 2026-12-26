@@ -17,37 +17,19 @@ function M.manage(owner, kind, target, title)
     local Client = require("ao3lib.ao3.client")
     local state = Client:getSubscriptionTarget(kind, target)
     if failure(state) then return end
-    local dialog
-    dialog = Buttons:new({
-        title = title,
-        buttons = {
-            {
-                {
-                    text = state.subscription_id and _("Unsubscribe") or _("Subscribe"),
-                    callback = Network.wrap(function()
-                        UI:close(dialog)
-                        local result =
-                            Client:setSubscription(kind, state.target_id, state.subscription_id, state.username)
-                        if not failure(result) then
-                            UI:show(
-                                Info:new({ text = state.subscription_id and _("Unsubscribed.") or _("Subscribed.") })
-                            )
-                        end
-                    end),
-                },
-            },
-            {
-                {
-                    text = _("Cancel"),
-                    callback = function()
-                        UI:close(dialog)
-                    end,
-                },
-            },
-        },
+    local unsubscribe = state.subscription_id ~= nil
+    return require("ao3lib.ui.widgets").confirmAction({
+        title = T(unsubscribe and _("Unsubscribe from %1?") or _("Subscribe to %1?"), title or tostring(target)),
+        action = unsubscribe and _("Unsubscribe") or _("Subscribe"),
+        wrap = Network.wrap,
+        submit = function()
+            local result = Client:setSubscription(kind, state.target_id, state.subscription_id, state.username)
+            return not failure(result)
+        end,
+        done = function()
+            UI:show(Info:new({ text = unsubscribe and _("Unsubscribed.") or _("Subscribed.") }))
+        end,
     })
-    UI:show(dialog)
-    return dialog
 end
 function M.openSeries(owner, id, title, count, known, options)
     local Nav = require("ao3lib.ui.navigation")
@@ -107,35 +89,18 @@ function M.show(owner)
             end
         end
     end
-    local function options(item)
-        local dialog
-        local buttons = {}
-        buttons[#buttons + 1] = {
-            {
-                text = _("Unsubscribe"),
-                callback = function()
-                    UI:close(dialog)
-                    UI:show(require("ui/widget/confirmbox"):new({
-                        text = T(_("Unsubscribe from %1?"), item.title),
-                        ok_text = _("Unsubscribe"),
-                        ok_callback = Network.wrap(function()
-                            local result = Client:deleteSubscription(item.subscription_id)
-                            if not failure(result) then load(page, kind) end
-                        end),
-                    }))
-                end,
-            },
-        }
-        buttons[#buttons + 1] = {
-            {
-                text = _("Cancel"),
-                callback = function()
-                    UI:close(dialog)
-                end,
-            },
-        }
-        dialog = Buttons:new({ title = item.title, buttons = buttons })
-        UI:show(dialog)
+    local function unsubscribe(item)
+        require("ao3lib.ui.widgets").confirmAction({
+            title = T(_("Unsubscribe from %1?"), item.title),
+            action = _("Unsubscribe"),
+            wrap = Network.wrap,
+            submit = function()
+                return not failure(Client:deleteSubscription(item.subscription_id))
+            end,
+            done = function()
+                load(page, kind)
+            end,
+        })
     end
     local function filter()
         local dialog
@@ -197,7 +162,7 @@ function M.show(owner)
                 Unavailable = _("Unavailable"),
             })[item.kind]
             local function manage()
-                options(item)
+                unsubscribe(item)
             end
             items[#items + 1] = require("ao3lib.ui.bindings").row("subscription", {
                 text = "[" .. label .. "] " .. item.title,
