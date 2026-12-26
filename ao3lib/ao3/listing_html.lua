@@ -62,6 +62,29 @@ local controls = {
     pseud_form = { element = "form", marker = "edit_pseud_" },
 }
 
+-- Collapse adjacent plain tag links into one group before DOM indexing.
+-- Keep the original escaped labels. Newlines separate labels, so multiline
+-- text, nested markup, reveal controls and warnings stay on the DOM path.
+local plain_tags = { freeforms = true, characters = true, relationships = true }
+local function tagRun(html, start)
+    local quote, class = html:match([=[^<li class=(["'])(%a+)%1>]=], start)
+    if not plain_tags[class] then return end
+    local pattern = "^%s*<li class="
+        .. quote
+        .. class
+        .. quote
+        .. '>%s*<a class="tag" href="/tags/([^"<>]+)/works">([^<>\r\n]+)</a>%s*</li>'
+    local labels, pos = {}, start
+    while true do
+        local _, last, path, label = html:find(pattern, pos)
+        if not last or path:find("show_hidden", 1, true) then break end
+        labels[#labels + 1] = label
+        pos = last + 1
+    end
+    if #labels < 2 then return end
+    return pos, '<li class="' .. class .. '" data-ao3lib-tags="1">' .. table.concat(labels, "\n") .. "</li>", #labels
+end
+
 function M.extract(html, mode)
     local control = controls[mode]
     local fragments = control or mode == "profile" or mode == "collection" or mode == "comments"
@@ -92,6 +115,9 @@ function M.extract(html, mode)
     local void = require("htmlparser.voidelements")
     local stack, parts = {}, { '<div id="main">' }
     local main, capture, depth, listing, found_item
+    local compact = mode == "works" and not html:find("data-ao3lib-tags", 1, true)
+    local tags_depth, list_resume
+    local tag_count = 0
     local section, primary, counts, comments, has_main
     local chapters, discard, resume, workskin, thread
     local pos = 1
@@ -111,6 +137,16 @@ function M.extract(html, mode)
             end
             parts[#parts + 1] = "</div>"
             return table.concat(parts)
+        end
+        while tags_depth == #stack and html:sub(start, start + 3) == "<li " do
+            local next_pos, group, count = tagRun(html, start)
+            if not next_pos then break end
+            parts[#parts + 1] = html:sub(list_resume or capture, start - 1)
+            parts[#parts + 1] = group
+            tag_count = tag_count + count
+            list_resume = next_pos
+            start = html:find("<", next_pos, true)
+            if not start then return nil, "unclosed_section" end
         end
         local _, last, closing, name = html:find("^<(/?)([%w:_%-]+)[^<>]*>", start)
         if html:sub(start, start + 3) == "<!--" then
@@ -166,6 +202,7 @@ function M.extract(html, mode)
                 stack[1] = name
             end
         elseif closing == "/" then
+            if tags_depth == #stack then tags_depth = nil end
             if stack[#stack] ~= name then return nil, "mismatched_tag" end
             if metadata then
                 if #stack == chapters then chapters = nil end
@@ -197,10 +234,11 @@ function M.extract(html, mode)
                 -- Series details can include nested lists and arbitrary notes.
                 if mode == "series" then return html:sub(main, last) end
                 parts[#parts + 1] = "</div>"
-                return table.concat(parts)
+                return table.concat(parts), nil, tag_count
             end
             if #stack == depth then
-                local fragment = html:sub(capture, last)
+                local fragment = html:sub(list_resume or capture, last)
+                list_resume = nil
                 if section ~= "count" or fragment:gsub("<[^>]+>", ""):find("%([%d,]+%)") then
                     parts[#parts + 1] = fragment
                     if section == "primary" then primary = true end
@@ -211,6 +249,9 @@ function M.extract(html, mode)
             end
             stack[#stack] = nil
         elseif not void[name] and html:byte(last - 1) ~= 47 then
+            -- AO3's works index omits </p> before the results heading.
+            -- HTML closes that paragraph implicitly when the heading starts.
+            if mode == "works" and #stack == 2 and stack[2] == "p" and name == "h3" then stack[2] = nil end
             local keep = #stack == 1 and (name == "h2" or name == "h3")
             if metadata and not discard and name == "div" then
                 -- Keep chapter prefaces and the chapter selector. Only omit
@@ -236,6 +277,8 @@ function M.extract(html, mode)
                 if hasClass(tag, item_class) and hasClass(tag, "index") then
                     if listing or capture then return nil, "multiple_lists" end
                     listing, keep = start, true
+                elseif compact and listing and capture == listing and name == "ul" and hasClass(tag, "tags") then
+                    tags_depth = #stack + 1
                 elseif name == "ol" and hasClass(tag, "pagination") then
                     keep = true
                 end

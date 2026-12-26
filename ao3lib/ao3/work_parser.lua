@@ -53,7 +53,7 @@ function M.parseWorkSearchResults(root)
     local count = 1
 
     for _, element in ipairs(elements) do
-        local work = M.parseWorkElement(element, timing)
+        local work = M.parseWorkElement(element, timing, root.compact_tags)
         -- Keep unavailable entries in their AO3 result slots so numbered
         -- jumps and neighbouring result batches cannot shift their indices.
         table.insert(works, count, work or { is_unavailable = true })
@@ -141,6 +141,29 @@ local function linkNames(groups, selector)
     return names
 end
 
+local function listingTags(groups, compact, freeforms)
+    local names = {}
+    for _, group in ipairs(groups) do
+        if compact and group.attributes["data-ao3lib-tags"] == "1" then
+            for label in group:getcontent():gmatch("[^\n]+") do
+                local value = freeforms and Parser.parseFromHTML(label) or Parser.unescapeText(label)
+                if value ~= "" or not freeforms then names[#names + 1] = value end
+            end
+        elseif freeforms then
+            local values, hidden = Parser.parseTagLinks(links(group))
+            if hidden then return {}, true end
+            for _, value in ipairs(values) do
+                names[#names + 1] = value
+            end
+        else
+            for _, link in ipairs(links(group)) do
+                names[#names + 1] = Parser.unescapeText(link:getcontent())
+            end
+        end
+    end
+    return names, false
+end
+
 local function statistic(root, selector, fallback)
     local class = selector:match("^dd%.(%w+)$")
     local element
@@ -158,7 +181,7 @@ local function record(timing, stage, started)
     return now
 end
 
-function M.parseWorkElement(element, timing)
+function M.parseWorkElement(element, timing, compact)
     local mark = timing and logger.nowMs()
     local titleElement = element:select("h4.heading > a")[1] or element:select("h4.heading")[1]
     local restrictedElement = element:select("img[title='Restricted']")[1]
@@ -184,16 +207,9 @@ function M.parseWorkElement(element, timing)
         local id = tonumber(href:match("/works/(%d+)")) -- Extract the numeric ID and convert to number
         local isRestricted = restrictedElement and true or false -- Set to true if restrictedElement exists, otherwise false
 
-        local tag_links = {}
-        for _, tagset in ipairs(tagsElement or {}) do
-            for _, tag in ipairs(links(tagset)) do
-                tag_links[#tag_links + 1] = tag
-            end
-        end
-        local tags, tags_hidden = Parser.parseTagLinks(tag_links)
-
-        local relationships = linkNames(relationshipsElement, "a")
-        local characters = linkNames(charactersElement, "a")
+        local tags, tags_hidden = listingTags(tagsElement, compact, true)
+        local relationships = listingTags(relationshipsElement, compact)
+        local characters = listingTags(charactersElement, compact)
         local warnings, warnings_hidden =
             Parser.parseArchiveWarnings(element, element:select(".tags > .warnings strong > a"))
 

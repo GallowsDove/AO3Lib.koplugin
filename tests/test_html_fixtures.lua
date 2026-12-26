@@ -89,6 +89,68 @@ assert(table.concat(rich_work.tag_names, "|") == "Boats & Ships|Second|Third")
 assert(table.concat(rich_work.characters, ",") == "B,A" and rich_work.relationships[1] == "B/A")
 assert(rich_work.words == "1,234" and rich_work.series[1].id == 21 and rich_work.series[2].id == 11)
 
+-- Compare a full batch against the full DOM, including the unavailable
+-- slot between works, distinct authors, repeated series and hidden warnings.
+do
+    local start, last = rich:find('<li class="work blurb group".-</dl>%s*</li>')
+    local template = rich:sub(start, last):gsub(
+        '<li class="freeforms"><a class="tag">',
+        [[
+        <li class="relationships"><a class="tag" href="/tags/A/works">A/B</a></li>
+        <li class="relationships"><a class="tag" href="/tags/B/works">B/C</a></li>
+        <li class="characters"><a class="tag" href="/tags/C/works">C</a></li>
+        <li class="characters"><a class="tag" href="/tags/D/works">D</a></li>
+        <li class="freeforms"><a class="tag" href="/tags/E/works">A &amp; B</a></li>
+        <li class="freeforms"><a class="tag" href="/tags/F/works">F</a></li>
+        <li class="freeforms"><a class="tag">]]
+    )
+    -- AO3 quotes list classes differently from anchor attributes and
+    -- separates neighbouring tags with a space.
+    local index = body:gsub(
+        [[<ol id="results"]],
+        [[<p><a href="/media">Browse</a>
+        <h3 class="landmark heading">Works</h3>
+        <ol id="results"]]
+    )
+    index = index:gsub(
+        '<li class="freeforms"><a class="tag">Boats &amp; Ships</a></li>',
+        [[<li class='freeforms'><a class="tag" href="/tags/Sea/works">Sea</a></li> <li class='freeforms'><a class="tag" href="/tags/Ships/works">Ships</a></li>]]
+    )
+    local selected, _, compacted = Listing.extract(index, "works")
+    assert(selected and compacted == 2)
+    H.enqueue(H.response(200, index))
+    assert(same(Work.parseTagWorks(Parser.parseHTML(index), 1), H.client:searchByTag("Original", nil, 1).result_works))
+
+    local unusual = template:gsub(">F</a>", "><em>F</em></a>"):gsub(">D</a>", ">D\nE</a>")
+    local mixed = rich:sub(1, start - 1) .. unusual .. rich:sub(last + 1)
+    local _, _, mixed_count = Listing.extract(mixed, "works")
+    assert(mixed_count == 2)
+    H.enqueue(H.response(200, mixed))
+    assert(same(Work.parseTagWorks(Parser.parseHTML(mixed), 1), H.client:searchByTag("Original", nil, 1).result_works))
+
+    local rows = {}
+    for i = 1, 19 do
+        rows[i] = template:gsub("42", tostring(100 + i)):gsub("Writer", "Writer" .. i)
+    end
+    local batch = rich:sub(1, start - 1)
+        .. table.concat(rows, "", 1, 9)
+        .. rich:sub(last + 1):gsub("</ol>", function()
+            return table.concat(rows, "", 10) .. "</ol>"
+        end, 1)
+    local reduced_batch, _, count = Listing.extract(batch, "works")
+    assert(count == 19 * 6 and #reduced_batch < #batch)
+    local result = Work.parseTagWorks(Parser.parseHTML(batch), 1)
+    assert(result[10].is_unavailable and result[11].id == 110 and result[20].id == 119)
+    H.enqueue(H.response(200, batch))
+    assert(same(result, H.client:searchByTag("Original", nil, 1).result_works))
+
+    local hidden = batch:gsub('class="tag">Boats', 'href="/tags/show_hidden?work_id=1">Boats')
+    H.enqueue(H.response(200, hidden))
+    local actual = H.client:searchByTag("Original", nil, 1).result_works
+    assert(actual[1].tags_hidden and #actual[1].tag_names == 0)
+    assert(same(Work.parseTagWorks(Parser.parseHTML(hidden), 1), actual))
+end
+
 local original_opts = htmlparser_opts
 local html, fast = Listing.parse([[<a title="a > b">text</a>]])
 assert(not fast and html:select("a")[1].attributes.title == "a > b")
