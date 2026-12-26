@@ -31,13 +31,14 @@ function M.form(root, username)
         local id
         if action:sub(1, #base + 1) == base .. "/" then id = action:sub(#base + 2):match("^(%d+)$") end
         if action == base or id then
-            local tag_id, method
+            local tag_id, method, token
             for _, input in ipairs(form:select("input")) do
                 if attr(input, "name") == "favorite_tag[tag_id]" then tag_id = attr(input, "value") end
+                if attr(input, "name") == "authenticity_token" then token = attr(input, "value") end
                 if attr(input, "name") == "_method" then method = (attr(input, "value") or ""):lower() end
             end
             if tostring(tag_id or ""):match("^%d+$") and (not id or method == "delete") then
-                return { tag_id = tostring(tag_id), favorite_id = id, action = action }
+                return { tag_id = tostring(tag_id), favorite_id = id, action = action }, token
             end
         end
     end

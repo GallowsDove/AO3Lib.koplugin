@@ -23,7 +23,8 @@ function M.manage(owner, kind, target, title)
         action = unsubscribe and _("Unsubscribe") or _("Subscribe"),
         wrap = Network.wrap,
         submit = function()
-            local result = Client:setSubscription(kind, state.target_id, state.subscription_id, state.username)
+            local result =
+                Client:setSubscription(kind, state.target_id, state.subscription_id, state.username, state.form_state)
             return not failure(result)
         end,
         done = function()

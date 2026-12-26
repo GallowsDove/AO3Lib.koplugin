@@ -193,15 +193,20 @@ end
 function M:getFavoriteTagState(name)
     local path = Shared.tagPath(name)
     if not path then return { success = false, error = _("Invalid tag name.") } end
-    local status = Shared.requireLogin(self:getSessionStatus(true), _("Please sign in to manage favorite tags."))
-    if not status.success then return status end
-    local result, root = Http.getHTML(Session, Shared.getAO3URL() .. path)
+    local result, root, identity =
+        Http.getHTML(Session, Shared.getAO3URL() .. path, { require_login = true, identity = true })
     if not result.success then return result end
 
     if Parser.isLoggedOut(root) then
         return { success = false, auth_required = true, error = _("Please sign in to manage favorite tags.") }
     end
-    local form = require("ao3lib.ao3.favorite_tags").form(root, status.username)
+    local username = identity
+    if not username then
+        local status = Shared.checkedLogin(self, _("Please sign in to manage favorite tags."))
+        if not status.success then return status end
+        username = status.username
+    end
+    local form, token = require("ao3lib.ao3.favorite_tags").form(root, username)
     if not form then
         return {
             success = false,
@@ -209,16 +214,15 @@ function M:getFavoriteTagState(name)
         }
     end
     form.success = true
-    form.username = status.username
+    form.username = username
+    form.form_state = Shared.formState(username, form.action, token)
     form.name, form.domain, form.fetched_at = name, Shared.getAO3URL(), os.time()
     return form
 end
 
 function M:setFavoriteTag(name, want_favorite, state)
     if recent(state) and state.name == name then
-        local status = Shared.checkedLogin(self, _("Please sign in to continue."), state.username)
-        if not status.success then return status end
-        local base = "/users/" .. status.username .. "/favorite_tags"
+        local base = "/users/" .. state.username .. "/favorite_tags"
         if state.action ~= (state.favorite_id and base .. "/" .. state.favorite_id or base) then
             return { success = false, error = _("Invalid favorite tag action.") }
         end
@@ -231,9 +235,16 @@ function M:setFavoriteTag(name, want_favorite, state)
     end
     if not state.success then return state end
     if (state.favorite_id ~= nil) == want_favorite then return { success = true, favorited = want_favorite } end
-    local token = self:requestAO3Token()
-    if not token.success then return token end
-    local data = { authenticity_token = token.token }
+    local status, token = Shared.authenticatedForm(
+        self,
+        _("Please sign in to continue."),
+        nil,
+        state.username,
+        state.form_state,
+        state.action
+    )
+    if not status.success then return status end
+    local data = { authenticity_token = token }
     if want_favorite then
         data["favorite_tag[tag_id]"] = state.tag_id
     else
@@ -244,7 +255,7 @@ function M:setFavoriteTag(name, want_favorite, state)
     headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
     headers.Accept = "application/json, text/javascript, */*; q=0.01"
     headers["X-Requested-With"] = "XMLHttpRequest"
-    headers["X-CSRF-Token"] = token.token
+    headers["X-CSRF-Token"] = token
     local result, body = Shared.postAccountForm(Shared.getAO3URL() .. state.action, data, { headers = headers })
     if not result.success then
         if result.status == 422 then

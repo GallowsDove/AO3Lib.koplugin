@@ -8,7 +8,12 @@ local Shared = require("ao3lib.ao3.client.shared")
 
 local M = {}
 
-function M:setSubscription(kind, target_id, subscription_id, expected_user)
+local function subscriptionKey(kind, id, subscription_id)
+    if subscription_id then return "delete/" .. subscription_id end
+    return kind .. "/" .. id
+end
+
+function M:setSubscription(kind, target_id, subscription_id, expected_user, state)
     if kind ~= "Work" and kind ~= "Series" and kind ~= "User" then
         return { success = false, error = _("Invalid subscription type.") }
     end
@@ -19,8 +24,14 @@ function M:setSubscription(kind, target_id, subscription_id, expected_user)
         return { success = false, error = _("Invalid subscription ID.") }
     end
 
-    local login_status, authenticity_token =
-        Shared.authenticatedForm(self, _("User must be logged in to subscribe."), nil, expected_user)
+    local login_status, authenticity_token = Shared.authenticatedForm(
+        self,
+        _("User must be logged in to subscribe."),
+        nil,
+        expected_user,
+        state,
+        subscriptionKey(kind, target_id, subscription_id)
+    )
     if not login_status.success then return login_status end
 
     local url
@@ -90,8 +101,8 @@ function M:setSubscription(kind, target_id, subscription_id, expected_user)
 end
 
 -- Preserve the existing reader integration.
-function M:setWorkSubscription(work_id, subscription_id, expected_user)
-    return self:setSubscription("Work", work_id, subscription_id, expected_user)
+function M:setWorkSubscription(work_id, subscription_id, expected_user, state)
+    return self:setSubscription("Work", work_id, subscription_id, expected_user, state)
 end
 
 function M:getSubscriptionTarget(kind, value)
@@ -99,15 +110,21 @@ function M:getSubscriptionTarget(kind, value)
     local path = parser.target(kind, value)
     if not path then return { success = false, error = _("Invalid subscription target.") } end
     -- The form identifies its owner. Verify that account at submission.
-    local result, root = Http.getHTML(Session, Shared.getAO3URL() .. path, { require_login = true })
+    local result, root, username =
+        Http.getHTML(Session, Shared.getAO3URL() .. path, { require_login = true, identity = true })
     if not result.success then return result end
-    local target = parser.form(root, kind)
+    local target, token = parser.form(root, kind)
     if not target then
         return {
             success = false,
             error = _("AO3 did not return a subscription form. This account or item may not support subscriptions."),
         }
     end
+    if username and username ~= target.username then
+        return { success = false, error = _("The active AO3 account changed. Please reopen the menu.") }
+    end
+    target.form_state =
+        Shared.formState(username, subscriptionKey(kind, target.target_id, target.subscription_id), token)
     target.success = true
     return target
 end

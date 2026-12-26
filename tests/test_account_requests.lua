@@ -48,3 +48,32 @@ require("ao3lib.ao3.session").invalidateStatus()
 H.enqueue(page("", "Other"))
 assert(not client:deleteBookmark("45", series.form_state).success)
 assert(#H.calls == 8 and H.calls[8].method == "GET" and #H.queue == 0)
+
+local json = require("dkjson")
+local decode = json.decode
+json.decode = function(value)
+    if value == "CREATED" then return { item_id = 55 } end
+    if value == "REMOVED" then return { item_success_message = "Removed" } end
+    return decode(value)
+end
+local before = #H.calls
+H.enqueue(
+    page(
+        '<form action="/users/Writer/favorite_tags">'
+            .. token
+            .. '<input name="favorite_tag[tag_id]" value="11"></form>'
+    ),
+    H.response(201, "CREATED")
+)
+local favorite = client:getFavoriteTagState("Ink")
+assert(client:setFavoriteTag("Ink", true, favorite).success and #H.calls == before + 2)
+assert(H.calls[#H.calls].headers["X-CSRF-Token"] == "embedded")
+local subscription = '<form action="/users/Writer/subscriptions/55">'
+    .. token
+    .. '<input name="subscription[subscribable_type]" value="Work"><input name="subscription[subscribable_id]" value="34"></form>'
+H.enqueue(page(subscription), H.response(200, "REMOVED"))
+local target = client:getSubscriptionTarget("Work", "34")
+assert(client:setWorkSubscription("34", target.subscription_id, target.username, target.form_state).success)
+assert(#H.calls == before + 4 and H.calls[#H.calls].headers["X-CSRF-Token"] == "embedded")
+H.enqueue(page(subscription, "Other"))
+assert(not client:getSubscriptionTarget("Work", "34").success and #H.queue == 0)

@@ -11,8 +11,9 @@ function M.target(kind, value)
 end
 function M.form(root, kind)
     for _, form in ipairs(root:select("form")) do
-        local form_kind, target_id
+        local form_kind, target_id, token
         for _, input in ipairs(form:select("input")) do
+            if attr(input, "name") == "authenticity_token" then token = attr(input, "value") end
             if attr(input, "name") == "subscription[subscribable_type]" then form_kind = attr(input, "value") end
             if attr(input, "name") == "subscription[subscribable_id]" then target_id = attr(input, "value") end
         end
@@ -21,7 +22,7 @@ function M.form(root, kind)
             local username, sub = action:match("^/users/([%w_%-]+)/subscriptions/(%d+)$")
             username = username or action:match("^/users/([%w_%-]+)/subscriptions$")
             if username then
-                return { kind = kind, target_id = target_id, subscription_id = sub, username = username }
+                return { kind = kind, target_id = target_id, subscription_id = sub, username = username }, token
             end
         end
     end
