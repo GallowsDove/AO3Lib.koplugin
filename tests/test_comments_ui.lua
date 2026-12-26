@@ -211,10 +211,27 @@ local previous = state.window
 fail = true
 state:refresh()
 assert(state.window == previous and shown.text == "Maintenance")
+local function picker(reader)
+    reader.window.action_buttons[3].callback()
+    assert(shown.buttons[3][1].text == "Select Chapter…")
+    shown.buttons[3][1].callback()
+    assert(shown.title == "Select Chapter")
+    return shown
+end
+local before_filter = #requests
+local menu = picker(state)
+assert(#requests == before_filter and menu.item_table[1].mandatory == "✓")
+menu:onMenuSelect(menu.item_table[2])
+assert(state.window == previous and not state.chapter and shown.text == "Maintenance")
 fail = false
-state.window.action_buttons[3].callback()
-shown.buttons[3][1].callback()
-shown.buttons[2][1].callback()
+menu = picker(state)
+menu:onMenuSelect(menu.item_table[2])
+assert(#requests == before_filter + 2 and requests[#requests].chapter == "34")
+assert(state.window.titlebar.title == "Comments: First chapter")
+menu = picker(state)
+assert(menu.item_table[2].mandatory == "✓")
+menu:onMenuSelect(menu.item_table[2])
+assert(#requests == before_filter + 2, "Reselecting the current chapter must not fetch")
 assert(state.chapter == "34" and state.page == 1 and state.index == 1)
 state.window.action_buttons[1].callback()
 composer = shown
@@ -275,6 +292,16 @@ shown.buttons[2][1].callback()
 composer = shown
 assert(composer.input == "Pick a chapter" and composer.description:find("First chapter", 1, true))
 composer.buttons[1][1].callback()
+local online = Comments.show(owner, { id = "12", title = "A story", chapters = "3/?" })
+assert(metadata_fetches == 1)
+menu = picker(online)
+assert(metadata_fetches == 2 and #menu.item_table == 4)
+menu:onMenuSelect(menu.item_table[4])
+assert(online.chapter == "36" and requests[#requests].page == 1)
+menu = picker(online)
+menu:onMenuSelect(menu.item_table[1])
+assert(not online.chapter and metadata_fetches == 2 and not requests[#requests].chapter)
+online.window:onCloseWithKey()
 -- Once Back closes the reader, late navigation cannot fetch or display data.
 state.window.page_buttons[3].hold_input.callback("2")
 assert(state.page == 2)

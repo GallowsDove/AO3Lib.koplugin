@@ -332,7 +332,7 @@ function M.show(owner, context)
         end
         self.titlebar = Title:new({
             width = width,
-            title = context.title,
+            title = context.chapter_title and context.chapter_title(state) or context.title,
             left_icon = "ao3",
             left_icon_tap_callback = function()
                 require("ao3lib.ui.navigation").menu(self)

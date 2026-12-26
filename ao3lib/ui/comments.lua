@@ -9,6 +9,41 @@ local drafts = {}
 local function errorMessage(result)
     UI:show(Info:new({ text = result.error or _("Could not load comments.") }))
 end
+-- Listings may only carry a chapter count. Share one lazy metadata lookup
+-- between reading and composing without overwriting local progress records.
+local function chaptersFor(work)
+    if work.chapterData and #work.chapterData > 0 then return work.chapterData end
+    return work.chapter_data or {}
+end
+
+local function validChapters(chapters)
+    for _, chapter in ipairs(chapters) do
+        if not tostring(chapter.id):match("^%d+$") then return false end
+    end
+    return #chapters > 0
+end
+
+local function withChapters(work, active, show)
+    if not active() then return end
+    local chapters = chaptersFor(work)
+    local count = tonumber(tostring(work.chapters):match("^(%d+)"))
+    if validChapters(chapters) and (chapters == work.chapterData or not count or #chapters >= count) then
+        return show(chapters)
+    end
+    Network.run(function()
+        if not active() then return end
+        local result = require("ao3lib.ao3.client"):getWorkMetadata(work.id)
+        if not active() then return end
+        if not result.success then return errorMessage(result) end
+        local fetched = chaptersFor(result.work_metadata)
+        if not validChapters(fetched) then
+            return errorMessage({ error = _("No chapter list is available for this work.") })
+        end
+        work.chapterData = fetched
+        show(fetched)
+    end)
+end
+
 function M.compose(owner, work, options)
     options = options or {}
     local key =
@@ -18,19 +53,9 @@ function M.compose(owner, work, options)
         if not sent and not moved then drafts[key] = dialog:getInputText() end
     end
     local function chooseChapter()
-        Network.run(function()
-            if dismissed or busy then return end
-            local chapters = work.chapter_data
-            if not chapters or #chapters == 0 then
-                local result = require("ao3lib.ao3.client"):getWorkMetadata(work.id)
-                if not result.success then
-                    errorMessage(result)
-                    return
-                end
-                chapters = result.work_metadata.chapterData or result.work_metadata.chapter_data or {}
-                work.chapter_data = chapters
-            end
-            if dismissed then return end
+        withChapters(work, function()
+            return not dismissed and not busy
+        end, function(chapters)
             local chooser
             local function selectChapter(id, name)
                 local input = dialog:getInputText()
@@ -160,17 +185,16 @@ function M.show(owner, work, options)
         if saved and saved.path == work.path then work.chapter_data = saved.chapter_data end
     end
     owner = owner or { menu_stack = {} }
-    local function compose(state, comment)
-        local chapter_name
-        for _, c in ipairs(work.chapter_data or {}) do
-            if tostring(c.id) == tostring(state.chapter) then
-                chapter_name = c.name
-                break
-            end
+    local function chapterName(state)
+        if not state.chapter then return end
+        for i, c in ipairs(chaptersFor(work)) do
+            if tostring(c.id) == tostring(state.chapter) then return c.name or T(_("Chapter %1"), i) end
         end
+    end
+    local function compose(state, comment)
         M.compose(owner, work, {
             chapter_id = state.chapter,
-            chapter_name = chapter_name,
+            chapter_name = chapterName(state),
             parent_id = comment and comment.id,
             author = comment and (comment.author or comment.heading),
             on_post = function()
@@ -178,43 +202,36 @@ function M.show(owner, work, options)
             end,
         })
     end
-    local function scope(state)
-        local dialog
-        local buttons = {
-            {
-                {
-                    text = _("All chapters"),
+    local function filterByChapter(state)
+        withChapters(work, function()
+            return not state.closed and not state.loading
+        end, function(chapters)
+            local rows = {}
+            local function add(id, name)
+                local selected = tostring(state.chapter) == tostring(id)
+                rows[#rows + 1] = {
+                    text = name,
+                    mandatory = selected and "✓" or nil,
                     callback = function()
-                        UI:close(dialog)
-                        state:load(1, nil)
+                        if not selected then state:load(1, id) end
                     end,
-                },
-            },
-        }
-        for i, chapter in ipairs(work.chapter_data or {}) do
-            local id, name = chapter.id, chapter.name or T(_("Chapter %1"), i)
-            if id then
-                buttons[#buttons + 1] = {
-                    {
-                        text = name,
-                        callback = function()
-                            UI:close(dialog)
-                            state:load(1, id)
-                        end,
-                    },
                 }
             end
-        end
-        buttons[#buttons + 1] = {
-            {
-                text = _("Cancel"),
-                callback = function()
-                    UI:close(dialog)
+            add(nil, _("All chapters"))
+            for i, chapter in ipairs(chapters) do
+                add(chapter.id, chapter.name or T(_("Chapter %1"), i))
+            end
+            local menu = require("ui/widget/menu"):new(require("ao3lib.ui.widgets").menu({
+                title = _("Select Chapter"),
+                item_table = rows,
+                onMenuSelect = function(self, item)
+                    self:onClose()
+                    item.callback()
+                    return true
                 end,
-            },
-        }
-        dialog = require("ui/widget/buttondialog"):new({ title = _("Comments for"), buttons = buttons })
-        UI:show(dialog)
+            }))
+            UI:show(require("ao3lib.ui.navigation").bind(owner, menu))
+        end)
     end
     local function more(state)
         local dialog
@@ -240,13 +257,14 @@ function M.show(owner, work, options)
                 end,
             },
         }
-        if not options.thread_id and #(work.chapter_data or {}) > 1 then
+        local count = tonumber(tostring(work.chapters):match("^(%d+)"))
+        if not options.thread_id and (count ~= 1 or #chaptersFor(work) > 1) then
             buttons[#buttons + 1] = {
                 {
-                    text = _("Comments for…"),
+                    text = _("Select Chapter…"),
                     callback = function()
                         UI:close(dialog)
-                        scope(state)
+                        filterByChapter(state)
                     end,
                 },
             }
@@ -264,6 +282,10 @@ function M.show(owner, work, options)
     end
     return require("ao3lib.ui.comment_view").show(owner, {
         title = options.thread_id and _("Comment thread") or T(_("Comments: %1"), work.title or tostring(work.id)),
+        chapter_title = not options.thread_id and function(state)
+            local name = chapterName(state)
+            if name then return T(_("Comments: %1"), name) end
+        end,
         chapter_id = options.chapter_id,
         network = Network.run,
         error = errorMessage,
