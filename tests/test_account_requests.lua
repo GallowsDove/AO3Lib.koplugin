@@ -77,3 +77,15 @@ assert(client:setWorkSubscription("34", target.subscription_id, target.username,
 assert(#H.calls == before + 4 and H.calls[#H.calls].headers["X-CSRF-Token"] == "embedded")
 H.enqueue(page(subscription, "Other"))
 assert(not client:getSubscriptionTarget("Work", "34").success and #H.queue == 0)
+
+local comment = '<form id="comment_for_34" action="/works/34/comments">'
+    .. token
+    .. '<input name="comment[pseud_id]" value="17"></form>'
+before = #H.calls
+H.enqueue(page(comment), H.response(302, "", { location = "/comments/101" }))
+assert(client:commentOnWork("Thanks!", 34).comment_id == "101" and #H.calls == before + 2)
+assert(H.calls[before + 1].url:match("/comments/new$") and H.calls[before + 2].method == "POST")
+H.enqueue(H.response(200, '<body class="logged-out"><div id="main">' .. comment .. "</div></body>"))
+assert(client:commentOnWork("Thanks!", 34).auth_required and #H.calls == before + 3)
+H.enqueue(page(comment), H.response(503, "Offline"))
+assert(client:commentOnWork("Thanks!", 34).submission_uncertain and #H.calls == before + 5)

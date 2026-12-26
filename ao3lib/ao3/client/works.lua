@@ -279,15 +279,21 @@ function M:commentOnWork(content, work_id, chapter_id, parent_id)
     if #content:gsub("[\128-\191]", "") > 10000 then
         return { success = false, error = _("Comment exceeds 10,000 characters.") }
     end
-    local status = Shared.requireLogin(self:getSessionStatus(true), _("Please sign in to comment."))
-    if not status.success then return status end
-
     -- Using the dedicated new form makes accepted posts redirect to /comments/ID,
     -- including moderated posts. A redirect to login is never treated as success.
     local form_url = Shared.getAO3URL() .. path .. "/new"
-    local fetched, root = Http.getHTML(Session, form_url, { cookies = { view_adult = "true" } })
+    local fetched, root, username = Http.getHTML(Session, form_url, {
+        cookies = { view_adult = "true" },
+        require_login = true,
+        identity = true,
+    })
     if not fetched.success then return fetched end
 
+    -- Only a signed-in identity in navigation can replace a live login check.
+    if not username then
+        local status = Shared.checkedLogin(self, _("Please sign in to comment."))
+        if not status.success then return status end
+    end
     local form = Comments.form(root, parent_id or chapter_id or work_id, path)
     if not form then
         return {
