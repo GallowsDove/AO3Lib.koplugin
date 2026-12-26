@@ -27,10 +27,10 @@ function M.show(owner, series)
             },
             {
                 {
-                    text = _("Manage subscription"),
+                    text = require("ao3lib.ui.subscriptions").label(series),
                     callback = function()
                         UI:close(dialog)
-                        require("ao3lib.ui.subscriptions").manage(owner, "Series", series.id, series.title)
+                        require("ao3lib.ui.subscriptions").manage("Series", series, series.title)
                     end,
                 },
             },

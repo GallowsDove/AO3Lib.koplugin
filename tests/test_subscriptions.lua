@@ -17,6 +17,10 @@ assert(Parser.form(seriesRoot, "Series").target_id == "21" and not Parser.form(s
 assert(not Parser.form(userRoot, "Series"))
 assert(Parser.target("User", "Writer") == "/users/Writer")
 assert(not Parser.target("User", "../Writer") and not Parser.target("Series", "21?bad"))
+local mixed = node(nil, nil, { form = { targetForm("Series", "10", "9"), targetForm("Series", "21") } })
+assert(Parser.status(mixed, "Series", 21) == false)
+assert(Parser.status(mixed, "Series", 10) == "9")
+assert(Parser.status(mixed, "Series", 22) == nil)
 local dt, dd = {}, {}
 for i, kind in ipairs({ "Work", "Series", "User", "Unavailable" }) do
     local href = ({ Work = "/works/11", Series = "/series/21", User = "/users/Writer" })[kind]

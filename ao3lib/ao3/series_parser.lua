@@ -6,6 +6,7 @@ function M.parseSeriesDetails(root, id)
     local heading = root:select("h2.heading")[1]
     local meta = root:select("dl.series.meta")[1]
     local info = { id = id, title = heading and Parser.parseFromHTML(heading:getcontent()) or nil }
+    info.subscriptionID = require("ao3lib.ao3.subscriptions").status(root, "Series", id)
     if not meta then return info end
     local labels = meta:select("dt")
     local values = meta:select("dd")

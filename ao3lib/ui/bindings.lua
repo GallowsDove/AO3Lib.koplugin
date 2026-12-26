@@ -78,10 +78,10 @@ function M.userLink(owner, user, gesture)
     local pseud = user.pseud or user.username
     if action == "open" then
         require("ao3lib.ao3.network").run(function()
-            owner:showUserInfo(user.username, pseud)
+            owner:showUserInfo(user.username, pseud, user)
         end)
     elseif action == "menu" then
-        require("ao3lib.ui.user_actions").show({ username = user.username, pseud = pseud }, owner)
+        require("ao3lib.ui.user_actions").show(user, owner)
     else
         return false
     end

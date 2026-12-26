@@ -40,7 +40,7 @@ assert(#dialogs == 0 and profiles[2][1] == "Account" and profiles[2][2]:match("^
 owner.item_table[3].hold_callback()
 local menu = dialogs[#dialogs]
 assert(#profiles == 2 and menu.buttons[1][1].text == "Remove user bookmark")
-assert(menu.buttons[2][1].text == "Manage subscription")
+assert(menu.buttons[2][1].text == "Manage subscription…")
 owner.item_table[2].hold_callback()
 menu = dialogs[#dialogs]
 menu.buttons[1][1].callback()
@@ -108,7 +108,7 @@ row.callback()
 assert(#profiles == count + 1 and profiles[#profiles][1] == "Account" and profiles[#profiles][2] == "Pen Name")
 row.hold_callback()
 menu = dialogs[#dialogs]
-assert(menu.buttons[1][1].text == "Bookmark user" and menu.buttons[2][1].text == "Manage subscription")
+assert(menu.buttons[1][1].text == "Bookmark user" and menu.buttons[2][1].text == "Manage subscription…")
 menu.buttons[1][1].callback()
 assert(Bookmarks.contains("ACCOUNT") and #owner.paths[#owner.paths].items == 3)
 row.hold_callback()
@@ -147,16 +147,14 @@ require("ao3lib.ui.muted_users").change = function(name, want)
     requested_mute = { name, want }
 end
 local managed
-package.loaded["ao3lib.ui.subscriptions"] = {
-    manage = function(owner, kind, id, title)
-        managed = { owner, kind, id, title }
-    end,
-}
+require("ao3lib.ui.subscriptions").manage = function(kind, subject, title)
+    managed = { kind, subject.username, title }
+end
 local action_owner = {}
 local action_menu = Actions.show({ username = "Account", pseud = "Pen Name" }, action_owner)
-assert(action_menu.buttons[2][1].text == "Manage subscription")
+assert(action_menu.buttons[2][1].text == "Manage subscription…")
 action_menu.buttons[2][1].callback()
-assert(managed[1] == action_owner and managed[2] == "User" and managed[3] == "Account")
+assert(managed[1] == "User" and managed[2] == "Account")
 action_menu = Actions.show({ username = "Account", pseud = "Pen Name" }, action_owner)
 assert(action_menu.buttons[3][1].text == "Unmute user")
 assert(session:generateMenuTable()[3][1] == "Unmute user")

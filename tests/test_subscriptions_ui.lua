@@ -67,6 +67,11 @@ shown.buttons[3][1].callback()
 assert(requests[#requests].kind == "Series" and requests[#requests].page == 1)
 window.item_table[1].callback()
 assert(shown.buttons[3][1].checked_func() and not shown.buttons[1][1].checked_func())
+local user = { username = "Writer" }
+assert(S.label(user) == "Manage subscription…")
+local row = { subscriptionID = false }
+S.link(user, row)
+assert(S.label(user) == "Subscribe")
 local mutations = 0
 Client.getSubscriptionTarget = function()
     return { success = true, target_id = "17", subscription_id = "9" }
@@ -77,7 +82,7 @@ Client.setSubscription = function(_, kind, id, sub)
     if fail then return { success = false, error = "Offline" } end
     return { success = true }
 end
-S.manage(owner, "User", "Writer", "Writer")
+S.manage("User", user, "Writer")
 assert(#shown.buttons == 1 and shown.buttons[1][1].is_enter_default)
 assert(shown.buttons[1][2].text == "Unsubscribe" and mutations == 0)
 local prompt = shown
@@ -86,9 +91,10 @@ prompt.buttons[1][2].callback()
 prompt.buttons[1][1].callback()
 H.connect()
 assert(mutations == 0)
-prompt = S.manage(owner, "User", "Writer", "Writer")
+prompt = S.manage("User", user, "Writer")
 fail = true
 prompt.buttons[1][2].callback()
+assert(S.label(user) == "Unsubscribe" and S.label(row) == "Unsubscribe")
 assert(mutations == 1 and shown.text == "Offline" and not H.closed[prompt])
 fail = false
 prompt.buttons[1][2].callback()
@@ -97,7 +103,8 @@ assert(mutations == 2 and H.closed[prompt] and shown.text == "Unsubscribed.")
 Client.getSubscriptionTarget = function()
     return { success = false, error = "Maintenance" }
 end
-S.manage(owner, "User", "Writer", "Writer")
+S.manage("User", user, "Writer")
+assert(S.label(user) == "Subscribe" and S.label(row) == "Subscribe")
 assert(shown.text == "Maintenance" and mutations == 2)
 print(
     "PASS: subscription list, profile navigation, unsubscribe confirmation, pagination, filters, failure retention and explicit author action"

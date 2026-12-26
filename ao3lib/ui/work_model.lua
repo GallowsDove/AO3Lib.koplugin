@@ -225,7 +225,7 @@ local function seriesAction(browser, work)
     if #memberships > 1 or memberships[1].id then
         action.callback = function()
             chooseSeries(function(series)
-                require("ao3lib.ui.subscriptions").openSeries(browser.Fanfic, series.id, series.title)
+                require("ao3lib.ui.subscriptions").openSeries(browser.Fanfic, series.id, series.title, nil, series)
             end)
         end
         action.hold_callback = function()

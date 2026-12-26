@@ -100,6 +100,7 @@ function M.parseUserPage(root)
         username = username,
         pseud = pseud,
         fandoms = fandom_list,
+        subscriptionID = require("ao3lib.ao3.subscriptions").status(root, "User"),
         total_pseuds = profileCount(root, T("a[href$='%1/pseuds']", username), "All Pseuds") or 1,
         total_works = profileCount(root, T("[href$='%1/works']", pseud), "Works") or 0,
         total_series = profileCount(root, T("[href$='%1/series']", pseud), "Series") or 0,

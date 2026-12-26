@@ -340,12 +340,12 @@ function Fanfic:updateFanfic(fanfic)
     UIManager:show(InfoMessage:new({ text = message }))
 end
 
-function Fanfic:showUserInfo(username, pseud)
+function Fanfic:showUserInfo(username, pseud, source)
     local Nav = require("ao3lib.ui.navigation")
     local identity = Nav.key("user", username, pseud or username)
     if Nav.isCurrent(self, identity) then return end
     if Network.defer(function()
-        self:showUserInfo(username, pseud)
+        self:showUserInfo(username, pseud, source)
     end) then return end
     local AO3UserBrowser = require("ao3lib.ui.user_browser")
     local request_result = require("ao3lib.ao3.client"):getUserData(username, pseud)
@@ -355,7 +355,9 @@ function Fanfic:showUserInfo(username, pseud)
         }))
         return
     end
-    if not Nav.isCurrent(self, identity) then AO3UserBrowser:show(request_result.user_data, self.ui, self) end
+    local user = request_result.user_data
+    if source then require("ao3lib.ui.subscriptions").link(user, source) end
+    if not Nav.isCurrent(self, identity) then AO3UserBrowser:show(user, self.ui, self) end
 end
 
 function Fanfic:getUserData(username, pseud)

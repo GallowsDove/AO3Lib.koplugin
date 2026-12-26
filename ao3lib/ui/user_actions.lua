@@ -40,10 +40,10 @@ function M.show(user, owner, changed)
         },
         {
             {
-                text = _("Manage subscription"),
+                text = require("ao3lib.ui.subscriptions").label(user),
                 callback = function()
                     UI:close(dialog)
-                    require("ao3lib.ui.subscriptions").manage(owner, "User", user.username, user.pseud)
+                    require("ao3lib.ui.subscriptions").manage("User", user, user.pseud)
                 end,
             },
         },
@@ -69,7 +69,8 @@ function M.show(user, owner, changed)
         },
     }
     dialog = Buttons:new({
-        title = user.pseud ~= user.username and (user.pseud .. " (" .. user.username .. ")") or user.username,
+        title = user.pseud and user.pseud ~= user.username and (user.pseud .. " (" .. user.username .. ")")
+            or user.username,
         buttons = buttons,
     })
     UI:show(dialog)
@@ -80,7 +81,7 @@ function M.chooseAuthor(owner, authors, hold)
         if hold then
             M.show(author, owner)
         else
-            owner:showUserInfo(author.username, author.pseud)
+            owner:showUserInfo(author.username, author.pseud, author)
         end
     end
     if #authors == 1 then return select(authors[1]) end
@@ -110,7 +111,7 @@ function M.chooseAuthor(owner, authors, hold)
 end
 function M.row(user, owner, text, changed)
     local function open()
-        owner.fanfic:showUserInfo(user.username, user.pseud, owner.menuWidget)
+        owner.fanfic:showUserInfo(user.username, user.pseud, user)
     end
     return require("ao3lib.ui.bindings").row("user", {
         text = text,

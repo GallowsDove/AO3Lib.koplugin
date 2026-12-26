@@ -113,7 +113,7 @@ function M:getSubscriptionTarget(kind, value)
         { listing = "subscription_form", require_login = true, identity = true }
     )
     if not result.success then return result end
-    local target, token = parser.form(root, kind)
+    local target, token = parser.form(root, kind, kind ~= "User" and value or nil)
     if not target then
         return {
             success = false,

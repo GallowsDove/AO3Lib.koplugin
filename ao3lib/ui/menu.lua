@@ -204,7 +204,7 @@ function FanficMenu:refreshAccountManagementMenu()
         table.insert(menu_items, {
             text = _("View your AO3 profile"),
             callback = function()
-                self.fanfic:showUserInfo(self.username, self.username, self.menuWidget)
+                self.fanfic:showUserInfo(self.username, self.username)
             end,
         })
         table.insert(menu_items, {

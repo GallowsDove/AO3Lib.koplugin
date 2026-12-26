@@ -294,6 +294,18 @@ local profile_body = fixture("user_profile"):gsub('<div id="main">', '<div id="m
 local compact = assert(Listing.extract(profile_body, "profile"))
 assert(not compact:find("Recent works") and not compact:find("My Bookmarks"))
 assert(same(user, User.parseUserPage(Listing.parse(compact))))
+do
+    local form = [[<form action="/users/Reader/subscriptions/42">
+        <input name="subscription[subscribable_type]" value="User">
+        <input name="subscription[subscribable_id]" value="7"></form>]]
+    local with_user = profile_body:gsub('<div id="main">', form .. '<div id="main">')
+    local selected = assert(Listing.extract(with_user, "profile"))
+    assert(User.parseUserPage(Listing.parse(selected)).subscriptionID == "42")
+    local subscribe = form:gsub("User", "Series"):gsub("/42", "")
+    local with_series = series_body:gsub('<h3 class="heading">', subscribe .. '<h3 class="heading">', 1)
+    selected = assert(Listing.extract(with_series, "series"))
+    assert(Series.parseSeriesDetails(Listing.parse(selected), 7).subscriptionID == false)
+end
 H.enqueue(H.response(200, profile_body))
 assert(same(user, H.client:getUserData("Writer", "Writer").user_data))
 local unusual = profile_body:gsub('id="dashboard"', 'id="unrecognized"')

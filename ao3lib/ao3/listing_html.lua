@@ -19,6 +19,8 @@ local function profileSection(tag, name)
     if name == "a" then
         local path = tag:match([=[%shref%s*=%s*["'][^"']*/(%w+)["']]=])
         if count_paths[path] then return "count" end
+    elseif name == "form" and tag:find("/subscriptions", 1, true) then
+        return "subscription"
     elseif id(tag) == "user-fandoms" then
         return "fandoms"
     elseif name == "div" and hasClass(tag, "primary") then

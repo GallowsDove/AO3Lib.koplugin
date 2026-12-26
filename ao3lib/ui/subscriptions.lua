@@ -11,14 +11,41 @@ local function failure(result)
     UI:show(Info:new({ text = result.error or _("Could not update subscriptions.") }))
     return true
 end
-function M.manage(owner, kind, target, title)
+-- Keep the originating row in sync without adding UI references to saved metadata.
+local sources = setmetatable({}, { __mode = "k" })
+function M.link(subject, source)
+    if subject == source then return end
+    sources[subject] = source
+    if subject.subscriptionID == nil then
+        subject.subscriptionID = source.subscriptionID
+    else
+        source.subscriptionID = subject.subscriptionID
+    end
+end
+
+function M.label(subject)
+    if subject.subscriptionID == nil then return _("Manage subscription…") end
+    return subject.subscriptionID and _("Unsubscribe") or _("Subscribe")
+end
+
+function M.manage(kind, subject, title, changed)
     if Network.defer(function()
-        M.manage(owner, kind, target, title)
+        M.manage(kind, subject, title, changed)
     end) then return end
     local Client = require("ao3lib.ao3.client")
+    local target = kind == "User" and subject.username or subject.id
     local state = Client:getSubscriptionTarget(kind, target)
     if failure(state) then return end
-    return M.confirm(kind, state, title or tostring(target))
+    local function remember(id)
+        local value = id or false
+        if subject.subscriptionID == value then return end
+        subject.subscriptionID = value
+        local source = sources[subject]
+        if source then source.subscriptionID = value end
+        if changed then changed() end
+    end
+    remember(state.subscription_id)
+    return M.confirm(kind, state, title or tostring(target), remember)
 end
 
 function M.confirm(kind, state, title, remember)
@@ -51,6 +78,7 @@ function M.openSeries(owner, id, title, count, known, options)
         local info = works.series_info or { id = id, title = title }
         info.title = info.title or title
         if known then
+            M.link(info, known)
             for _, field in ipairs({
                 "author",
                 "summary",
@@ -87,9 +115,9 @@ function M.show(owner)
     local load
     local function open(item)
         if item.kind == "User" then
-            owner:showUserInfo(item.target, item.target)
+            owner:showUserInfo(item.target, item.target, { subscriptionID = item.subscription_id })
         elseif item.kind == "Series" then
-            M.openSeries(owner, item.target, item.title)
+            M.openSeries(owner, item.target, item.title, nil, { subscriptionID = item.subscription_id })
         elseif item.kind == "Work" then
             local result = Client:getWorkMetadata(item.target)
             if not failure(result) then

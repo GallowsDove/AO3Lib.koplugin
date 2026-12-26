@@ -85,10 +85,12 @@ function AO3UserBrowser:generateMenuTable()
 
     table.insert(kv_pairs, bookmark_user_item)
     table.insert(kv_pairs, {
-        _("Manage subscription"),
+        require("ao3lib.ui.subscriptions").label(self.userData),
         "",
         callback = Network.wrap(function()
-            require("ao3lib.ui.subscriptions").manage(self.Fanfic, "User", self.userData.username, user_display_name)
+            require("ao3lib.ui.subscriptions").manage("User", self.userData, user_display_name, function()
+                self:reloadProfile()
+            end)
         end),
     })
 
