@@ -95,10 +95,17 @@ local plugin = Fanfic:extend({ ui = fm, menu_stack = {} })
 -- KOReader initializes plugins before FileManager creates file_chooser.
 -- Exercise init itself: registering the hook manually hides this regression.
 fm.name = "FileManager"
-fm.menu = { registerToMainMenu = function() end }
+local registrations = 0
+fm.menu = {
+    registerToMainMenu = function(_, widget)
+        assert(widget == plugin)
+        registrations = registrations + 1
+    end,
+}
 plugin.onDispatcherRegisterActions = function() end
 assert(fm.file_chooser == nil and fm.row_builder == nil)
 plugin:init()
+assert(registrations == 1)
 assert(type(fm.row_builder) == "function", "AO3 action must register before file_chooser exists")
 assert(fm.row_builder(work.path, true)[1].text == "Open AO3 work")
 assert(not package.loaded["ao3lib.ui.menu"] and not package.loaded["ao3lib.ui.work_browser"])

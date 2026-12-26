@@ -2,6 +2,7 @@ local T = require("ffi/util").template
 local Updates = require("ao3lib.updates.checks")
 local Limit = require("ao3lib.ao3.rate_limit")
 local Store = require("ao3lib.updates.store")
+local Retry = require("ao3lib.updates.retry")
 local M = {}
 local UI = require("ui/uimanager")
 local session, queue = {}, {}
@@ -314,9 +315,10 @@ local function startNext()
                 return
             end
             local failure = ok and result and result.failure
+            local action, deadline = Retry.decide(failure, "persistent")
             if
                 (not ok or not result or result.status == "error")
-                and not (failure and failure.status == 429)
+                and action ~= "resume"
                 and not connected()
             then
                 requeueActive()
@@ -328,14 +330,12 @@ local function startNext()
                 return
             end
             -- A throttled check has no result yet, even on the last work.
-            if failure and failure.status == 429 then
-                local now = os.time()
-                local deadline = failure.retry_at or now + (Limit.delay(failure.response_headers, now) or 60)
+            if action == "resume" then
                 requeueActive()
                 running = false
                 session.busy = false
                 session.pause_reason = result.error or "AO3 rate limit reached."
-                session.retry_at = math.max(deadline, now + require("ao3lib.updates.pacing").delay("check"))
+                session.retry_at = deadline
                 session.auto_resume = true
                 checkpoint()
                 startNext()
@@ -360,10 +360,9 @@ local function startNext()
                 entry.failure = { error = entry.error }
             end
             if entry.failure and entry.failure.status == 404 then entry.status = "unavailable" end
-            if entry.failure and entry.failure.retry_later then
+            if action == "pause" then
                 session.pause_reason = entry.error or "AO3 asked us to retry later."
-                local headers = entry.failure.response_headers or {}
-                session.retry_at = os.time() + (tonumber(headers["retry-after"] or headers["Retry-After"]) or 60)
+                session.retry_at = deadline
             end
             if #queue == 0 then
                 running = false

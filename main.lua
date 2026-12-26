@@ -28,8 +28,6 @@ function Fanfic:init()
         local FanficReader = require("ao3lib.ui.reader")
         FanficReader.plugin_owner = self
         FanficReader:initializeFromReaderUI(self.ui)
-    else
-        self.ui.menu:registerToMainMenu(self)
     end
 
     self:onDispatcherRegisterActions()

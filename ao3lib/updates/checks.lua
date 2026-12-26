@@ -5,6 +5,7 @@ local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
 local _ = require("gettext")
 local Format = require("ao3lib.core.format")
+local Retry = require("ao3lib.updates.retry")
 local M = {}
 
 local function number(value)
@@ -471,13 +472,18 @@ function Session:run(operation, targets, changed, schedule)
             return
         end
         if not ok then result = failure(result) end
-        -- Interactive native checks and queued EPUB transfers are outside
-        -- the persistent check service. Retry only an uncommitted item.
-        local limited = operation == "check" and result.failure or result
-        if limited and limited.status == 429 and limited.retry_at and not limited.downloaded then
+        local failed
+        if ok and operation == "check" then
+            failed = result.failure
+        elseif not ok or not result.success then
+            failed = result
+        end
+        local consecutive = failed and failed.unexpected_response and (unexpected + 1) or 0
+        local action, deadline = Retry.decide(failed, "interactive", consecutive)
+        if action == "resume" then
             index = index - 1
             self.busy, self.auto_resume = false, true
-            self.retry_at, self.pause_reason = limited.retry_at, limited.error
+            self.retry_at, self.pause_reason = deadline, failed.error
             notify()
             schedule(math.max(1, self.retry_at - os.time()), step)
             return
@@ -509,14 +515,11 @@ function Session:run(operation, targets, changed, schedule)
             end
         end
         self.done = index
-        local failed = entry.failure
-        unexpected = failed and failed.unexpected_response and (unexpected + 1) or 0
-        if failed and (failed.retry_later or unexpected >= 3) then
+        unexpected = consecutive
+        if action == "pause" then
             self.busy = false
             self.pause_reason = failed.error
-            local headers = failed.response_headers or {}
-            local delay = tonumber(headers["retry-after"] or headers["Retry-After"])
-            self.retry_at = os.time() + math.max(0, delay or (failed.status == 429 and 60 or 30))
+            self.retry_at = deadline
             notify()
             return
         end
