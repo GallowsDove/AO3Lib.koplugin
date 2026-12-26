@@ -50,7 +50,7 @@ function M.request(request, handler, retries)
     local attempts = method == "GET" and not request.stream and math.max(1, math.min(retries or 1, 3)) or 1
     for redirect = 0, 5 do
         local external_image = request.image_origin and target:match("^https?://([^/]+)") ~= request.image_origin
-        local result, chunks, prefix
+        local result, chunks, prefix, rotated
         for attempt = 1, attempts do
             local blocked = Limit.blocked()
             if blocked then return blocked end
@@ -126,7 +126,7 @@ function M.request(request, handler, retries)
                 result = failure(nil, headers, message)
                 if attempt == attempts then return result end
             else
-                handler:setCookies(headers, target)
+                rotated = handler:setCookies(headers, target)
                 if not external_image and (status == 401 or status == 403) and handler.invalidateStatus then
                     handler.invalidateStatus()
                 end
@@ -172,6 +172,9 @@ function M.request(request, handler, retries)
                 unavailable.retry_later = true
                 return unavailable
             end
+            if rotated and request.html and redirect == 0 and status == 200 and handler.confirmRotation then
+                handler.confirmRotation(body)
+            end
             if status < 300 and not external_image then Limit.success() end
             -- Buffered callers can use the validated body directly.
             if not request.sink then
@@ -210,18 +213,19 @@ local function encodeForm(params)
     return table.concat(form_parts, "&")
 end
 
-function M.get(handler, url, options)
+function M.get(handler, url, options, html)
     options = options or {}
     return M.request({
         url = url,
         method = "GET",
         headers = options.headers,
         cookies = options.cookies,
+        html = html,
     }, handler)
 end
 
 function M.getHTML(handler, url, options)
-    local result, body = M.get(handler, url, options)
+    local result, body = M.get(handler, url, options, true)
     if not result.success then return result end
     local started = logger.isPerformance() and logger.nowMs()
     -- Reduced listings omit <body>. Detect expiry before trimming it so a

@@ -24,15 +24,21 @@ os.time = function()
     return now
 end
 local signed_in = true
+local account = "Writer"
+package.loaded["htmlparser.voidelements"] = {}
 package.loaded["ssl.https"].request = function(req)
     assert(A.inChild())
     local file = assert(io.open(log, "a"))
     file:write(req.url, "\n")
     file:close()
-    req.sink(
-        req.url == domain and (signed_in and '<body class="logged-in"></body>' or '<body class="logged-out"></body>')
-            or "SEARCH"
-    )
+    if req.url ~= domain then
+        req.sink([[<body class="logged-in"><div id="header">
+            <script>var link = '<a href="/users/Fake">';</script>
+            <a href="/users/]] .. account .. [[">Me</a></div><div id="main"></div></body>]])
+        req.sink(nil)
+        return 1, 200, { ["set-cookie"] = "_otwarchive_session=rotated" .. now .. "; Path=/" }
+    end
+    req.sink(signed_in and '<body class="logged-in"></body>' or '<body class="logged-out"></body>')
     req.sink(nil)
     return 1, 200, {}
 end
@@ -75,13 +81,23 @@ assert(run(status).logged_in and calls() == 6)
 assert(package.loaded[prefix .. "account"] and not package.loaded[prefix .. "bookmarks"])
 Session:setCookies({ ["set-cookie"] = "session=new; Path=/users" }, domain)
 assert(run(status).logged_in and calls() == 7)
+account = "Other"
+now = now + 1
+assert(run(history).success and calls() == 8)
+assert(not Session.cachedStatus(), "a different account must invalidate the cached identity")
 signed_in = false
 assert(not run(function()
     return client:getSessionStatus(true)
-end).logged_in and calls() == 8)
-assert(not run(status).logged_in and calls() == 9)
+end).logged_in and calls() == 9)
+assert(not run(status).logged_in and calls() == 10)
 local rev = Session.statusRevision()
 Session.invalidateStatus()
 Session.applyStatus({ username = "stale", checked_at = now }, rev)
 assert(not Session.cachedStatus())
+local Listing = require("ao3lib.ao3.listing_html")
+local link = '<a href="/users/Writer">Writer</a>'
+local header = '<body class="logged-in"><div id="header">'
+assert(not Listing.extract(header .. '</div><div id="main">' .. link, "identity"))
+assert(not Listing.extract('<body class="logged-out"><div id="header">' .. link, "identity"))
+assert(Listing.extract(header .. "<div></div>" .. link, "identity") == "Writer")
 os.remove(log)

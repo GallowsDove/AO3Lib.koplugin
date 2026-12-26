@@ -2,6 +2,11 @@ local Config = require("ao3lib.core.config")
 local CookieJar = require("ao3lib.ao3.cookies")
 local M = {}
 
+local function trace(reason)
+    local logger = package.loaded["ao3lib.core.logger"]
+    if logger and logger.isPerformance() then logger.perf("session: reason=%s", reason) end
+end
+
 local cookies = {}
 local in_worker, dirty = false, false
 local STATUS_TTL = 30
@@ -91,12 +96,16 @@ end
 function M.cachedStatus()
     if not status then return end
     local age = os.time() - status.checked_at
-    if
-        age < 0
-        or age >= STATUS_TTL
-        or status.domain ~= Config:readSetting("AO3_domain")
-        or status.cookies ~= activeCookies(status.domain)
-    then
+    local reason
+    if age < 0 or age >= STATUS_TTL then
+        reason = "expired"
+    elseif status.domain ~= Config:readSetting("AO3_domain") then
+        reason = "domain_changed"
+    elseif status.cookies ~= activeCookies(status.domain) then
+        reason = "cookies_changed"
+    end
+    if reason then
+        trace(reason)
         M.invalidateStatus()
         return
     end
@@ -122,15 +131,31 @@ function M:setCookies(response_headers, request_url)
     local value = response_headers["set-cookie"]
     if not value then return end
     local domain = origin(request_url)
+    local current = status and origin(status.domain) == domain and M.cachedStatus()
     for _, cookie in ipairs(CookieJar.parse(value, request_url)) do
         cookies[domain] = cookies[domain] or {}
         if CookieJar.expired(cookie) then
+            if cookies[domain][cookie.name] then current = nil end
             cookies[domain][cookie.name] = nil
         else
             cookies[domain][cookie.name] = cookie
         end
     end
     M.saveCookies(cookies)
+    return current and status.cookies ~= activeCookies(status.domain)
+end
+
+-- A normal page can rotate the session cookie after the homepage lookup.
+-- Only carry the hint forward when the page confirms the same account.
+function M.confirmRotation(body)
+    if not status then return end
+    local username = require("ao3lib.ao3.listing_html").extract(body, "identity")
+    if username ~= status.username then
+        trace(username and "account_changed" or "identity_missing")
+        return M.invalidateStatus()
+    end
+    trace("rotation_confirmed")
+    M.rememberStatus({ success = true, logged_in = true, username = username }, status.checked_at)
 end
 
 function M.getDefaultHeaders()
