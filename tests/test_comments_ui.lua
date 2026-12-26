@@ -1,4 +1,4 @@
-dofile("tests/support/network.lua")
+local H = dofile("tests/support/network.lua")
 local Class = {}
 function Class:extend(fields)
     return setmetatable(fields, { __index = self })
@@ -76,11 +76,22 @@ package.loaded.device = {
 package.loaded["ffi/blitbuffer"] = { COLOR_WHITE = 0 }
 local UI = require("ui/uimanager")
 UI.setDirty = function() end
+local keyboard
+local Input = require("ui/widget/inputdialog")
+function Input:onShowKeyboard()
+    keyboard = self
+end
+function Input:onCloseKeyboard()
+    assert(keyboard == self)
+    keyboard = nil
+end
 local shown, closed
 UI.show = function(_, w)
+    if w.title == "Post comment on" then assert(not keyboard, "Keyboard must close before the picker opens") end
     shown = w
 end
 UI.close = function(_, w)
+    if keyboard == w then keyboard = nil end
     closed = w
     if w.onCloseWidget then w:onCloseWidget() end
 end
@@ -244,8 +255,13 @@ composer = shown
 assert(composer.description:find("Posting to: First chapter", 1, true))
 composer.input = "Chapter comment"
 composer.buttons[2][1].callback()
-assert(shown.title == "Post comment on")
-shown.buttons[3][1].callback()
+assert(shown.title == "Post comment on" and not keyboard and shown.item_table[2].mandatory == "✓")
+shown:onCloseWithKey()
+table.remove(H.tasks, 1)()
+assert(keyboard == composer and composer.input == "Chapter comment")
+composer.buttons[2][1].callback()
+shown:onMenuSelect(shown.item_table[3])
+assert(keyboard == shown and #H.tasks == 0)
 composer = shown
 assert(composer.input == "Chapter comment" and composer.description:find("Posting to: Second chapter", 1, true))
 composer.buttons[1][2].callback()
@@ -289,12 +305,12 @@ Client.getWorkMetadata = function(_, id)
         },
     }
 end
-composer = Comments.compose(owner, { id = "12", title = "A story" })
+composer = Comments.compose(nil, { id = "12", title = "A story" })
 assert(composer.description:find("Posting to: Latest posted chapter", 1, true))
 composer.input = "Pick a chapter"
 composer.buttons[2][1].callback()
-assert(metadata_fetches == 1 and #shown.buttons == 5, "Metadata chapterData must populate all three chapter choices")
-shown.buttons[2][1].callback()
+assert(metadata_fetches == 1 and #shown.item_table == 4, "Metadata chapterData must populate all three chapter choices")
+shown:onMenuSelect(shown.item_table[2])
 composer = shown
 assert(composer.input == "Pick a chapter" and composer.description:find("First chapter", 1, true))
 composer.buttons[1][1].callback()

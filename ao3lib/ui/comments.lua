@@ -44,7 +44,40 @@ local function withChapters(work, active, show)
     end)
 end
 
+local function chapterMenu(owner, chapters, options)
+    local rows = {}
+    local function add(id, name)
+        rows[#rows + 1] = {
+            text = name,
+            mandatory = tostring(options.current) == tostring(id) and "✓" or nil,
+            chapter_id = id,
+        }
+    end
+    add(nil, options.default)
+    for i, chapter in ipairs(chapters) do
+        add(chapter.id, chapter.name or T(_("Chapter %1"), i))
+    end
+    local selected = false
+    local menu = require("ui/widget/menu"):new(require("ao3lib.ui.widgets").menu({
+        title = options.title,
+        item_table = rows,
+        onMenuSelect = function(self, item)
+            selected = true
+            self:onClose()
+            options.select(item.chapter_id, item.chapter_id and item.text or nil)
+            return true
+        end,
+    }))
+    UI:show(require("ao3lib.ui.navigation").bind(owner, menu, {
+        back = function()
+            if not selected and options.cancel then UI:nextTick(options.cancel) end
+            return false
+        end,
+    }))
+end
+
 function M.compose(owner, work, options)
+    owner = owner or { menu_stack = {} }
     options = options or {}
     local key =
         table.concat({ tostring(work.id), tostring(options.chapter_id or ""), tostring(options.parent_id or "") }, ":")
@@ -56,50 +89,27 @@ function M.compose(owner, work, options)
         withChapters(work, function()
             return not dismissed and not busy
         end, function(chapters)
-            local chooser
-            local function selectChapter(id, name)
-                local input = dialog:getInputText()
-                local selected = require("ao3lib.core.table").shallowCopy(options)
-                selected.chapter_id, selected.chapter_name, selected.initial_input = id, name, input
-                moved = true
-                drafts[key] = nil
-                UI:close(chooser)
-                UI:close(dialog)
-                M.compose(owner, work, selected)
-            end
-            local buttons = {
-                {
-                    {
-                        text = _("Latest posted chapter"),
-                        callback = function()
-                            selectChapter(nil, nil)
-                        end,
-                    },
-                },
-            }
-            for i, chapter in ipairs(chapters) do
-                local id, name = chapter.id, chapter.name or T(_("Chapter %1"), i)
-                if id then
-                    buttons[#buttons + 1] = {
-                        {
-                            text = name,
-                            callback = function()
-                                selectChapter(id, name)
-                            end,
-                        },
-                    }
-                end
-            end
-            buttons[#buttons + 1] = {
-                {
-                    text = _("Cancel"),
-                    callback = function()
-                        UI:close(chooser)
-                    end,
-                },
-            }
-            chooser = require("ui/widget/buttondialog"):new({ title = _("Post comment on"), buttons = buttons })
-            UI:show(chooser)
+            -- Leave the draft mounted, but release keyboard input before
+            -- the chapter menu takes focus. Back resumes the same editor.
+            dialog:onCloseKeyboard()
+            chapterMenu(owner, chapters, {
+                title = _("Post comment on"),
+                default = _("Latest posted chapter"),
+                current = options.chapter_id,
+                cancel = function()
+                    if not dismissed then dialog:onShowKeyboard() end
+                end,
+                select = function(id, name)
+                    if dismissed then return end
+                    local selected = require("ao3lib.core.table").shallowCopy(options)
+                    selected.chapter_id, selected.chapter_name = id, name
+                    selected.initial_input = dialog:getInputText()
+                    moved = true
+                    drafts[key] = nil
+                    UI:close(dialog)
+                    M.compose(owner, work, selected)
+                end,
+            })
         end)
     end
     local target = options.chapter_name or (options.chapter_id and _("Selected chapter")) or _("Latest posted chapter")
@@ -206,31 +216,14 @@ function M.show(owner, work, options)
         withChapters(work, function()
             return not state.closed and not state.loading
         end, function(chapters)
-            local rows = {}
-            local function add(id, name)
-                local selected = tostring(state.chapter) == tostring(id)
-                rows[#rows + 1] = {
-                    text = name,
-                    mandatory = selected and "✓" or nil,
-                    callback = function()
-                        if not selected then state:load(1, id) end
-                    end,
-                }
-            end
-            add(nil, _("All chapters"))
-            for i, chapter in ipairs(chapters) do
-                add(chapter.id, chapter.name or T(_("Chapter %1"), i))
-            end
-            local menu = require("ui/widget/menu"):new(require("ao3lib.ui.widgets").menu({
+            chapterMenu(owner, chapters, {
                 title = _("Select Chapter"),
-                item_table = rows,
-                onMenuSelect = function(self, item)
-                    self:onClose()
-                    item.callback()
-                    return true
+                default = _("All chapters"),
+                current = state.chapter,
+                select = function(id)
+                    if tostring(state.chapter) ~= tostring(id) then state:load(1, id) end
                 end,
-            }))
-            UI:show(require("ao3lib.ui.navigation").bind(owner, menu))
+            })
         end)
     end
     local count = tonumber(tostring(work.chapters):match("^(%d+)"))
