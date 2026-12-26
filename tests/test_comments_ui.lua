@@ -120,6 +120,7 @@ Client.getComments = function(_, work_id, chapter, page, thread)
                     can_reply = true,
                     depth = 1,
                 },
+                { thread_id = "99", heading = "Continue this thread", depth = 2 },
                 { id = "57", heading = "Deleted comment", text = "(Deleted)", can_reply = false, depth = 0 },
             }
         or { { id = "80", heading = "Another reader", text = "Second AO3 batch", can_reply = true } }
@@ -175,7 +176,10 @@ assert(state.index == 1)
 can_scroll_down = false
 state.window:onNextComment()
 assert(state.index == 2 and #requests == fetched)
-assert(state.window.scroll.html_body:find("(Deleted)", 1, true) and not state.window.action_buttons[2].enabled)
+assert(
+    state.window.scroll.html_body:find("(Deleted)", 1, true)
+        and not state.window.scroll.html_body:find(">Reply<", 1, true)
+)
 state.window.page_buttons[4].callback()
 assert(state.page == 2 and state.index == 1 and #requests == fetched + 1)
 assert(state.window.scroll.html_body:find("Second AO3 batch", 1, true))
@@ -187,7 +191,7 @@ state:previous()
 state:previous()
 assert(state:current().id == "56")
 -- Reply directly from the reading page, retaining text on failure.
-state.window.action_buttons[2].callback()
+state.window.scroll.html_link_tapped_callback({ uri = "ao3-comment:2" })
 local composer = shown
 assert(not composer.buttons[2], "Replies stay attached to the original comment")
 composer.input = "A reply"
@@ -199,22 +203,24 @@ assert(
 post_fail = false
 composer.buttons[1][2].callback()
 assert(state:current().id == "56" and not state.closed)
--- More opens a nested thread, preserving the parent's reading position.
-state.window.action_buttons[3].callback()
-shown.buttons[1][1].callback()
-assert(requests[#requests].thread == "56")
+-- Only inline continuations open a nested thread.
+local parent = state.window
+parent.scroll.html_link_tapped_callback({ uri = "ao3-comment:4" })
+assert(requests[#requests].thread == "99")
+assert(#shown.action_buttons == 2 and shown.action_buttons[2].text == "Refresh")
 shown:onCloseWithKey()
-assert(not state.closed and #owner._ao3_navigation == 1)
+assert(not state.closed and state.window == parent and #owner._ao3_navigation == 1)
 -- Failed refreshes keep the displayed comment. Chapter selection resets
 -- pagination only after a successful fetch.
 local previous = state.window
 fail = true
-state:refresh()
+state.window.action_buttons[3].callback()
 assert(state.window == previous and shown.text == "Maintenance")
 local function picker(reader)
-    reader.window.action_buttons[3].callback()
-    assert(shown.buttons[3][1].text == "Select Chapter…")
-    shown.buttons[3][1].callback()
+    local buttons = reader.window.action_buttons
+    assert(#buttons == 3 and buttons[1].text == "Write comment")
+    assert(buttons[2].text == "Select Chapter" and buttons[3].text == "Refresh")
+    buttons[2].callback()
     assert(shown.title == "Select Chapter")
     return shown
 end
@@ -302,6 +308,9 @@ menu = picker(online)
 menu:onMenuSelect(menu.item_table[1])
 assert(not online.chapter and metadata_fetches == 2 and not requests[#requests].chapter)
 online.window:onCloseWithKey()
+local single = Comments.show(owner, { id = "12", title = "One shot", chapters = "1/1" })
+assert(#single.window.action_buttons == 2 and single.window.action_buttons[2].text == "Refresh")
+single.window:onCloseWithKey()
 -- Once Back closes the reader, late navigation cannot fetch or display data.
 state.window.page_buttons[3].hold_input.callback("2")
 assert(state.page == 2)

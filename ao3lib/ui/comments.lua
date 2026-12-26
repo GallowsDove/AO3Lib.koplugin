@@ -233,53 +233,8 @@ function M.show(owner, work, options)
             UI:show(require("ao3lib.ui.navigation").bind(owner, menu))
         end)
     end
-    local function more(state)
-        local dialog
-        local buttons = {}
-        local comment = state:current()
-        if comment and (comment.id or comment.thread_id) then
-            buttons[#buttons + 1] = {
-                {
-                    text = _("View thread"),
-                    callback = Network.wrap(function()
-                        UI:close(dialog)
-                        M.show(owner, work, { chapter_id = state.chapter, thread_id = comment.thread_id or comment.id })
-                    end),
-                },
-            }
-        end
-        buttons[#buttons + 1] = {
-            {
-                text = _("Refresh"),
-                callback = function()
-                    UI:close(dialog)
-                    state:refresh()
-                end,
-            },
-        }
-        local count = tonumber(tostring(work.chapters):match("^(%d+)"))
-        if not options.thread_id and (count ~= 1 or #chaptersFor(work) > 1) then
-            buttons[#buttons + 1] = {
-                {
-                    text = _("Select Chapter…"),
-                    callback = function()
-                        UI:close(dialog)
-                        filterByChapter(state)
-                    end,
-                },
-            }
-        end
-        buttons[#buttons + 1] = {
-            {
-                text = _("Cancel"),
-                callback = function()
-                    UI:close(dialog)
-                end,
-            },
-        }
-        dialog = require("ui/widget/buttondialog"):new({ title = _("Comments"), buttons = buttons })
-        UI:show(dialog)
-    end
+    local count = tonumber(tostring(work.chapters):match("^(%d+)"))
+    local can_select = not options.thread_id and (count ~= 1 or #chaptersFor(work) > 1)
     return require("ao3lib.ui.comment_view").show(owner, {
         title = options.thread_id and _("Comment thread") or T(_("Comments: %1"), work.title or tostring(work.id)),
         chapter_title = not options.thread_id and function(state)
@@ -293,7 +248,7 @@ function M.show(owner, work, options)
             return require("ao3lib.ao3.client"):getComments(work.id, chapter, page, options.thread_id)
         end,
         compose = compose,
-        more = more,
+        select_chapter = can_select and filterByChapter or nil,
         author = function(comment)
             require("ao3lib.ui.bindings").userLink(owner, comment, "tap")
         end,

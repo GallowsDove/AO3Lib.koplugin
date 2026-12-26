@@ -341,38 +341,28 @@ function M.show(owner, context)
                 self:onClose()
             end,
         })
-        local comment = state:current()
-        local third = math.max(1, math.floor(content_width / 3))
-        self.action_buttons = {
-            {
-                text = _("Write comment"),
-                width = third,
-                callback = function()
-                    context.compose(state)
-                end,
-            },
-            {
-                text = _("Reply"),
-                width = third,
-                enabled = comment and comment.can_reply or false,
-                callback = function()
-                    if comment and comment.can_reply then context.compose(state, comment) end
-                end,
-            },
-            {
-                text = _("More…"),
-                width = math.max(1, content_width - 2 * third),
-                callback = function()
-                    context.more(state)
-                end,
-            },
-        }
         local actions = Horizontal:new({})
-        for i, options in ipairs(self.action_buttons) do
-            options.bordersize = 0
-            options.show_parent = self
-            self.action_buttons[i] = Button:new(options)
-            actions[#actions + 1] = self.action_buttons[i]
+        self.action_buttons = {}
+        if not context.hide_actions then
+            local count = context.select_chapter and 3 or 2
+            local width = math.max(1, math.floor(content_width / count))
+            local function add(label, callback)
+                local last = #self.action_buttons + 1 == count
+                local button = Button:new({
+                    text = label,
+                    width = last and math.max(1, content_width - width * (count - 1)) or width,
+                    bordersize = 0,
+                    show_parent = self,
+                    callback = function()
+                        callback(state)
+                    end,
+                })
+                self.action_buttons[#self.action_buttons + 1] = button
+                actions[#actions + 1] = button
+            end
+            add(_("Write comment"), context.compose)
+            if context.select_chapter then add(_("Select Chapter"), context.select_chapter) end
+            add(_("Refresh"), state.refresh)
         end
         local pager
         local total = state.total_pages
