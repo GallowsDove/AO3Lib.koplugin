@@ -50,8 +50,21 @@ local function detailSection(mode, tag, name)
     end
 end
 
+-- Keep complete controls, including hidden fields, selects and notes.
+-- A missing marker or an unbalanced subtree falls back to the full page.
+local controls = {
+    bookmark_link = { element = "a", marker = "bookmark_form_trigger_for_" },
+    bookmark_form = { element = "div", marker = "bookmark-form" },
+    favorite_form = { element = "form", marker = "/favorite_tags" },
+    subscription_form = { element = "form", marker = "/subscriptions" },
+    comment_form = { element = "form", marker = "comment_for_" },
+    mute_form = { element = "form", marker = "/muted/users" },
+    pseud_form = { element = "form", marker = "edit_pseud_" },
+}
+
 function M.extract(html, mode)
-    local fragments = mode == "profile" or mode == "collection" or mode == "comments"
+    local control = controls[mode]
+    local fragments = control or mode == "profile" or mode == "collection" or mode == "comments"
     local metadata = mode == "work_metadata"
     if fragments and not html:find("<div", 1, true) then return nil, "missing_container" end
     local identity = mode == "identity"
@@ -87,7 +100,9 @@ function M.extract(html, mode)
         if not start then
             if capture then return nil, "unclosed_section" end
             if not fragments then return nil, main and "unclosed_main" or "missing_main" end
-            if mode == "comments" then
+            if control then
+                if not has_main or #parts == 1 then return nil, "missing_account_control" end
+            elseif mode == "comments" then
                 if not has_main or not comments then return nil, "missing_comments" end
             elseif not primary then
                 return nil, "missing_primary"
@@ -112,9 +127,16 @@ function M.extract(html, mode)
         elseif fragments and not capture then
             -- Ignore markup outside the requested sections.
             if closing == "" and not void[name] then
-                local tag = html:sub(start, last)
-                if id(tag) == "main" then has_main = true end
-                section = detailSection(mode, tag, name)
+                if control then
+                    if name == "div" and id(html:sub(start, last)) == "main" then has_main = true end
+                    section = name == control.element
+                        and html:sub(start, last):find(control.marker, 1, true)
+                        and "control"
+                else
+                    local tag = html:sub(start, last)
+                    if id(tag) == "main" then has_main = true end
+                    section = detailSection(mode, tag, name)
+                end
                 if section then
                     stack[1], capture, depth = name, start, 1
                 end

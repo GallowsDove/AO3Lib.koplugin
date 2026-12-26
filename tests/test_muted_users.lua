@@ -1,3 +1,6 @@
+local koreader = os.getenv("KOREADER_DIR") or "/usr/lib/koreader"
+package.path = koreader .. "/common/?.lua;../koreader/common/?.lua;" .. package.path
+local htmlparser = require("htmlparser")
 dofile("tests/support/client.lua")
 local Client = require("ao3lib.ao3.client")
 local Parser = require("ao3lib.ao3.muted_users")
@@ -40,7 +43,7 @@ assert(entries[1].name == "Muted" and entries[1].id == "12" and next_page == 2)
 assert(not Parser.page(node(), "Writer"))
 assert(Parser.confirm(confirm("/users/Writer/muted/users?muted_id=Muted"), "/users/Writer/muted/users", false))
 assert(not Parser.confirm(confirm("/evil?muted_id=x"), "/users/Writer/muted/users", false))
-local original = require("htmlparser").parse
+local original = htmlparser.parse
 local muted = false
 require("htmlparser").parse = function(body)
     if body == "LIST" or body == "<LIST>" then return list(muted and { { name = "Muted", id = "12" } } or {}) end
@@ -69,6 +72,17 @@ require("ssl.https").request = function(req)
         body, code = post_list and "<LIST>" or "OK", 200
     elseif req.url:find("confirm_", 1, true) then
         body, code = "CONFIRM", 200
+        if identity then
+            local action = muted and "/12" or "?muted_id=Muted"
+            body = '<body class="logged-in"><a href="/users/'
+                .. identity
+                .. '">Me</a><div id="main">'
+                .. '<form action="/users/Writer/muted/users'
+                .. action
+                .. '">'
+                .. (muted and '<input name="_method" value="delete">' or "")
+                .. '<input name="authenticity_token" value="from_form"></form></div></body>'
+        end
     else
         body, code = expired and '<body class="logged-out"></body>' or "LIST", 200
     end

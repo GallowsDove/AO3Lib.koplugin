@@ -126,4 +126,34 @@ for _, nav in ipairs({
     local identity = assert(User.parseIdentity(html))
     assert(identity == User.parseSession(htmlparser.parse(html)).username)
 end
+-- The form GET can both rotate the cookie and confirm an identity. The
+-- next worker must use the parent's published revision, not the child's.
+signed_in = true
+assert(run(status).username == "Writer")
+local before = calls()
+package.loaded["ssl.https"].request = function(req)
+    assert(A.inChild())
+    local file = assert(io.open(log, "a"))
+    file:write(req.url, "\n")
+    file:close()
+    if req.method == "GET" then
+        assert(req.url == domain .. "/series/12")
+        req.sink([[<body class="logged-in"><a href="/users/Writer">Writer</a>
+            <div id="main"><div id="bookmark-form"><form action="/bookmarks/45">
+            <input name="authenticity_token" value="embedded"></form></div></div></body>]])
+        req.sink(nil)
+        return 1, 200, { ["set-cookie"] = "_otwarchive_session=updated; Path=/" }
+    end
+    assert(req.method == "POST" and req.url == domain .. "/bookmarks/45")
+    assert(req.headers["X-CSRF-Token"] == "embedded")
+    return 1, 302, { location = "/bookmarks/45" }
+end
+local editor = run(function()
+    return client:getUsersSeriesBookmark(12)
+end)
+assert(editor.success and editor.bookmark_id == "45")
+local saved = run(function()
+    return client:updateBookmark(12, "45", "New notes", nil, nil, false, false, "series", editor.form_state)
+end)
+assert(saved.success and calls() == before + 2)
 os.remove(log)

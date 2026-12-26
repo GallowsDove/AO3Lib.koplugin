@@ -54,7 +54,7 @@ function M:getUsersWorkBookmark(work_id)
     if not tostring(work_id):match("^%d+$") then return { success = false, error = _("Invalid work ID.") } end
     local url = T("%1/works/%2/bookmarks", Shared.getAO3URL(), work_id)
 
-    local result, root = Http.getHTML(Session, url, { require_login = true })
+    local result, root = Http.getHTML(Session, url, { listing = "bookmark_link", require_login = true })
     if not result.success then return result end
     local href, bookmark_id = BookmarkParser.formLink(root, work_id)
     if not href then
@@ -64,16 +64,22 @@ function M:getUsersWorkBookmark(work_id)
         }
     end
 
-    local fetched, form, username =
-        Http.getHTML(Session, Shared.getAO3URL() .. href, { require_login = true, identity = true })
+    local fetched, form, username = Http.getHTML(
+        Session,
+        Shared.getAO3URL() .. href,
+        { listing = "bookmark_form", require_login = true, identity = true }
+    )
     if not fetched.success then return fetched end
     return editor(self, form, username, "work", work_id, bookmark_id, BookmarkParser.parseUsersWorkBookmark(form))
 end
 
 function M:getUsersSeriesBookmark(series_id)
     if not tostring(series_id or ""):match("^%d+$") then return { success = false, error = _("Invalid series ID.") } end
-    local result, root, username =
-        Http.getHTML(Session, Shared.getAO3URL() .. "/series/" .. series_id, { require_login = true, identity = true })
+    local result, root, username = Http.getHTML(
+        Session,
+        Shared.getAO3URL() .. "/series/" .. series_id,
+        { listing = "bookmark_form", require_login = true, identity = true }
+    )
     if not result.success then return result end
     local bookmark_data, bookmark_id = BookmarkParser.parseSeriesBookmark(root, series_id)
     if not bookmark_data then

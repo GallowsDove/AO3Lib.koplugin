@@ -242,6 +242,10 @@ function M.getHTML(handler, url, options)
     if sections then
         reduced, reason = sections.extract(body, listing)
     end
+    -- Identity always comes from the original navigation, never a link
+    -- inside the reduced form. Include this work in selection timing.
+    local username
+    if options and options.identity then username = require("ao3lib.ao3.user_parser").parseIdentity(body) end
     local input = reduced or body
     local parsing = started and logger.nowMs()
     local root, fast
@@ -262,11 +266,7 @@ function M.getHTML(handler, url, options)
             reason or "none"
         )
     end
-    if options and options.identity then
-        local username = require("ao3lib.ao3.user_parser").parseIdentity(body)
-        return result, root, username
-    end
-    return result, root
+    return result, root, username
 end
 
 function M.postForm(handler, url, parameters, options)

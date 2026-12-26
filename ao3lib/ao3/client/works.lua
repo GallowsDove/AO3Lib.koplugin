@@ -283,6 +283,7 @@ function M:commentOnWork(content, work_id, chapter_id, parent_id)
     -- including moderated posts. A redirect to login is never treated as success.
     local form_url = Shared.getAO3URL() .. path .. "/new"
     local fetched, root, username = Http.getHTML(Session, form_url, {
+        listing = "comment_form",
         cookies = { view_adult = "true" },
         require_login = true,
         identity = true,

@@ -107,3 +107,23 @@ assert(#H.calls == before + 9)
 Session:setCookies({ ["set-cookie"] = "session=changed; Path=/" }, "https://archiveofourown.org")
 H.enqueue(H.response(200, '<body class="logged-out"><div id="main"></div></body>'))
 assert(client:kudosWork(36).auth_required and #H.calls == before + 10 and #H.queue == 0)
+
+-- Real selectors must see the same controls without unrelated page content.
+local Listing = require("ao3lib.ao3.listing_html")
+for mode, control in pairs({
+    bookmark_link = '<a class="bookmark_form_trigger_for_34" href="/bookmarks/45/edit">Edit</a>',
+    bookmark_form = '<div id="bookmark-form"><form><textarea>Notes &amp; tags</textarea></form></div>',
+    subscription_form = subscription,
+    favorite_form = '<form action="/users/Writer/favorite_tags">' .. token .. "</form>",
+    comment_form = comment,
+    mute_form = '<form action="/users/Writer/muted/users/12">' .. token .. "</form>",
+    pseud_form = '<form class="edit_pseud" id="edit_pseud_17"></form>',
+}) do
+    local source = page("<script>" .. control .. "</script><p>Unrelated</p>" .. control).body
+    local reduced = assert(Listing.extract(source, mode))
+    assert(reduced == '<div id="main">' .. control .. "</div>", mode)
+    assert(not Listing.extract(page("<p>No controls</p>").body, mode))
+    assert(not Listing.extract('<div id="main">' .. control:gsub("</%w+>$", ""), mode), mode)
+end
+H.enqueue(page('<form class="edit_pseud" id="edit_pseud_17"></form>'))
+assert(client:getAccountPseudID("Writer").pseud_id == "17")

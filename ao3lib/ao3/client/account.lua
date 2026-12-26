@@ -193,8 +193,11 @@ end
 function M:getFavoriteTagState(name)
     local path = Shared.tagPath(name)
     if not path then return { success = false, error = _("Invalid tag name.") } end
-    local result, root, identity =
-        Http.getHTML(Session, Shared.getAO3URL() .. path, { require_login = true, identity = true })
+    local result, root, identity = Http.getHTML(
+        Session,
+        Shared.getAO3URL() .. path,
+        { listing = "favorite_form", require_login = true, identity = true }
+    )
     if not result.success then return result end
 
     if Parser.isLoggedOut(root) then
@@ -349,9 +352,11 @@ function M:setMutedUser(name, want_muted, list)
     local base = "/users/" .. list.username .. "/muted/users"
     local confirm = want_muted and (base .. "/confirm_mute?muted_id=" .. Shared.urlEncode(name))
         or (base .. "/" .. existing.id .. "/confirm_unmute")
-    -- Keep account navigation and the form in #main, skip the rest of the page.
-    local response, root =
-        Http.getHTML(Session, Shared.getAO3URL() .. confirm, { listing = "session", require_login = true })
+    local response, root, username = Http.getHTML(
+        Session,
+        Shared.getAO3URL() .. confirm,
+        { listing = "mute_form", require_login = true, identity = reuse }
+    )
     if not response.success then return response end
     local action, form_token = Muted.confirm(root, base, not want_muted)
     if not action or (not want_muted and action:match("^([^?]+)") ~= base .. "/" .. existing.id) then
@@ -360,11 +365,10 @@ function M:setMutedUser(name, want_muted, list)
     -- The signed-in page and account-scoped form must agree with the
     -- original list. Unknown navigation falls back to a live login check.
     if reuse then
-        local status = UserParser.parseSession(root)
-        if status.username then
-            if status.username ~= list.username then return accountChanged() end
+        if username then
+            if username ~= list.username then return accountChanged() end
         else
-            status = Shared.checkedLogin(self, _("Please sign in to continue."), list.username)
+            local status = Shared.checkedLogin(self, _("Please sign in to continue."), list.username)
             if not status.success then return status end
         end
     end
@@ -407,7 +411,7 @@ end
 function M:getAccountPseudID(username)
     local url = T("%1/users/%2/pseuds/%2/edit", Shared.getAO3URL(), username)
 
-    local request_result, root = Http.getHTML(Session, url)
+    local request_result, root = Http.getHTML(Session, url, { listing = "pseud_form", require_login = true })
 
     if request_result.status == 404 then
         return {

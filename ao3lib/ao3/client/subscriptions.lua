@@ -107,8 +107,11 @@ function M:getSubscriptionTarget(kind, value)
     local path = parser.target(kind, value)
     if not path then return { success = false, error = _("Invalid subscription target.") } end
     -- The form identifies its owner. Verify that account at submission.
-    local result, root, username =
-        Http.getHTML(Session, Shared.getAO3URL() .. path, { require_login = true, identity = true })
+    local result, root, username = Http.getHTML(
+        Session,
+        Shared.getAO3URL() .. path,
+        { listing = "subscription_form", require_login = true, identity = true }
+    )
     if not result.success then return result end
     local target, token = parser.form(root, kind)
     if not target then
