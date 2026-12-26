@@ -45,8 +45,11 @@ function M:getWorksFromUserPage(username, pseud, category, fandom_id, page_no)
 
     url = url .. "?" .. pageQuery(parameters)
 
-    local request_result, root =
-        Http.getHTML(Session, url, { listing = category == "bookmarks" and "bookmarks" or "works" })
+    local bookmarks = category == "bookmarks"
+    local request_result, root, account = Http.getHTML(Session, url, {
+        listing = bookmarks and "bookmarks" or "works",
+        identity = bookmarks,
+    })
 
     if not request_result.success then
         return {
@@ -58,8 +61,8 @@ function M:getWorksFromUserPage(username, pseud, category, fandom_id, page_no)
 
     local works = nil
 
-    if category == "bookmarks" then
-        works = BookmarkParser.parseUserBookmarks(root)
+    if bookmarks then
+        works = BookmarkParser.parseUserBookmarks(root, account)
     else
         works = WorkParser.parseWorkSearchResults(root)
     end
@@ -103,7 +106,7 @@ function M:getWorksFromAccountHistory(marked_for_later, page_no)
             or T(_("Failed to fetch account history. Status: %1"), request_result.status or _("unknown error"))
         return request_result
     end
-    return { success = true, works = WorkParser.parseAccountHistory(root) }
+    return { success = true, works = WorkParser.parseAccountHistory(root, marked_for_later) }
 end
 
 function M:getUserSeries(username, pseud, page_no)

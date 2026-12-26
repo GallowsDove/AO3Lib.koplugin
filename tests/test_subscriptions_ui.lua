@@ -14,7 +14,10 @@ Client.getSubscriptions = function(_, page, kind)
     if fail then return { success = false, error = "Maintenance" } end
     return {
         success = true,
-        subscriptions = { { kind = "User", target = "Writer", title = "Writer", subscription_id = "9" } },
+        subscriptions = {
+            { kind = "User", target = "Writer", title = "Writer", subscription_id = "9" },
+            { kind = "Work", target = "42", title = "Work", subscription_id = "88" },
+        },
         next_page = page == 1 and 2 or nil,
     }
 end
@@ -32,6 +35,18 @@ local owner = {
 local window = S.show(owner)
 window.updateItems = function() end
 assert(window.item_table[1].text == "Type: All…")
+local detail = { id = "42" }
+Client.getWorkMetadata = function()
+    return { success = true, work_metadata = detail }
+end
+owner.onShowFanficBrowser = function(_, works)
+    assert(works[1] == detail)
+end
+window.item_table[4].callback()
+assert(detail.subscriptionID == "88")
+detail.subscriptionID = false
+window.item_table[4].callback()
+assert(detail.subscriptionID == false, "A fresh work form takes precedence over an older listing")
 window.item_table[3].callback()
 assert(profile == "Writer")
 window:onMenuHold(window.item_table[3])

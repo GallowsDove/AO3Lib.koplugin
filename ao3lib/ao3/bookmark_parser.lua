@@ -2,7 +2,7 @@ local Parser = require("ao3lib.ao3.parser")
 local WorkParser = require("ao3lib.ao3.work_parser")
 local M = {}
 
-function M.parseUserBookmarks(root)
+function M.parseUserBookmarks(root, account)
     Parser.validate(root, "#main")
     local bookmarks = { total = Parser.parseWorkCount(root) }
     local elements = root:select("li.bookmark")
@@ -12,8 +12,15 @@ function M.parseUserBookmarks(root)
     for _, element in ipairs(elements) do
         local user = element:select("div.user.module")[1]
         local bookmark = {}
+        local personal_id
         if user then
             local byline = user:select("h5.byline a")[1]
+            -- The byline may display a pseud. Match the account in its URL.
+            local href = byline and byline.attributes and byline.attributes.href or ""
+            local owner = href:match("^/users/([^/]+)/pseuds/") or href:match("^/users/([^/]+)/?$")
+            if account and owner == account then
+                personal_id = (element.attributes.id or ""):match("^bookmark_(%d+)$")
+            end
             local date = user:select("p.datetime")[1]
             local notes = user:select("blockquote.notes")[1]
             bookmark.bookmarker = byline and Parser.parseFromHTML(byline:getcontent()) or nil
@@ -50,7 +57,10 @@ function M.parseUserBookmarks(root)
             count = count + 1
         else
             local work = WorkParser.parseWorkElement(element)
-            if work then work.bookmark = bookmark end
+            if work then
+                work.bookmark = bookmark
+                if work.id then work.bookmarkID = personal_id end
+            end
             table.insert(bookmarks, count, work or { is_unavailable = true })
             count = count + 1
         end

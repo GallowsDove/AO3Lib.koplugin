@@ -10,6 +10,7 @@ stub("ao3lib.ui.reader", {})
 local work = {
     id = "123",
     path = "/books/test.epub",
+    markedForLater = false,
     title = "Test",
     author = "Writer",
     wordcount = "1234",

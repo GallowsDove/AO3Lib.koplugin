@@ -225,7 +225,34 @@ assert(work.chapterData[1].id == "101" and work.chapterData[2].name == "2. Dusk"
 local multi = Work.parseWorkPage(page("work_multi_author"))
 assert(multi.author == "Ink, Pen" and multi.author_accounts[2] == "Coauthor" and multi.gifted_to == "Reader")
 assert(multi.chapterData[1].id == "202" and multi.chapterData[2].id == "201")
-assert(not multi.epub_link and not multi.subscriptionID and #multi.series == 0)
+assert(not multi.epub_link and #multi.series == 0)
+assert(multi.subscriptionID == nil and multi.markedForLater == nil and multi.bookmarkID == nil)
+do
+    local source = fixture("work")
+        :gsub("Mark as Read", "Mark for Later")
+        :gsub("edit_subscription_912", "new_subscription")
+        :gsub("</body>", '<div id="bookmark-form"><form action="/works/42/bookmarks"></form></div></body>')
+    local absent = Work.parseWorkPage(Parser.parseHTML(source))
+    assert(absent.markedForLater == false and absent.subscriptionID == false and absent.bookmarkID == false)
+    local changed = source
+        :gsub("Mark for Later", "Unknown")
+        :gsub("new_subscription", "unknown")
+        :gsub("/works/42/bookmarks", "/unknown")
+    local unknown = Work.parseWorkPage(Parser.parseHTML(changed))
+    assert(unknown.markedForLater == nil and unknown.subscriptionID == nil and unknown.bookmarkID == nil)
+    for href, expected_id in pairs({ ["/bookmarks/45/edit"] = "45", ["/works/42/bookmarks/new"] = false }) do
+        local linked = fixture("work"):gsub(
+            '<div id="main">',
+            '<div id="main"><a class="bookmark_form_trigger_for_42" href="' .. href .. '">Bookmark</a>'
+        )
+        H.enqueue(H.response(200, linked))
+        local metadata = H.client:getWorkMetadata("42").work_metadata
+        assert(metadata.bookmarkID == expected_id and metadata.bookmarkContent == nil)
+    end
+    local later = Work.parseAccountHistory(listing, true)
+    assert(later[1].markedForLater == true and later[2].markedForLater == nil)
+    assert(Work.parseAccountHistory(listing, false)[1].markedForLater == nil)
+end
 
 local series = Series.parseSeriesDetails(page("series"), 7)
 assert(series.title == "Sea & Sky" and series.summary == "A long voyage.")
@@ -375,6 +402,13 @@ H.enqueue(H.response(200, fixture("login")))
 assert(not H.client:getAccountHighlights().success and #H.queue == 0)
 
 do
+    local contents = fixture("bookmarks")
+        :match('<div id="main">(.-)</div></body>')
+        :gsub('<li class="bookmark blurb group">', '<li id="bookmark_17" class="bookmark blurb group">', 1)
+        :gsub('href="/users/Reader"', 'href="/users/Reader/pseuds/R"')
+    H.enqueue(H.response(200, accountPage("Reader", contents)), H.response(200, accountPage("Writer", contents)))
+    assert(H.client:getWorksFromUserPage("Reader", "R", "bookmarks").works[1].bookmarkID == "17")
+    assert(H.client:getWorksFromUserPage("Reader", "R", "bookmarks").works[1].bookmarkID == nil)
     -- Retain notes, unavailable entries, subscription forms and navigation.
     for _, name in ipairs({ "bookmarks", "work_deleted" }) do
         local source = fixture(name):gsub('<div id="main">', '<div id="main"><form>Filter controls</form>')

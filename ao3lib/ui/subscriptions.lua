@@ -18,17 +18,23 @@ function M.manage(owner, kind, target, title)
     local Client = require("ao3lib.ao3.client")
     local state = Client:getSubscriptionTarget(kind, target)
     if failure(state) then return end
-    local unsubscribe = state.subscription_id ~= nil
+    return M.confirm(kind, state, title or tostring(target))
+end
+
+function M.confirm(kind, state, title, remember)
+    local Client = require("ao3lib.ao3.client")
+    local unsubscribe = not not state.subscription_id
     return Widgets.confirmAction({
-        title = T(unsubscribe and _("Unsubscribe from %1?") or _("Subscribe to %1?"), title or tostring(target)),
+        title = T(unsubscribe and _("Unsubscribe from %1?") or _("Subscribe to %1?"), title),
         action = unsubscribe and _("Unsubscribe") or _("Subscribe"),
         wrap = Network.wrap,
         submit = function()
             local result =
                 Client:setSubscription(kind, state.target_id, state.subscription_id, state.username, state.form_state)
-            return not failure(result)
+            if not failure(result) then return result end
         end,
-        done = function()
+        done = function(result)
+            if remember then remember(result.subscription_id) end
             UI:show(Info:new({ text = unsubscribe and _("Unsubscribed.") or _("Subscribed.") }))
         end,
     })
@@ -87,6 +93,9 @@ function M.show(owner)
         elseif item.kind == "Work" then
             local result = Client:getWorkMetadata(item.target)
             if not failure(result) then
+                if result.work_metadata.subscriptionID == nil then
+                    result.work_metadata.subscriptionID = item.subscription_id
+                end
                 owner:onShowFanficBrowser({ result.work_metadata, total = 1 }, nil, _("Subscribed work"))
             end
         end

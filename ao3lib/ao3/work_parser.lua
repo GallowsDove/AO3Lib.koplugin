@@ -345,17 +345,33 @@ function M.parseWorkPage(root)
     local chapters = statistic(root, "dd.chapters", "Unknown chapters")
     local language = languageElement and Parser.unescapeText(languageElement:getcontent()) or "Unknown language"
 
-    -- Extract logged in metadata values
-    local markedForLater = markedForLaterElement ~= nil
-        and Parser.unescapeText(markedForLaterElement:getcontent()) == "Mark as Read"
-    local subscriptionID = subscriptionFormElement
-            and subscriptionFormElement.attributes
-            and subscriptionFormElement.attributes.id:match("edit_subscription_(%d+)")
-        or false
-    local bookmarkID = bookmarkFormElement
-            and bookmarkFormElement.attributes
-            and bookmarkFormElement.attributes.action:match("/bookmarks/(%d+)")
-        or false
+    -- Missing controls are common on public pages. Only a recognized
+    -- create action confirms that the current account has no entry.
+    local markedForLater, subscriptionID, bookmarkID
+    if markedForLaterElement then
+        local label = Parser.parseFromHTML(markedForLaterElement:getcontent())
+        if label == "Mark as Read" then
+            markedForLater = true
+        elseif label == "Mark for Later" then
+            markedForLater = false
+        end
+    end
+    if subscriptionFormElement then
+        local attrs = subscriptionFormElement.attributes or {}
+        subscriptionID = (attrs.id or ""):match("^edit_subscription_(%d+)$")
+            or (attrs.action or ""):match("^/users/[^/]+/subscriptions/(%d+)/?$")
+        if
+            not subscriptionID
+            and (attrs.id == "new_subscription" or (attrs.action or ""):match("^/users/[^/]+/subscriptions/?$"))
+        then
+            subscriptionID = false
+        end
+    end
+    if bookmarkFormElement then
+        local action = (bookmarkFormElement.attributes or {}).action or ""
+        bookmarkID = action:match("^/bookmarks/(%d+)/?$")
+        if action:match("^/works/%d+/bookmarks/?$") then bookmarkID = false end
+    end
 
     local bookmarkContent = {}
 
@@ -439,14 +455,19 @@ function M.parseWorkPage(root)
         markedForLater = markedForLater,
         subscriptionID = subscriptionID,
         bookmarkID = bookmarkID,
-        bookmarkContent = bookmarkContent,
+        bookmarkContent = bookmarkFormElement and bookmarkContent or nil,
     }
 
     return work
 end
 
-function M.parseAccountHistory(root)
+function M.parseAccountHistory(root, marked_for_later)
     local works = M.parseWorkSearchResults(root)
+    if marked_for_later then
+        for _, work in ipairs(works) do
+            if work.id then work.markedForLater = true end
+        end
+    end
     works.total = works.total or -1
     return works
 end

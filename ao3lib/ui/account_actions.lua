@@ -1,4 +1,5 @@
 local _ = require("gettext")
+local Widgets = require("ao3lib.ui.widgets")
 local UI = require("ui/uimanager")
 local Info = require("ui/widget/infomessage")
 local Network = require("ao3lib.ao3.network")
@@ -8,28 +9,61 @@ local function message(text)
     UI:show(Info:new({ text = text }))
 end
 
+local function readingLabel(marked)
+    if marked == nil then return _("Manage reading list…") end
+    return marked and _("Mark as Read") or _("Mark for Later")
+end
+
 function M.markForLater(work, context)
-    local result = require("ao3lib.ao3.client"):markForLaterWork(work.id, context.mark_read)
-    if not result.success then
-        message(result.error)
+    local Client = require("ao3lib.ao3.client")
+    local function submit()
+        local result = Client:markForLaterWork(work.id, context.mark_read)
+        if not result.success then
+            message(result.error)
+            return false
+        end
+        work.markedForLater = not context.mark_read
+        context.save({ "markedForLater" })
+        message(work.markedForLater and _("Work marked for later") or _("Work marked as read"))
+        return true
+    end
+    if context.mark_read ~= nil then return submit() end
+
+    local result = Client:getWorkMetadata(work.id)
+    if not result.success or result.work_metadata.markedForLater == nil then
+        message(result.error or _("Could not determine whether this work is marked for later."))
         return
     end
-    work.markedForLater = not context.mark_read
+    context.mark_read = result.work_metadata.markedForLater
+    work.markedForLater = context.mark_read
     context.save({ "markedForLater" })
-    message(work.markedForLater and _("Work marked for later") or _("Work marked as read"))
+    return Widgets.confirmAction({
+        title = work.title,
+        action = readingLabel(context.mark_read),
+        wrap = Network.wrap,
+        submit = submit,
+    })
 end
 
 function M.subscribe(work, context)
+    local function remember(id)
+        work.subscriptionID = id or false
+        context.save({ "subscriptionID" })
+    end
     local Client = require("ao3lib.ao3.client")
     local state = Client:getSubscriptionTarget("Work", work.id)
     if not state.success then
         message(state.error)
         return
     end
+    if context.subscription == nil then
+        remember(state.subscription_id)
+        return require("ao3lib.ui.subscriptions").confirm("Work", state, work.title or tostring(work.id), remember)
+    end
     -- Honor the action shown when the menu opened, even if the cached ID is stale.
     local id = state.subscription_id
-    local subscribed = not not id
-    if context.subscribe ~= subscribed then
+    local want_subscription = context.subscription == false
+    if want_subscription ~= not not id then
         local result = Client:setWorkSubscription(work.id, id, state.username, state.form_state)
         if not result.success then
             message(result.error)
@@ -37,14 +71,19 @@ function M.subscribe(work, context)
         end
         id = result.subscription_id
     end
-    work.subscriptionID = id or false
-    context.save({ "subscriptionID" })
+    remember(id)
     message(id and _("Subscribed to work.") or _("Unsubscribed from work."))
 end
 
 function M.kudos(work)
     local result = require("ao3lib.ao3.client"):kudosWork(work.id)
     message(result.success and _("Thank you for leaving kudos!") or result.error)
+end
+
+function M.bookmarkLabel(target, series)
+    if target.bookmarkID == nil then return _("Manage bookmark…") end
+    if target.bookmarkID then return _("Edit Bookmark") end
+    return series and _("Bookmark series") or _("Bookmark work")
 end
 
 function M.bookmark(target, context)
@@ -63,18 +102,18 @@ function M.bookmark(target, context)
 
     local current = { id = target.id, title = target.title }
     local function remember(id, values)
-        current.bookmarkID = id or false
+        current.bookmarkID = id
+        target.bookmarkID = id
         if context.save then
-            target.bookmarkID = current.bookmarkID
             target.bookmarkContent = values
             context.save({ "bookmarkID", "bookmarkContent" })
         end
     end
     local data = result.bookmark_data or {}
-    remember(result.bookmark_id, data)
+    remember(result.bookmark_id or false, data)
     local dialog
     dialog = require("ao3lib.ui.bookmark_dialog"):new({
-        title = series and _("Bookmark series") or _("Bookmark work"),
+        title = M.bookmarkLabel(target, series),
         current_fanfic = current,
         bookmark_notes_original = data.notes,
         bookmark_tags_original = data.tags,
@@ -98,7 +137,8 @@ function M.bookmark(target, context)
                 message(saved.error or _("Could not save bookmark."))
                 return false
             end
-            remember(saved.bookmark_id or id, values)
+            -- A successful create can omit the new ID. Recheck before offering an edit.
+            remember(saved.bookmark_id or id or nil, values)
             message(id and _("Bookmark updated.") or _("Bookmark created."))
             return true
         end,
@@ -130,11 +170,15 @@ function M.bookmark(target, context)
 end
 
 function M.managementButtons(work, close, save)
-    local context = { save = save, mark_read = work.markedForLater, subscribe = not work.subscriptionID }
+    local context = { save = save, mark_read = work.markedForLater, subscription = work.subscriptionID }
+    local subscription_label = _("Manage subscription…")
+    if context.subscription ~= nil then
+        subscription_label = context.subscription and _("Unsubscribe from work") or _("Subscribe to work")
+    end
     return {
         {
             {
-                text = context.mark_read and _("Mark as Read") or _("Mark for Later"),
+                text = readingLabel(context.mark_read),
                 callback = Network.wrap(function()
                     close()
                     M.markForLater(work, context)
@@ -143,7 +187,7 @@ function M.managementButtons(work, close, save)
         },
         {
             {
-                text = context.subscribe and _("Subscribe to work") or _("Unsubscribe from work"),
+                text = subscription_label,
                 callback = Network.wrap(function()
                     close()
                     M.subscribe(work, context)
@@ -152,7 +196,7 @@ function M.managementButtons(work, close, save)
         },
         {
             {
-                text = work.bookmarkID and _("Edit Bookmark") or _("Bookmark work"),
+                text = M.bookmarkLabel(work),
                 callback = Network.wrap(function()
                     if M.bookmark(work, context) then close() end
                 end),

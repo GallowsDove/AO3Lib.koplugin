@@ -32,6 +32,15 @@ function M:getWorkMetadata(work_id)
 
     local work_metadata = WorkParser.parseWorkPage(html_root)
     work_metadata.id = work_id
+    -- Some work pages link to the bookmark editor without embedding the form.
+    if work_metadata.bookmarkID == nil and tostring(work_id):match("^%d+$") then
+        local href, id = require("ao3lib.ao3.bookmark_parser").formLink(html_root, work_id)
+        if id then
+            work_metadata.bookmarkID = id
+        elseif href == "/works/" .. work_id .. "/bookmarks/new" then
+            work_metadata.bookmarkID = false
+        end
+    end
 
     return {
         success = true,

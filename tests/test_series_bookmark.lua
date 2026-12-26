@@ -134,16 +134,35 @@ Client.deleteBookmark = function(_, id)
     return { success = true }
 end
 local Actions = require("ao3lib.ui.series_actions")
-local menu = Actions.show({}, { id = 12, title = "Series" })
+local series = { id = 12, title = "Series" }
+local menu = Actions.show({}, series)
+assert(menu.buttons[1][1].text == "Manage bookmark…")
 menu.buttons[1][1].callback()
 local editor = shown
 assert(
-    editor.title == "Bookmark series"
+    editor.title == "Edit Bookmark"
         and editor.current_fanfic.bookmarkID == "45"
         and editor.bookmark_notes_original == "Saved"
         and editor.bookmark_private
 )
+assert(series.bookmarkID == "45" and Actions.show({}, series).buttons[1][1].text == "Edit Bookmark")
 assert(editor.save_dialog_callback({ notes = "New", tags = "T", collections = "C", private = true, rec = false }))
 assert(saved[1] == 12 and saved[2] == "45" and saved[8] == "series")
 assert(editor.delete_dialog_callback() and deleted == "45")
+assert(series.bookmarkID == false and Actions.show({}, series).buttons[1][1].text == "Bookmark series")
+Client.getUsersSeriesBookmark = function()
+    return { success = true, bookmark_data = {} }
+end
+Client.updateBookmark = function()
+    return { success = true, bookmark_id = "77" }
+end
+Actions.bookmark(series)
+assert(shown.title == "Bookmark series" and shown.save_dialog_callback({}))
+assert(series.bookmarkID == "77" and Actions.show({}, series).buttons[1][1].text == "Edit Bookmark")
+Client.updateBookmark = function()
+    return { success = true }
+end
+Actions.bookmark(series)
+assert(shown.save_dialog_callback({}) and series.bookmarkID == nil)
+assert(Actions.show({}, series).buttons[1][1].text == "Manage bookmark…")
 print("PASS: series bookmark form validation; create/update destinations; editor and delete")

@@ -58,12 +58,20 @@ local function menu()
         labels["Give kudos to work ♥"]
             and labels["Read comments"]
             and labels["Comment on work"]
-            and labels["Bookmark work"]
+            and labels["Manage bookmark…"]
     )
     assert(not labels["Delete local copy"] and not labels["Open for reading"] and not labels["Check for updates"])
     return dialog
 end
-action(menu().buttons, "Subscribe to work")()
+local unknown = menu()
+assert(action(unknown.buttons, "Manage reading list…") and action(unknown.buttons, "Manage subscription…"))
+Client.setSubscription = function(self, kind, id, sub)
+    assert(kind == "Work")
+    return self:setWorkSubscription(id, sub)
+end
+action(unknown.buttons, "Manage subscription…")()
+assert(#mutations == 0 and work.subscriptionID == false)
+action(shown.buttons, "Subscribe")()
 assert(not package.loaded["ao3lib.ui.reader"], "Browser actions should not load the reader")
 assert(work.subscriptionID == "99" and #mutations == 1 and not mutations[1].sub and writes == 0)
 target.subscription_id = "100" -- account state changed outside this menu
@@ -75,7 +83,22 @@ assert(#mutations == 2 and work.subscriptionID == "100")
 target = { success = false, error = "Maintenance" }
 action(menu().buttons, "Unsubscribe from work")()
 assert(#mutations == 2 and shown.text == "Maintenance")
-action(menu().buttons, "Mark for Later")()
+local metadata = {}
+Client.getWorkMetadata = function(_, id)
+    assert(id == work.id)
+    return { success = true, work_metadata = metadata }
+end
+action(menu().buttons, "Manage reading list…")()
+assert(work.markedForLater == nil and shown.text:find("Could not determine"))
+metadata.markedForLater = true
+action(menu().buttons, "Manage reading list…")()
+assert(action(shown.buttons, "Mark as Read"))
+action(shown.buttons, "Cancel")()
+assert(work.markedForLater == true)
+work.markedForLater, metadata.markedForLater = nil, false
+action(menu().buttons, "Manage reading list…")()
+assert(work.markedForLater == false)
+action(shown.buttons, "Mark for Later")()
 assert(work.markedForLater and writes == 0, "Remote account actions must not create a downloaded-library entry")
 stored = {
     id = "123",
@@ -160,7 +183,7 @@ Client.deleteBookmark = function(_, id)
     assert(id == "42")
     return { success = true }
 end
-action(menu().buttons, "Bookmark work")()
+action(menu().buttons, "Manage bookmark…")()
 local editor = shown
 assert(editor.bookmark_notes_original == "Original" and stored.bookmarkID == "42")
 assert(not editor.save_dialog_callback({ notes = "Changed" }))
@@ -170,5 +193,6 @@ assert(editor.save_dialog_callback({ notes = "Changed" }))
 assert(work.bookmarkID == "42" and stored.bookmarkContent.notes == "Changed" and writes == 5)
 readerAction("Edit Bookmark")()
 assert(shown.delete_dialog_callback())
-assert(not stored.bookmarkID and not next(stored.bookmarkContent) and stored.chapter_data[1].read)
+assert(stored.bookmarkID == false and not next(stored.bookmarkContent) and stored.chapter_data[1].read)
+assert(readerAction("Bookmark work"))
 print("PASS: shared reader and browser actions preserve intent, target work and bookmark state")

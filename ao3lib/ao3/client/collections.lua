@@ -45,13 +45,13 @@ function M:getBookmarksFromCollection(collection_id, page_no)
     end
     page_no = tonumber(page_no) or 1
     if page_no < 1 or page_no % 1 ~= 0 then return { success = false, error = _("Invalid page.") } end
-    local result, root = Http.getHTML(
+    local result, root, account = Http.getHTML(
         Session,
         Shared.getAO3URL() .. "/collections/" .. collection_id .. "/bookmarks?page=" .. page_no,
-        { listing = "bookmarks" }
+        { listing = "bookmarks", identity = true }
     )
     if not result.success then return { success = false, error = result.error } end
-    return { success = true, works = BookmarkParser.parseUserBookmarks(root) }
+    return { success = true, works = BookmarkParser.parseUserBookmarks(root, account) }
 end
 
 function M:getCollectionInfo(collection_id)
