@@ -6,6 +6,7 @@ local InputDialog = require("ui/widget/inputdialog")
 local ButtonDialog = require("ui/widget/buttondialog")
 local InfoMessage = require("ui/widget/infomessage")
 local _ = require("gettext")
+local Widgets = require("ao3lib.ui.widgets")
 local M = {}
 function M.show(owner, checkFilenameTemplate)
     local Pacing = require("ao3lib.updates.pacing")
@@ -76,14 +77,14 @@ function M.show(owner, checkFilenameTemplate)
             options = {
                 { text = _("Enable tag blacklist"), key = "tag_blacklist_enabled", type = "Bool", default = true },
                 {
-                    text = _("Manage tag blacklist…"),
+                    text = Widgets.submenu(_("Manage tag blacklist")),
                     type = "Action",
                     callback = function()
                         require("ao3lib.ui.blacklist").show(owner)
                     end,
                 },
                 {
-                    text = _("Manage muted AO3 users…"),
+                    text = Widgets.submenu(_("Manage muted AO3 users")),
                     type = "Action",
                     callback = function()
                         require("ao3lib.ui.muted_users").show(owner)
@@ -382,7 +383,7 @@ function M.show(owner, checkFilenameTemplate)
             end
             if option.type == "Bool" then value = value and (option.on or _("On")) or (option.off or _("Off")) end
             rows[#rows + 1] = {
-                text = option.text,
+                text = option.type == "Action" and option.text or Widgets.dialog(option.text),
                 mandatory = option.type ~= "Action"
                         and (tostring(value or "") .. (option.unit and (" " .. option.unit) or ""))
                     or nil,
@@ -424,7 +425,7 @@ function M.show(owner, checkFilenameTemplate)
     local rows = {}
     for __, group in ipairs(groups) do
         rows[#rows + 1] = {
-            text = group.title,
+            text = Widgets.submenu(group.title),
             callback = function()
                 owner.menuWidget:goDownInMenu(group.title, render(group))
             end,

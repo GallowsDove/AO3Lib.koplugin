@@ -1,6 +1,15 @@
 -- Shared presentation for AO3 menus and dialogs.
 local M = {}
 
+-- Let KOReader position and mirror the arrow without taking over navigation.
+function M.submenu(label)
+    return require("ui/widget/menu").getMenuText({ text = label, sub_item_table = {} })
+end
+
+function M.dialog(label)
+    return label .. "…"
+end
+
 -- Validate before prompting for Wi-Fi. A failed submission keeps the input for retry.
 function M.textInput(options)
     local UI = require("ui/uimanager")

@@ -31,7 +31,7 @@ local owner = {
 }
 local window = S.show(owner)
 window.updateItems = function() end
-assert(window.item_table[1].text == "Type: All")
+assert(window.item_table[1].text == "Type: All…")
 window.item_table[3].callback()
 assert(profile == "Writer")
 window:onMenuHold(window.item_table[3])
@@ -47,8 +47,11 @@ window.item_table[2].callback()
 assert(window.item_table == old and shown.text == "Maintenance")
 fail = false
 window.item_table[1].callback()
+assert(shown.buttons[1][1].checked_func() and not shown.buttons[3][1].checked_func())
 shown.buttons[3][1].callback()
 assert(requests[#requests].kind == "Series" and requests[#requests].page == 1)
+window.item_table[1].callback()
+assert(shown.buttons[3][1].checked_func() and not shown.buttons[1][1].checked_func())
 local mutations = 0
 Client.getSubscriptionTarget = function()
     return { success = true, target_id = "17", subscription_id = "9" }

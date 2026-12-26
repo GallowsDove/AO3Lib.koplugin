@@ -1,5 +1,6 @@
 local Limit = require("ao3lib.ao3.rate_limit")
 local Network = require("ao3lib.ao3.network")
+local Widgets = require("ao3lib.ui.widgets")
 local Menu = require("ui/widget/menu")
 local _ = require("gettext")
 local Config = require("ao3lib.core.config")
@@ -8,7 +9,7 @@ local InfoMessage = require("ui/widget/infomessage")
 local FFIUtil = require("ffi/util")
 local T = FFIUtil.template
 
-local FanficMenuWidget = Menu:extend(require("ao3lib.ui.widgets").menu({
+local FanficMenuWidget = Menu:extend(Widgets.menu({
     fanfic = nil,
     is_popout = false,
     is_borderless = true,
@@ -125,7 +126,7 @@ function FanficMenu:show(fanfic)
         title_bar_left_icon = require("ao3lib.ui.icons").name,
         item_table = {
             {
-                text = "\u{f002} " .. _("Search and download works from AO3"),
+                text = Widgets.submenu("\u{f002} " .. _("Search")),
                 callback = function()
                     self:onSearchFanficMenu()
                 end,
@@ -137,19 +138,19 @@ function FanficMenu:show(fanfic)
                 end,
             },
             {
-                text = "\u{21bb} " .. _("Review downloaded work updates"),
+                text = "\u{21bb} " .. _("Check for updates"),
                 callback = function()
                     require("ao3lib.ui.update_review").show(self.fanfic)
                 end,
             },
             {
-                text = "\u{f007} " .. _("Account management"),
+                text = Widgets.submenu("\u{f007} " .. _("Account")),
                 callback = function()
                     self:onAccountManagementMenu()
                 end,
             },
             {
-                text = "\u{2699} " .. _("Settings"),
+                text = Widgets.submenu("\u{2699} " .. _("Settings")),
                 callback = function()
                     self:onOpenSettings()
                 end,
@@ -194,7 +195,7 @@ function FanficMenu:refreshAccountManagementMenu()
 
     if not self.logged_in then
         table.insert(menu_items, {
-            text = _("Log In"),
+            text = Widgets.dialog(_("Log In")),
             callback = function()
                 self:enterUserDetails()
             end,
@@ -227,12 +228,12 @@ function FanficMenu:onAccountManagementMenu()
 
     if success then
         self.logged_in, self.username = logged_in, username
-        self.menuWidget:goDownInMenu(_("Account management"), self:refreshAccountManagementMenu())
+        self.menuWidget:goDownInMenu(_("Account"), self:refreshAccountManagementMenu())
     end
 end
 
 function FanficMenu:enterUserDetails()
-    require("ao3lib.ui.widgets").login({
+    Widgets.login({
         title = _("Enter login details:"),
         submit = function(username, password, remember)
             return self.fanfic:loginToAO3(username, password, remember)
@@ -264,7 +265,7 @@ function FanficMenu:searchWorksRows()
     bind()
     local rows = {
         {
-            text = "\u{f002} " .. _("New search"),
+            text = Widgets.submenu("\u{f002} " .. _("New search")),
             bold = true,
             callback = function()
                 bind()
@@ -282,7 +283,7 @@ function FanficMenu:searchWorksRows()
             Icons.chooseIcon(Config, key, refresh)
         end
         local function confirmDelete()
-            require("ao3lib.ui.widgets").confirmDelete(T(_("Delete saved filter '%1'?"), title), function()
+            Widgets.confirmDelete(T(_("Delete saved search '%1'?"), title), function()
                 local filters = Saved.saved(Config)
                 filters[key] = nil
                 Config:saveSetting("saved_filters", filters)
@@ -305,12 +306,12 @@ function FanficMenu:searchWorksRows()
             options = require("ui/widget/buttondialog"):new({
                 title = title,
                 buttons = {
-                    action(_("Edit filter"), edit),
-                    action(_("Duplicate filter"), function()
+                    action(_("Edit search"), edit),
+                    action(_("Duplicate search…"), function()
                         CustomFilterMenu:saveFilter(saved_filter, refresh)
                     end),
                     action(_("Choose icon…"), chooseIcon),
-                    action(_("Delete filter"), confirmDelete),
+                    action(_("Delete search…"), confirmDelete),
                     {
                         {
                             text = _("Cancel"),
@@ -342,19 +343,19 @@ function FanficMenu:onSearchFanficMenu()
     local widget = self.menuWidget
     widget:goDownInMenu(_("Search"), {
         {
-            text = _("Search works"),
+            text = Widgets.submenu(_("Search works")),
             callback = function()
                 widget:goDownInMenu(_("Search works"), self:searchWorksRows())
             end,
         },
         {
-            text = _("Search work by ID"),
+            text = Widgets.dialog(_("Find work by ID")),
             callback = function()
                 self:onShowFanficSearch()
             end,
         },
         {
-            text = _("Search for users"),
+            text = Widgets.submenu(_("Search users")),
             callback = function()
                 self:onSelectUserSearch()
             end,
@@ -406,7 +407,7 @@ function FanficMenu:onSelectUserSearch()
     local function refreshMenu()
         local rows = {
             {
-                text = "\u{f002} " .. _("Search for user"),
+                text = "\u{f002} " .. _("Search users…"),
                 callback = function()
                     self:onSearchUser()
                 end,
@@ -427,7 +428,7 @@ end
 function FanficMenu:onSearchUser()
     local search_dialog
     search_dialog = require("ui/widget/inputdialog"):new({
-        title = _("Search for user on AO3"),
+        title = _("Search users"),
         input = "",
         input_type = "text",
         buttons = {

@@ -4,6 +4,9 @@ local function stub(name, value)
     package.loaded[name] = value
 end
 local Class = {}
+function Class.getMenuText(item)
+    return item.text .. (item.sub_item_table and " ▸" or "")
+end
 function Class:extend(t)
     return setmetatable(t, { __index = self })
 end

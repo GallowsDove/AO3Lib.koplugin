@@ -71,12 +71,12 @@ local fanfic = {
 }
 Menu.menuWidget, Menu.fanfic = widget, fanfic
 Menu:onSearchFanficMenu()
-assert(widget.item_table[1].text == "Search works")
+assert(widget.item_table[1].text == "Search works ▸")
 for _, item in ipairs(widget.item_table) do
     assert(not item.text:find("Browse works by", 1, true) and item.text ~= "Search using Filter search")
 end
 widget.item_table[1].callback()
-local new_search, filter_icon = "\u{f002} New search", "\u{f0b0} "
+local new_search, filter_icon = "\u{f002} New search ▸", "\u{f0b0} "
 assert(widget.title == "Search works" and widget.item_table[1].text == new_search and widget.item_table[1].bold)
 assert(
     Filter.menuWidget == widget and Filter.fanfic == fanfic,
@@ -84,10 +84,11 @@ assert(
 )
 assert(
     #widget.item_table == 2 and widget.item_table[2].text == filter_icon .. "Legacy",
-    "Saved filters should follow New search directly"
+    "Saved searches should follow New search directly"
 )
 widget.item_table[1].callback()
-assert(widget.item_table[1].text:find("Work Info", 1, true))
+assert(widget.title == "New search" and widget.item_table[1].text == "Work Info ▸")
+assert(widget.item_table[5].text == "\u{2193} Save search…" and widget.item_table[6].text == "\u{f002} Search")
 for _, item in ipairs(widget.item_table) do
     assert(not item.text_func or not item.text_func():find("Within tag", 1, true))
 end
@@ -95,13 +96,13 @@ assert(writes == 1 and settings.saved_filters.legacy.parameters.main_tag == nil)
 assert(settings.saved_filters.legacy.parameters.additional_tags[2] == "Fluff")
 Filter:workInfoSubmenu()
 local title_row = widget.item_table[1]
-assert(title_row.text_func() == "Title: Any")
+assert(title_row.text_func() == "Title: Any…")
 title_row.callback()
 local title_dialog = shown[#shown]
 assert(title_dialog.input == "")
 title_dialog.input = "A & B"
 title_dialog.buttons[1][2].callback()
-assert(Filter.filter.work_title == "A & B" and title_row.text_func() == "Title: A & B")
+assert(Filter.filter.work_title == "A & B" and title_row.text_func() == "Title: A & B…")
 title_row.callback()
 assert(shown[#shown].input == "A & B")
 shown[#shown].input = ""
@@ -109,7 +110,7 @@ shown[#shown].buttons[1][2].callback()
 assert(Filter.filter.work_title == nil)
 Filter.filter.work_title = "A & B"
 Filter:selectAdditionalTags()
-assert(widget.item_table[1].text == "Enter tag by name")
+assert(widget.item_table[1].text == "Enter tag by name…")
 widget.item_table[1].callback()
 local dialog = shown[#shown]
 dialog.input = "  My unwrangled tag  "
@@ -197,7 +198,7 @@ for _, item in ipairs(widget.item_table) do
     assert(not item.text_func or not item.text_func():find("any type", 1, true))
 end
 Filter:selectFandoms()
-assert(widget.item_table[3].text == "AO3 favorite tags")
+assert(widget.item_table[3].text == "AO3 favorite tags ▸")
 widget.item_table[1].callback()
 local fandom_input = shown[#shown]
 fandom_input.input = "Zootopia"
@@ -321,7 +322,7 @@ local saved_row
 for _, row in ipairs(widget.item_table) do
     if row.text == filter_icon .. "New saved" then saved_row = row end
 end
-assert(saved_row, "Saved filter must appear when returning")
+assert(saved_row, "Saved search must appear when returning")
 local previous_dialog = shown[#shown]
 Filter.filter = { fandom_names = { "Different" } }
 saved_row.callback()
@@ -331,7 +332,7 @@ assert(requests[#requests]["work_search[fandom_names]"] == "Included,Excluded")
 local menu = require("ao3lib.ui.widgets").menu({})
 menu:onMenuHold(saved_row)
 local actions = shown[#shown]
-assert(actions.buttons[1][1].text == "Edit filter" and actions.buttons[2][1].text == "Duplicate filter")
+assert(actions.buttons[1][1].text == "Edit search" and actions.buttons[2][1].text == "Duplicate search…")
 local pick
 package.loaded["lib/bookshelf_icons_library"] = {
     show = function(_, callback, options)
@@ -350,7 +351,7 @@ shown[#shown].buttons[2][1].callback()
 local duplicate = shown[#shown]
 duplicate.input = "New saved"
 duplicate.buttons[1][2].callback()
-assert(shown[#shown].text:find("already being used", 1, true))
+assert(shown[#shown].text:find("already exists", 1, true))
 duplicate.input = "Copy"
 duplicate.buttons[1][2].callback()
 assert(settings.saved_filters.Copy.parameters.fandom_names[2] == "Excluded")
@@ -377,7 +378,7 @@ for _, gesture in ipairs({ "tap", "hold" }) do
     else
         menu:onMenuHold(saved_row)
     end
-    assert(widget.title == "Edit filter: New saved" and Filter.filter.fandom_names[1] == "Included")
+    assert(widget.title == "Edit search: New saved" and Filter.filter.fandom_names[1] == "Included")
     assert(#shown == dialogs and #jobs == 0, "Direct edit must skip the menu and search")
     widget:onReturn()
 end
@@ -439,9 +440,11 @@ translations["%1: %2"] = "%2 (%1)"
 Filter.filter = { rating = 13, warnings = { 14 }, exclude_categories = { "22" } }
 Filter:workTagsSubmenu()
 local tags = widget.item_table
-assert(tags[2].text_func() == "Explicit (Rating)")
+assert(tags[2].text_func() == "Explicit (Rating) ▸")
 translations["%1: %2"] = nil
-assert(tags[3].text_func() == "Warnings: " .. warning and tags[4].text_func() == "Categories: -F/M")
+assert(
+    tags[3].text_func() == "Archive Warnings: " .. warning .. " ▸" and tags[4].text_func() == "Categories: -F/M ▸"
+)
 settings.tag_blacklist = { { type = "Warning", name = "Creator Choose Not To Use Archive Warnings" } }
 assert(#require("ao3lib.library.blacklist").conflicts(Filter.filter) == 1)
 settings.tag_blacklist = {}
@@ -449,16 +452,16 @@ tags[3].callback()
 local choice = widget.item_table[1]
 assert(choice.text_func() == "✓ " .. warning)
 choice.callback()
-assert(choice.text_func() == "× " .. warning and tags[3].text_func() == "Warnings: -" .. warning)
+assert(choice.text_func() == "× " .. warning and tags[3].text_func() == "Archive Warnings: -" .. warning .. " ▸")
 Filter:executeSearch()
 table.remove(jobs, 1)()
 assert(requests[#requests]["work_search[excluded_tag_names]"] == canonical .. ",F/M")
 choice.callback()
-assert(tags[3].text_func() == "Warnings: Any")
+assert(tags[3].text_func() == "Archive Warnings: Any ▸")
 widget:onReturn()
 tags[2].callback()
 widget.item_table[1].callback()
-assert(not Filter.filter.rating and tags[2].text_func() == "Rating: Any")
+assert(not Filter.filter.rating and tags[2].text_func() == "Rating: Any ▸")
 
 -- Failed searches retain the query. A successful retry uses the selected tag type.
 local dismissed = {}
@@ -482,21 +485,25 @@ assert(attempts == 1 and not dismissed[search] and search.input == "A/B")
 search.buttons[1][2].callback()
 assert(dismissed[search] and widget.title == "Select relationship tags")
 widget.item_table[1].callback()
-assert(tags[6].text_func() == "Relationships: A/B")
+assert(tags[6].text_func() == "Relationships: A/B ▸")
 widget.item_table[1].callback()
-assert(tags[6].text_func() == "Relationships: -A/B")
+assert(tags[6].text_func() == "Relationships: -A/B ▸")
 
 Filter.filter = { sort_by = "comments_count" }
 Filter:workOrderSubmenu()
 local sort = widget.item_table[1]
-assert(sort.text_func() == "Sort By: Comments" and Filter.filter.sort_by == "comments_count")
+assert(sort.text_func() == "Sort By: Comments ▸" and Filter.filter.sort_by == "comments_count")
 sort.callback()
+assert(widget.item_table[8].text == "✓ Comments")
 widget.item_table[8].callback()
-assert(sort.text_func() == "Sort By: Comments" and Filter.filter.sort_by == "comment_count")
+assert(sort.text_func() == "Sort By: Comments ▸" and Filter.filter.sort_by == "comment_count")
 Filter:workInfoSubmenu()
 local completion = widget.item_table[2]
-assert(completion.text_func() == "Completion status: All works")
+assert(completion.text_func() == "Completion status: All works ▸")
 completion.callback()
+assert(widget.item_table[1].text == "✓ All works")
 widget.item_table[3].callback()
-assert(Filter.filter.completion_status == "F" and completion.text_func() == "Completion status: Works in progress only")
+assert(
+    Filter.filter.completion_status == "F" and completion.text_func() == "Completion status: Works in progress only ▸"
+)
 print("PASS: shared AO3 definitions, filter summaries, search retry and selector values")

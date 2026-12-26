@@ -8,7 +8,7 @@ local FanficSearch = {}
 
 function FanficSearch:show(onSearchCallback)
     Widgets.textInput({
-        title = _("Search work by ID"),
+        title = _("Find work by ID"),
         confirm_text = _("Search"),
         trim = true,
         validate = function(value)

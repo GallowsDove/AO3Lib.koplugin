@@ -44,7 +44,7 @@ Menu.menuWidget = {
 Menu:onSearchFanficMenu()
 local found = false
 for _, item in ipairs(Menu.menuWidget.item_table) do
-    if item.text == "Search work by ID" then
+    if item.text == "Find work by ID…" then
         found = true
         item.callback()
         break
@@ -52,7 +52,7 @@ for _, item in ipairs(Menu.menuWidget.item_table) do
 end
 assert(found)
 local dialog = shown[#shown]
-assert(dialog.title == "Search work by ID" and dialog.buttons[1][2].text == "Search")
+assert(dialog.title == "Find work by ID" and dialog.buttons[1][2].text == "Search")
 for _, invalid in ipairs({ "", "abc", "0", "000", "123/4" }) do
     dialog.input = invalid
     dialog.buttons[1][2].callback()
@@ -85,5 +85,5 @@ connected = true
 reconnect()
 assert(#calls == 2 and #opened == 1, "Canceled ID search was revived by Wi-Fi continuation")
 print(
-    "PASS: Search work by ID labels; valid IDs; offline retry; maintenance retains input; metadata opens details without download; closing cancels pending search"
+    "PASS: Find work by ID labels; valid IDs; offline retry; maintenance retains input; metadata opens details without download; closing cancels pending search"
 )

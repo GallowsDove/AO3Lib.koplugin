@@ -49,22 +49,22 @@ end
 local function selectStyle()
     Menu:onOpenSettings()
     for _, item in ipairs(settings) do
-        if item.text == "Reading and display" then
+        if item.text == "Reading and display ▸" then
             item.callback()
             break
         end
     end
     for _, item in ipairs(settings) do
-        if item.text == "AO3 symbols" then
+        if item.text == "AO3 symbols…" then
             item.callback()
-            return shown, item.text .. ": " .. item.mandatory
+            return shown, item.mandatory
         end
     end
     error("Missing AO3 symbols setting")
 end
 local picker, label = selectStyle()
 assert(
-    label == "AO3 symbols: Original"
+    label == "Original"
         and picker.buttons[1][1].text == "Original"
         and picker.buttons[2][1].text == "E-reader"
         and #picker.buttons == 4
@@ -87,7 +87,7 @@ for _, icon in ipairs({ "rating-mature", "category-slash", "warning-no", "comple
     assert(html:find("ao3-icons-eink/" .. icon .. ".png", 1, true))
 end
 picker, label = selectStyle()
-assert(label == "AO3 symbols: E-reader")
+assert(label == "E-reader")
 picker.buttons[1][1].callback()
 assert(style == "original" and rebuilds == 2 and dirty == 2)
 html = WorkRenderer.html(work, model)

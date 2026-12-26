@@ -1,5 +1,6 @@
 local T = require("ffi/util").template
 local Network = require("ao3lib.ao3.network")
+local Widgets = require("ao3lib.ui.widgets")
 local UI = require("ui/uimanager")
 local Info = require("ui/widget/infomessage")
 local Buttons = require("ui/widget/buttondialog")
@@ -18,7 +19,7 @@ function M.manage(owner, kind, target, title)
     local state = Client:getSubscriptionTarget(kind, target)
     if failure(state) then return end
     local unsubscribe = state.subscription_id ~= nil
-    return require("ao3lib.ui.widgets").confirmAction({
+    return Widgets.confirmAction({
         title = T(unsubscribe and _("Unsubscribe from %1?") or _("Subscribe to %1?"), title or tostring(target)),
         action = unsubscribe and _("Unsubscribe") or _("Subscribe"),
         wrap = Network.wrap,
@@ -91,7 +92,7 @@ function M.show(owner)
         end
     end
     local function unsubscribe(item)
-        require("ao3lib.ui.widgets").confirmAction({
+        Widgets.confirmAction({
             title = T(_("Unsubscribe from %1?"), item.title),
             action = _("Unsubscribe"),
             wrap = Network.wrap,
@@ -119,6 +120,10 @@ function M.show(owner)
             buttons[#buttons + 1] = {
                 {
                     text = label,
+                    checked_func = function()
+                        return (kind or false) == value
+                    end,
+                    no_refresh_checkmark = true,
                     callback = Network.wrap(function()
                         UI:close(dialog)
                         load(1, value or nil)
@@ -147,7 +152,7 @@ function M.show(owner)
         page, kind = requested, requested_kind
         local labels = { Work = _("Works"), Series = _("Series"), User = _("Authors") }
         local items = {
-            { text = T(_("Type: %1"), labels[kind] or _("All")), callback = filter },
+            { text = Widgets.dialog(T(_("Type: %1"), labels[kind] or _("All"))), callback = filter },
             {
                 text = _("Refresh"),
                 callback = Network.wrap(function()
@@ -197,7 +202,7 @@ function M.show(owner)
             window.page = visible_page
             window:updateItems()
         else
-            window = require("ui/widget/menu"):new(require("ao3lib.ui.widgets").menu({
+            window = require("ui/widget/menu"):new(Widgets.menu({
                 title = _("Subscriptions"),
                 item_table = items,
                 onMenuSelect = function(_, item)

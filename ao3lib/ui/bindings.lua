@@ -9,10 +9,10 @@ local definitions = {
     { id = "tag", label = _("Tag"), open = _("Browse works"), menu = _("Tag actions"), tap = "menu", hold = "none" },
     {
         id = "filter",
-        label = _("Saved filter"),
+        label = _("Saved search"),
         open = _("Run search"),
-        menu = _("Filter actions"),
-        edit = _("Edit filter"),
+        menu = _("Search actions"),
+        edit = _("Edit search"),
     },
     { id = "user", label = _("User"), open = _("Open profile"), menu = _("User actions") },
     { id = "subscription", label = _("Subscription"), open = _("Open item"), menu = _("Subscription actions") },

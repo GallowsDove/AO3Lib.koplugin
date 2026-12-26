@@ -47,6 +47,9 @@ end
 local header = title(home)
 assert(header.icon == "close")
 local homeRows = home.item_table
+assert(homeRows[1].text == "\u{f002} Search ▸" and homeRows[2].text == "\u{2193} Downloaded works")
+assert(homeRows[3].text == "\u{21bb} Check for updates")
+assert(homeRows[4].text == "\u{f007} Account ▸" and homeRows[5].text == "\u{2699} Settings ▸")
 home:goDownInMenu("Downloaded", { { text = "Groups" } }, "Authors")
 assert(header.icon == "chevron.left")
 home.page = 4

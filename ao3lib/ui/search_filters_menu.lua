@@ -96,12 +96,21 @@ function CustomFilterMenu:textboxWidget(title, setting)
     })
 end
 
-function CustomFilterMenu:selectionWidget(title, options, setting)
+local function selectedOption(value, options, default)
+    if value == nil then value = default end
+    if value ~= nil then value = tostring(value) end
+    for _, option in ipairs(options) do
+        if option.value == value or (option.alias and option.alias == value) then return option end
+    end
+end
+
+function CustomFilterMenu:selectionWidget(title, options, setting, default)
+    local selected = selectedOption(self.filter[setting], options, default)
     self.menuWidget.lock_return = true
     local menu_items = {}
     for __, option in ipairs(options) do
         table.insert(menu_items, {
-            text = option.text,
+            text = option == selected and "✓ " .. option.text or option.text,
             callback = function()
                 self.filter[setting] = option.value
                 self.menuWidget.lock_return = false
@@ -119,7 +128,7 @@ function CustomFilterMenu:tagSelectionWidget(title, kind, settingValue)
         local menu_items = {}
         if settingValue == "additional_tags" or settingValue == "fandom_names" then
             table.insert(menu_items, {
-                text = _("Enter tag by name"),
+                text = _("Enter tag by name…"),
                 callback = function()
                     local dialog
                     local function add(destination, opposite)
@@ -167,7 +176,7 @@ function CustomFilterMenu:tagSelectionWidget(title, kind, settingValue)
         end
 
         table.insert(menu_items, {
-            text = "\u{f002} " .. _("Search for tags to add to filter"),
+            text = "\u{f002} " .. _("Search tags…"),
             callback = function()
                 Widgets.textInput({
                     title = title,
@@ -186,7 +195,7 @@ function CustomFilterMenu:tagSelectionWidget(title, kind, settingValue)
         })
 
         table.insert(menu_items, {
-            text = _("AO3 favorite tags"),
+            text = Widgets.submenu(_("AO3 favorite tags")),
             callback = Network.wrap(function()
                 local result = require("ao3lib.ao3.client"):getFavoriteTags()
                 if not result.success then
@@ -276,37 +285,37 @@ end
 function CustomFilterMenu:filterMenuRows()
     return {
         {
-            text = _("Work Info filters") .. " \u{23F5}",
+            text = Widgets.submenu(_("Work Info")),
             callback = function()
                 self:workInfoSubmenu()
             end,
         },
         {
-            text = _("Work Tags filters") .. " \u{23F5}",
+            text = Widgets.submenu(_("Work Tags")),
             callback = function()
                 self:workTagsSubmenu()
             end,
         },
         {
-            text = _("Work Stats filters") .. " \u{23F5}",
+            text = Widgets.submenu(_("Work Stats")),
             callback = function()
                 self:workStatSubmenu()
             end,
         },
         {
-            text = _("Search Order filters") .. " \u{23F5}",
+            text = Widgets.submenu(_("Search Order")),
             callback = function()
                 self:workOrderSubmenu()
             end,
         },
         {
-            text = "\u{2193} " .. _("Save current filter"),
+            text = "\u{2193} " .. _("Save search…"),
             callback = function()
                 self:saveFilter()
             end,
         },
         {
-            text = "\u{f002} " .. _("Execute Search"),
+            text = "\u{f002} " .. _("Search"),
             callback = function()
                 self:executeSearch()
             end,
@@ -316,7 +325,7 @@ end
 function CustomFilterMenu:createFilter()
     self.filter = {}
     self.current_filter = nil
-    self.menuWidget:goDownInMenu(_("Create filter"), self:filterMenuRows())
+    self.menuWidget:goDownInMenu(_("New search"), self:filterMenuRows())
 end
 
 function CustomFilterMenu:editFilter(filter, key)
@@ -327,11 +336,11 @@ function CustomFilterMenu:editFilter(filter, key)
     if filter.title and filter.title ~= "" then
         table.remove(filterMenuOptions, 5)
         table.insert(filterMenuOptions, 5, {
-            text = "\u{2193} " .. _("Save as current filter"),
+            text = "\u{2193} " .. _("Save changes…"),
             callback = function()
                 local dialog
                 dialog = ButtonDialog:new({
-                    title = T(_("Do you want to overwrite the filter '%1'?"), filter.title),
+                    title = T(_("Overwrite saved search '%1'?"), filter.title),
                     buttons = {
                         {
                             {
@@ -354,7 +363,7 @@ function CustomFilterMenu:editFilter(filter, key)
             end,
         })
         table.insert(filterMenuOptions, 6, {
-            text = "\u{2193} " .. _("Save as new filter"),
+            text = "\u{2193} " .. _("Save as new search…"),
             callback = function()
                 self:saveFilter()
             end,
@@ -370,9 +379,9 @@ function CustomFilterMenu:editFilter(filter, key)
             end)
         end
         table.insert(filterMenuOptions, 5, iconRow)
-        self.menuWidget:goDownInMenu(T(_("Edit filter: %1"), filter.title), filterMenuOptions)
+        self.menuWidget:goDownInMenu(T(_("Edit search: %1"), filter.title), filterMenuOptions)
     else
-        self.menuWidget:goDownInMenu(_("Create filter"), filterMenuOptions)
+        self.menuWidget:goDownInMenu(_("New search"), filterMenuOptions)
     end
 end
 
@@ -382,13 +391,13 @@ function CustomFilterMenu:overwriteFilter(filter, key)
     saved.parameters = deepcopy(self.filter)
     filters[key or filter.title] = saved
     Config:saveSetting("saved_filters", filters)
-    UIManager:show(InfoMessage:new({ text = T(_('Filter "%1" has been overwritten'), filter.title) }))
+    UIManager:show(InfoMessage:new({ text = T(_('Search "%1" updated.'), filter.title) }))
     self.menuWidget:updateMenuBack(1, nil, self.refreshSearchRows(), nil)
 end
 
 function CustomFilterMenu:saveFilter(source, on_saved)
     Widgets.textInput({
-        title = source and _("Name the duplicate filter") or _("Enter title to save filter under"),
+        title = source and _("Name the duplicate search") or _("Name the search"),
         input = source and source.title,
         confirm_text = _("Save"),
         trim = true,
@@ -404,7 +413,7 @@ function CustomFilterMenu:saveFilter(source, on_saved)
             end
             if used then
                 UIManager:show(
-                    InfoMessage:new({ text = T(_('Title "%1" is already being used, enter different title'), title) })
+                    InfoMessage:new({ text = T(_('A search named "%1" already exists. Choose another name.'), title) })
                 )
                 return false
             end
@@ -413,7 +422,7 @@ function CustomFilterMenu:saveFilter(source, on_saved)
             if original then saved.icon = original.icon end
             filters[title] = saved
             Config:saveSetting("saved_filters", filters)
-            UIManager:show(InfoMessage:new({ text = T(_('Filter "%1" has been saved'), title) }))
+            UIManager:show(InfoMessage:new({ text = T(_('Search "%1" saved.'), title) }))
             if on_saved then
                 on_saved()
             else
@@ -423,17 +432,17 @@ function CustomFilterMenu:saveFilter(source, on_saved)
     })
 end
 
-local function filterRow(label, summary, callback)
+local function filterRow(label, format, summary, callback)
     return {
         text_func = function()
-            return T(_("%1: %2"), label, summary() or _("Any"))
+            return format(T(_("%1: %2"), label, summary() or _("Any")))
         end,
         callback = callback,
     }
 end
 
 local function tagRow(self, label, setting, callback, kind)
-    return filterRow(label, function()
+    return filterRow(label, Widgets.submenu, function()
         local names = {}
         local function append(values, prefix)
             for __, value in ipairs(values or {}) do
@@ -448,19 +457,16 @@ local function tagRow(self, label, setting, callback, kind)
 end
 
 local function choiceRow(self, label, setting, title, options, default)
-    return filterRow(label, function()
-        local value = self.filter[setting] or default
-        if value ~= nil then value = tostring(value) end
-        for _, option in ipairs(options) do
-            if option.value == value or (option.alias and option.alias == value) then return option.text end
-        end
+    return filterRow(label, Widgets.submenu, function()
+        local option = selectedOption(self.filter[setting], options, default)
+        return option and option.text
     end, function()
-        self:selectionWidget(title, options, setting)
+        self:selectionWidget(title, options, setting, default)
     end)
 end
 
 local function inputRow(self, label, setting, title, default)
-    return filterRow(label, function()
+    return filterRow(label, Widgets.dialog, function()
         return self.filter[setting] or default
     end, function()
         self:textboxWidget(title, setting)
@@ -477,12 +483,12 @@ function CustomFilterMenu:workTagsSubmenu()
     for __, option in ipairs(Taxonomy.options.Rating) do
         ratings[#ratings + 1] = { text = _(option.name), value = option.id }
     end
-    self.menuWidget:goDownInMenu(_("Create filter: Work Tags"), {
+    self.menuWidget:goDownInMenu(_("Work Tags"), {
         tagRow(self, _("Fandoms"), "fandom_names", function()
             self:selectFandoms()
         end),
         choiceRow(self, _("Rating"), "rating", _("Select Rating"), ratings),
-        optionRow(_("Warnings"), "warnings", _("Select warnings"), "Warning"),
+        optionRow(_("Archive Warnings"), "warnings", _("Select Archive Warnings"), "Warning"),
         optionRow(_("Categories"), "categories", _("Select categories"), "Category"),
         tagRow(self, _("Characters"), "characters", function()
             self:tagSelectionWidget(_("Select character tags"), "Character", "characters")
@@ -498,13 +504,13 @@ end
 
 function CustomFilterMenu:workInfoSubmenu()
     local function dateRow(label, setting)
-        return filterRow(label, function()
+        return filterRow(label, Widgets.dialog, function()
             return self.filter[setting]
         end, function()
             self:showDatePicker(setting)
         end)
     end
-    self.menuWidget:goDownInMenu(_("Create filter: Work Info"), {
+    self.menuWidget:goDownInMenu(_("Work Info"), {
         inputRow(self, _("Title"), "work_title", _("Work title")),
         choiceRow(self, _("Completion status"), "completion_status", _("Select completion status"), {
             { text = _("All works") },
@@ -520,7 +526,7 @@ function CustomFilterMenu:workInfoSubmenu()
             { text = _("All works") },
             { text = _("Single chapter works only"), value = "1" },
         }),
-        filterRow(_("Word Count"), function()
+        filterRow(_("Word Count"), Widgets.dialog, function()
             return self.filter.word_count
         end, function()
             self:selectWordCount()
@@ -541,7 +547,7 @@ function CustomFilterMenu:workStatSubmenu()
             _("any amount")
         )
     end
-    self.menuWidget:goDownInMenu(_("Create filter: Work Stats"), {
+    self.menuWidget:goDownInMenu(_("Work Stats"), {
         rangeRow(_("Hits"), "hits"),
         rangeRow(_("Kudos"), "kudos"),
         rangeRow(_("Comments"), "comments"),
@@ -550,7 +556,7 @@ function CustomFilterMenu:workStatSubmenu()
 end
 
 function CustomFilterMenu:workOrderSubmenu()
-    self.menuWidget:goDownInMenu(_("Create filter: Search Order"), {
+    self.menuWidget:goDownInMenu(_("Search Order"), {
         choiceRow(self, _("Sort By"), "sort_by", _("Select value to sort by"), {
             { text = _("Author"), value = "authors_to_sort_on" },
             { text = _("Title"), value = "title_to_sort_on" },
