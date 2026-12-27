@@ -60,6 +60,12 @@ end
 assert(Repo.distinctFilterValues == picker and Repo.filterValueCounts == picker)
 for _, field in ipairs(require("ao3lib.bookshelf.fields").list()) do
     assert(spec(field.key).label() == field.label)
+    local sets = spec(field.key).sets
+    if field.tags then
+        assert(table.concat(sets, ",") == "any,all,none")
+    else
+        assert(sets == nil)
+    end
 end
 
 local book = {
@@ -82,5 +88,12 @@ if real then
     assert(Filter.matches(book, Filter.compile(saved)))
     assert(not Filter.matches(book, Filter.compile({ ao3_tags = { Other = true } })))
     assert(Filter.summary(saved) == "3 active")
+    if #Filter.dimKeys("ao3_tags") == 3 then
+        book._ao3_fields.ao3_tags = { "Slow Burn", "Fluff" }
+        local picks = { ao3_tags_all = { ["slow burn"] = true, fluff = true }, ao3_tags_not = { angst = true } }
+        assert(Filter.matches(book, Filter.compile(picks)))
+        picks.ao3_tags_not.fluff = true
+        assert(not Filter.matches(book, Filter.compile(picks)))
+    end
 end
 print("PASS: public Bookshelf filter registration, saved picks, labels and revisions")

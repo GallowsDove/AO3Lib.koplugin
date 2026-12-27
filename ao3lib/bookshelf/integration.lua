@@ -16,6 +16,7 @@ local function dimension(field)
     -- Only retain labels for the current UI pass, even on large tag lists.
     local labels, tick = {}, nil
     return {
+        sets = field.tags and { "any", "all", "none" } or nil,
         label = function()
             return field.label
         end,
