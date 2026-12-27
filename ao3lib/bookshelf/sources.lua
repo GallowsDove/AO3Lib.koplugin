@@ -14,7 +14,7 @@ local state = { paths = {}, generation = 0, dirty = true }
 local Sources, Repo, cache
 local revision, progress_revision = 0, 0
 local published_epochs = 0
-local warmCache, scheduleWarm
+local warmCache
 local copy = require("ao3lib.core.table").shallowCopy
 function M.metrics()
     local groups = 0
@@ -346,6 +346,44 @@ local function grouped(books, spec)
     return out
 end
 
+-- Closing a book or editing several books can drop multiple caches. Wait
+-- for the burst to settle before asking the worker for the latest snapshot.
+local function watchInvalidations()
+    local scheduled = false
+    local function scheduleWarm()
+        if scheduled then return end
+        scheduled = true
+        require("ui/uimanager"):scheduleIn(1, function()
+            scheduled = false
+            warmCache()
+        end)
+    end
+    if type(Repo.onCacheInvalidation) == "function" then
+        Repo.onCacheInvalidation(M, function(_, event)
+            if event.kind == "invalidateBookCache" and event.reason == "ao3-source" then return end
+            scheduleWarm()
+        end)
+        return
+    end
+
+    -- Older Bookshelf versions only notify data generation changes. Wrap
+    -- their invalidators too so cache-only changes (e.g. favourites) reach us.
+    if type(Repo.onDataGeneration) == "function" then Repo.onDataGeneration(M, scheduleWarm) end
+    for name, fn in pairs(Repo) do
+        if type(fn) == "function" and (name:match("^invalidate") or name == "forgetBook") then
+            local original_invalidate, method = fn, name
+            Repo[name] = function(...)
+                local own = method == "invalidateBookCache" and select(1, ...) == "ao3-source"
+                local function done(...)
+                    if not own then scheduleWarm() end
+                    return ...
+                end
+                return done(original_invalidate(...))
+            end
+        end
+    end
+end
+
 function M.install(repository)
     local ok, registry = pcall(require, "lib/bookshelf_sources")
     if
@@ -466,7 +504,12 @@ function M.install(repository)
             if state.busy then
                 -- Bookshelf's initial metadata sweep invalidates generation zero.
                 -- Its listener will warm the shelf, or discovery will finish first.
-                if not state.works and Repo.onDataGeneration and Repo.dataGeneration and Repo.dataGeneration() == 0 then
+                if
+                    not state.works
+                    and (Repo.onCacheInvalidation or Repo.onDataGeneration)
+                    and Repo.dataGeneration
+                    and Repo.dataGeneration() == 0
+                then
                     return
                 end
                 cache:bootstrap({ kind = "ao3_authors" }, default_priority)
@@ -474,37 +517,7 @@ function M.install(repository)
                 cache:groups({ kind = "ao3_authors" }, nil, default_priority, 0, 1)
             end
         end
-        local scheduled = false
-        scheduleWarm = function()
-            if scheduled then return end
-            scheduled = true
-            require("ui/uimanager"):scheduleIn(1, function()
-                scheduled = false
-                warmCache()
-            end)
-        end
-        -- Bookshelf changes its generations after startup (e.g. when its
-        -- initial metadata sweep completes). Rebuild before a shelf is opened,
-        -- including invalidations that only bump the wider cache epoch.
-        if type(Repo.onDataGeneration) == "function" then
-            Repo.onDataGeneration(M, function()
-                scheduleWarm()
-            end)
-        end
-        for name, fn in pairs(Repo) do
-            if type(fn) == "function" and (name:match("^invalidate") or name == "forgetBook") then
-                local original_invalidate, method = fn, name
-                Repo[name] = function(...)
-                    -- Keep the original arguments separate from its return values.
-                    local own = method == "invalidateBookCache" and select(1, ...) == "ao3-source"
-                    local function done(...)
-                        if not own then scheduleWarm() end
-                        return ...
-                    end
-                    return done(original_invalidate(...))
-                end
-            end
-        end
+        watchInvalidations()
     end
     Repo.getBySource = function(source, filter, priority, offset, limit, opts)
         local spec = groups[type(source) == "table" and source.kind]
