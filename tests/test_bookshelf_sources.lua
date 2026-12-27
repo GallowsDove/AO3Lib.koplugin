@@ -99,6 +99,8 @@ end
 Repo.getAllFilepaths = function()
     return {}
 end
+-- Exercise the legacy filter fallback even when the sibling checkout has API v1.
+package.loaded["lib/bookshelf_filter_dimensions"] = {}
 assert(require("ao3lib.bookshelf.integration").install())
 local Extension = require("ao3lib.bookshelf.sources")
 assert(Extension.install(Repo))
