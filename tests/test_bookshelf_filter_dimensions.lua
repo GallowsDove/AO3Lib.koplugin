@@ -73,7 +73,7 @@ local book = {
     _ao3_fields = { id = "1", chapters = "2/3", ao3_authors = { "Writer" }, ao3_tags = { "Slow Burn" } },
 }
 assert(authors.values(book)[1] == "Writer" and not authors.values({ filepath = "/work.pdf" }))
-assert(authors.value_label(authors.normalize("Writer")) == "Writer")
+assert(authors.value_label(authors.normalize("Writer"), "Writer") == "Writer")
 local unread = spec("ao3_unread")
 assert(unread.values(book)[1] == "unread" and unread.value_label("unread") == "Has unread chapters")
 local a, u = authors.revision(), unread.revision()
@@ -92,6 +92,10 @@ if real then
         book._ao3_fields.ao3_tags = { "Slow Burn", "Fluff" }
         local picks = { ao3_tags_all = { ["slow burn"] = true, fluff = true }, ao3_tags_not = { angst = true } }
         assert(Filter.matches(book, Filter.compile(picks)))
+        local exclude = Filter.compile({ ao3_tags_not = { angst = true } })
+        assert(not Filter.matches({ filepath = "/other.pdf" }, exclude))
+        assert(Filter.matches({ filepath = "/work.epub", _ao3_fields = { ao3_tags = {} } }, exclude))
+        assert(Filter.dimSummary(saved, "ao3_tags") == "Slow Burn")
         picks.ao3_tags_not.fluff = true
         assert(not Filter.matches(book, Filter.compile(picks)))
     end

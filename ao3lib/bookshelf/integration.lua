@@ -12,30 +12,22 @@ end
 local function dimension(field)
     local key = field.key
     local unread = key == "ao3_unread"
-    -- Compare case-insensitively as before, but keep AO3 spelling for display.
-    -- Only retain labels for the current UI pass, even on large tag lists.
-    local labels, tick = {}, nil
     return {
         sets = field.tags and { "any", "all", "none" } or nil,
         label = function()
             return field.label
         end,
         values = function(book)
-            local data = metadata(book.filepath, unread, book._ao3_fields)
-            return data and data[key]
+            -- Catalogue records already carry the shared metadata snapshot.
+            -- An unrelated book must not pass even an exclusion-only filter.
+            local data = book._ao3_fields
+            if not data or unread then data = metadata(book.filepath, unread, data) end
+            if not data then return false end
+            return data[key]
         end,
-        normalize = function(value)
-            local ui = package.loaded["ui/uimanager"]
-            local now = ui and ui.getTime and ui:getTime()
-            if now ~= tick then
-                labels, tick = {}, now
-            end
-            local normalized = value:lower()
-            if normalized ~= value then labels[normalized] = value end
-            return normalized
-        end,
-        value_label = function(value)
-            return Fields.label(key, labels[value] or value)
+        normalize = string.lower,
+        value_label = function(value, original)
+            return Fields.label(key, original or value)
         end,
         revision = function()
             local Epub = require("ao3lib.library.epub")

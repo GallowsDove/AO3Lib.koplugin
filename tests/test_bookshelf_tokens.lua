@@ -141,6 +141,15 @@ assert(expand("%ao3_chapters") == "5/?" and reads == 3)
 revision = revision + 1
 works[book.filepath].chapters = "6/?"
 assert(expand("%ao3_chapters") == "6/?" and reads == 4)
+-- Reaching capacity evicts the oldest path, not the whole UI pass.
+for i = 1, 128 do
+    metadata.get("/other" .. i .. ".epub")
+end
+local after_scan = reads
+metadata.get("/other127.epub")
+assert(reads == after_scan)
+metadata.get(book.filepath)
+assert(reads == after_scan + 1)
 package.loaded["lib/bookshelf_tokens"] = {
     API = 0,
     register = function()

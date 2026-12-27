@@ -107,7 +107,10 @@ function M.edit(ctx, dialog, filters, update, reopen)
                 text = label .. " · " .. Filter.dimSummary(filters(), key, 16),
                 callback = function()
                     local draft = { source = source, filter = require("util").tableDeepCopy(filters()) }
-                    require("lib/bookshelf_chip_editor"):_pickMultiFilter(draft, key, function()
+                    local Editor = require("lib/bookshelf_chip_editor")
+                    local picker = Editor._pickMultiFilter
+                    if Filter.dimKeys and #Filter.dimKeys(key) > 1 then picker = Editor._pickSetsFilter end
+                    picker(Editor, draft, key, function()
                         update(draft.filter)
                         if ctx.menu and ctx.menu._reload then ctx.menu:_reload() end
                         edit()
