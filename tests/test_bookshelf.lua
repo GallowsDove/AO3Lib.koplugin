@@ -187,6 +187,8 @@ stub("lib/bookshelf_sources", {
 })
 stub("logger", { warn = function() end })
 local Modules = require("lib/bookshelf_start_menu_modules")
+-- Exercise the legacy filter fallback even when the sibling checkout has API v1.
+package.loaded["lib/bookshelf_filter_dimensions"] = {}
 local Integration = require("ao3lib.bookshelf.integration")
 local native_search = Repo.searchBooks
 Repo.searchBooks = nil

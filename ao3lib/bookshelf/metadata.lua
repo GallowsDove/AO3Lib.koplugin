@@ -43,7 +43,10 @@ end
 
 -- Native Bookshelf records have no AO3 fields. Share one lookup across
 -- tokens, filters and covers in this UI pass, including non-AO3 EPUBs.
-local memo, tick, revision, size = {}, nil, nil, 0
+-- Keep the most recent paths when a long scan fills the cache. Dropping
+-- the entire table also evicts records just read for another dimension.
+local MAX_PATHS = 128
+local memo, paths, cursor, tick, revision = {}, {}, 1
 local reused, fallback = 0, 0
 function M.lookupCounts()
     return reused, fallback
@@ -55,7 +58,7 @@ local function lookup(filepath)
     local now = ui and ui.getTime and ui:getTime()
     if now and epub.revision then
         if tick ~= now or revision ~= epub.revision() then
-            memo, tick, size = {}, now, 0
+            memo, paths, cursor, tick = {}, {}, 1, now
         elseif memo[filepath] ~= nil then
             return memo[filepath] or nil
         end
@@ -71,10 +74,11 @@ local function lookup(filepath)
         fields = work and M.fromWork(work)
     end
     if now and epub.revision then
-        if size >= 128 then
-            memo, size = {}, 0
-        end
-        memo[filepath], revision, size = fields or false, epub.revision(), size + 1
+        local oldest = paths[cursor]
+        if oldest then memo[oldest] = nil end
+        paths[cursor] = filepath
+        cursor = cursor % MAX_PATHS + 1
+        memo[filepath], revision = fields or false, epub.revision()
     end
     return fields
 end

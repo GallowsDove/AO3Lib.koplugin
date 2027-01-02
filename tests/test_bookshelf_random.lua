@@ -189,6 +189,18 @@ mod.show_settings(ctx)
 shown.buttons[2][1].callback()
 shown.buttons[4][1].callback()
 assert(store[prefix .. "filter"].ao3_fandoms.B)
+-- Once Bookshelf offers separate lists the same widget opens the set editor.
+require("lib/bookshelf_filter").dimKeys = function(key)
+    return { key, key .. "_all", key .. "_not" }
+end
+require("lib/bookshelf_chip_editor")._pickSetsFilter = function(_, draft, key, done)
+    assert(key == "ao3_fandoms" and draft.source.kind == "ao3_downloaded")
+    draft.filter[key] = { B = true }
+    draft.filter[key .. "_not"] = { C = true }
+    done()
+end
+shown.buttons[4][1].callback()
+assert(store[prefix .. "filter"].ao3_fandoms_not.C)
 assert(roll()[4].square == "b.epub")
 mod.on_tap(ctx)
 local count = previews
